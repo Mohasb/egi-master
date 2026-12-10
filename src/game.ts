@@ -1,0 +1,693 @@
+import { Vector3 } from '@babylonjs/core';
+import { TIME_SCALE } from './config/game';
+import { computeConditions, windName, type Conditions } from './sim/conditions';
+import { FishingSession, type SimEvent } from './sim/fishing';
+import { PORT_SPOT } from './sim/spot';
+import { Rng, clamp } from './sim/rng';
+import { Reputation, judgeCatch, LOST_JIG } from './sim/reputation';
+import { getJig, LINES, LEADERS, type Tackle } from './data/tackle';
+import { SPECIES } from './data/species';
+import { World } from './render/world';
+import { Angler, type RigView } from './render/angler';
+import { VisorView } from './render/visor';
+import { Knowledge } from './sim/knowledge';
+import { GameAudio } from './audio/audio';
+import { MotionInput } from './input/motion';
+import { ReelSlider, DragSlider, SwipeInput } from './input/touch';
+import { Hud } from './ui/hud';
+import { Tutorial } from './ui/tutorial';
+import { Menu, showCatchCard } from './ui/menu';
+import { writeSave, type SaveData } from './save';
+
+const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
+
+interface Npc {
+  angler: Angler;
+  endZ: number;
+  catchT: number; // > 0 mientras saca un calamar
+  side: string;
+}
+
+export class Game {
+  readonly world: World;
+  readonly session: FishingSession;
+  private hud = new Hud();
+  private player: Angler;
+  private npcs: Npc[] = [];
+  private visor: VisorView;
+  private reel: ReelSlider;
+  private drag: DragSlider;
+  /** Lo que el pescador sabe del fondo de este sitio. */
+  readonly knowledge: Knowledge;
+  private lastClickTurn = 0;
+  private dragClicks = 0;
+  private warnedMixed = false;
+  private lastDangerT = -99;
+  private rep: Reputation;
+  private tutorial: Tutorial;
+  private menu: Menu;
+  private gameTime: Date;
+  private cond: Conditions;
+  private condT = 0;
+  private rng = new Rng(Date.now() & 0xffff);
+  private paused = false;
+  /** El jugador ya ha pulsado «Empezar» (antes, el puerto solo se ve de fondo). */
+  private started = false;
+  private calibrating: ((raw: number) => void) | null = null;
+
+  constructor(
+    private save: SaveData,
+    private audio: GameAudio,
+    private motion: MotionInput,
+    useMotion: boolean,
+  ) {
+    const now = new Date();
+    // Empezamos al caer la tarde: el mejor momento y el más bonito.
+    this.gameTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 17, 5);
+    this.cond = computeConditions(this.gameTime);
+    this.world = new World(this.hud.scene, PORT_SPOT, save.settings.quality);
+    this.session = new FishingSession(PORT_SPOT, this.buildTackle(), this.cond, new Rng(now.getTime() & 0xffffff));
+    this.rep = new Reputation(save.reputation);
+
+    const scene = this.world.scene;
+    this.player = new Angler(scene, this.world, new Vector3(0, 2.25, -0.6), save.look, 'jugador');
+    this.player.starliteColor = save.tackle.starlite;
+    this.npcs = [
+      { angler: new Angler(scene, this.world, new Vector3(-15, 2.25, -0.8), { skin: '#c68a64', jacket: '#556b2f', pants: '#2b2b33', cap: '#1d3557', boots: '#222', vest: '#3d4a52' }, 'vecinoIzq'), endZ: 24, catchT: 0, side: 'de la izquierda' },
+      { angler: new Angler(scene, this.world, new Vector3(19, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), endZ: 30, catchT: 0, side: 'de la derecha' },
+    ];
+    this.npcs[1].angler.starliteColor = 'amarillo';
+
+    this.visor = new VisorView(this.hud.visorCanvas);
+    this.reel = new ReelSlider(this.hud.reel, this.hud.reelKnob, this.hud.reelFill, this.hud.reelSpeed);
+    this.drag = new DragSlider(this.hud.drag, this.hud.dragKnob, this.hud.dragFill, this.hud.dragVal, save.tackle.drag);
+    this.drag.onChange = (kg) => {
+      this.save.tackle.drag = kg;
+      this.session.tackle = { ...this.session.tackle, drag: kg };
+      this.audio.click();
+    };
+    this.drag.onCommit = () => writeSave(this.save);
+    this.knowledge = new Knowledge(PORT_SPOT, save.knowledge[PORT_SPOT.id]);
+    save.knowledge[PORT_SPOT.id] = this.knowledge.data;
+    for (const m of this.knowledge.data.marks) this.session.marks.push(m);
+
+    this.tutorial = new Tutorial(
+      this.hud,
+      save.tutorialDone,
+      () => ({ motion: this.useMotion, secPerMeter: this.session.tackle.jig.secPerMeter }),
+      () => {
+        this.save.tutorialDone = true;
+        writeSave(this.save);
+      },
+    );
+
+    this.menu = new Menu({
+      save,
+      onChange: () => this.applySettings(),
+      onRecalibrate: () => void this.runCalibration(),
+      onRestartTutorial: () => this.tutorial.restart(),
+      onSkipHour: () => {
+        this.gameTime = new Date(this.gameTime.getTime() + 3600_000);
+        this.refreshConditions();
+        this.hud.toast(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`);
+      },
+      canChangeTackle: () => this.session.phase === 'idle',
+    });
+
+    this.useMotion = useMotion;
+    this.bindInputs();
+    this.applySettings();
+    this.hud.setReputation(this.rep.value, this.rep.title);
+    this.refreshConditions();
+  }
+
+  /** Empieza la partida de verdad (tras la pantalla de inicio). */
+  beginPlay() {
+    this.started = true;
+    this.hud.show();
+  }
+
+  toast(msg: string, kind: '' | 'good' | 'bad' | 'warn' = '', ms = 3000) {
+    this.hud.toast(msg, kind, ms);
+  }
+
+  private _useMotion = false;
+  get useMotion() {
+    return this._useMotion && this.save.settings.controls === 'movimiento';
+  }
+  set useMotion(v: boolean) {
+    this._useMotion = v;
+    this.save.settings.controls = v ? 'movimiento' : 'tactil';
+  }
+
+  private buildTackle(): Tackle {
+    const t = this.save.tackle;
+    const jig = getJig(t.jigId);
+    return {
+      jig,
+      color: jig.colors[Math.min(t.colorIdx, jig.colors.length - 1)],
+      line: LINES.find((l) => l.id === t.lineId) ?? LINES[1],
+      leader: LEADERS.find((l) => l.id === t.leaderId) ?? LEADERS[1],
+      leaderLen: t.leaderLen,
+      drag: t.drag,
+      starlite: t.starlite,
+    };
+  }
+
+  private applySettings() {
+    const st = this.save.settings;
+    this.audio.musicOn = st.music;
+    this.audio.ambientOn = st.ambient;
+    this.audio.applyToggles();
+    if (this.session.phase === 'idle') this.session.setTackle(this.buildTackle());
+    else this.session.tackle = { ...this.session.tackle, drag: this.save.tackle.drag };
+    this.player.starliteColor = this.save.tackle.starlite;
+    this.session.assist = st.level === 'realista' ? 0 : 1;
+    this.hud.setMotionMode(this.useMotion);
+    writeSave(this.save);
+  }
+
+  // ---------------------------------------------------------------- entradas
+
+  private bindInputs() {
+    const s = this.session;
+    this.motion.onPeak = (strength, raw) => {
+      if (this.calibrating) {
+        this.calibrating(raw);
+        return;
+      }
+      if (!this.useMotion || this.paused || this.menu.isOpen) return;
+      if (s.phase === 'idle') {
+        if (!this.tutorial.allows('cast')) return;
+        // Para lanzar hace falta un gesto claramente más fuerte que un tirón.
+        if (raw > this.motion.threshold * 1.4) this.doCast(clamp(strength * 1.15, 0, 1));
+      } else this.doJerk(strength);
+    };
+
+    const swipe = new SwipeInput(this.hud.scene);
+    swipe.onSwipe = (power) => {
+      if (this.paused || this.menu.isOpen) return;
+      if (s.phase === 'idle') this.doCast(power);
+      else this.doJerk(power);
+    };
+
+    this.hud.btnJerk.addEventListener('click', () => this.doJerk(0.65));
+    this.hud.btnBreak.addEventListener('click', () => s.breakOff());
+    this.hud.btnMenu.addEventListener('click', () => this.menu.open());
+    this.hud.btnCam.addEventListener('click', () => {
+      this.save.settings.camera = this.save.settings.camera === 'tercera' ? 'primera' : 'tercera';
+      writeSave(this.save);
+    });
+    this.hud.btnPulso.addEventListener('click', () => this.tutorial.allows('land') && s.land('pulso'));
+    this.hud.btnSalabre.addEventListener('click', () => {
+      if (!this.tutorial.allows('land')) return;
+      this.hud.setLanding(false);
+      this.hud.toast('Bajando el salabre...');
+      setTimeout(() => s.land('salabre'), 1600);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) void this.audio.ctx?.suspend();
+      else void this.audio.ctx?.resume();
+    });
+  }
+
+  private doCast(power: number) {
+    if (!this.tutorial.allows('cast')) return;
+    if (this.session.doCast(power)) {
+      this.player.castAnim();
+      this.audio.cast();
+    }
+  }
+
+  private doJerk(strength: number) {
+    const s = this.session;
+    if (s.phase !== 'fishing' && s.phase !== 'fight') return;
+    if (!this.tutorial.allows('jerk')) return;
+    s.jerk(strength);
+    this.player.jerkAnim(strength);
+    this.audio.jerk();
+  }
+
+  /** Calibración: 3 tirones de prueba para ajustar la sensibilidad. */
+  async runCalibration(): Promise<void> {
+    const screen = document.getElementById('calib')!;
+    const dots = Array.from(document.querySelectorAll<HTMLElement>('#calibDots span'));
+    const level = document.getElementById('calibLevel')!;
+    dots.forEach((d) => d.classList.remove('on'));
+    screen.classList.remove('hidden');
+    this.paused = true;
+    const old = this.motion.threshold;
+    this.motion.threshold = 0.35;
+    const peaks: number[] = [];
+    const iv = setInterval(() => (level.style.width = `${Math.min(100, this.motion.level * 60)}%`), 50);
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        this.calibrating = null;
+        resolve();
+      };
+      this.calibrating = (raw) => {
+        if (raw < 0.45) return;
+        peaks.push(raw);
+        dots[peaks.length - 1]?.classList.add('on');
+        this.audio.tap();
+        if (peaks.length >= 3) setTimeout(finish, 400);
+      };
+      document.getElementById('calibSkip')!.onclick = finish;
+    });
+    clearInterval(iv);
+    if (peaks.length >= 2) {
+      this.motion.calibrate(peaks);
+      this.save.calibThreshold = this.motion.threshold;
+      writeSave(this.save);
+      this.hud.toast('Caña calibrada', 'good');
+    } else this.motion.threshold = this.save.calibThreshold ?? old;
+    screen.classList.add('hidden');
+    this.paused = false;
+  }
+
+  // ---------------------------------------------------------------- bucle
+
+  private refreshConditions() {
+    this.cond = computeConditions(this.gameTime);
+    this.session.cond = this.cond;
+    this.hud.setClock(this.gameTime);
+    this.hud.setWind(windName(this.cond.windFrom), this.cond.windKn, this.cond.windFrom, PORT_SPOT.facing);
+    this.hud.setMoon(this.cond.moonPhase);
+  }
+
+  start() {
+    const engine = this.world.engine;
+    engine.runRenderLoop(() => {
+      const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+      this.frame(dt);
+      this.world.render();
+    });
+  }
+
+  private frame(dt: number) {
+    const s = this.session;
+    if (!this.paused) {
+      this.gameTime = new Date(this.gameTime.getTime() + dt * 1000 * TIME_SCALE);
+      this.condT += dt;
+      if (this.condT > 1) {
+        this.condT = 0;
+        this.refreshConditions();
+      }
+
+      const speed = this.reel.update(dt);
+      s.setReel(this.menu.isOpen || !this.tutorial.allows('reel') ? 0 : speed);
+      this.drag.render();
+      // Clic del carrete al ritmo de la manivela.
+      if (Math.abs(this.reel.turns - this.lastClickTurn) > 0.25) {
+        this.lastClickTurn = this.reel.turns;
+        this.audio.click();
+      }
+      // Lo que se aprende del fondo: la profundidad donde toca la jibionera.
+      if (s.phase === 'fishing' && (s.onBottom || s.snag) && this.knowledge.revealDepth(s.jig.x)) this.saveKnowledgeSoon();
+      this.warnDanger();
+
+      // Subpasos fijos: la simulación no depende de los FPS.
+      // El tutorial puede parar el tiempo (p. ej. en la picada, hasta que claves).
+      const events: SimEvent[] = [];
+      let left = dt * this.tutorial.timeScale;
+      while (left > 1e-6) {
+        const step = Math.min(1 / 60, left);
+        events.push(...s.update(step));
+        left -= step;
+      }
+      for (const e of events) this.handle(e);
+      // Chicharra: un clic por cada ~1 cm de hilo que suelta el freno (rápido si el calamar tira y el freno va suave).
+      this.dragClicks += (s.dragSlip * dt * this.tutorial.timeScale) / 0.011;
+      let n = 0;
+      while (this.dragClicks >= 1 && n++ < 6) {
+        this.dragClicks -= 1;
+        this.audio.dragClick();
+      }
+      if (this.dragClicks > 6) this.dragClicks = 0;
+      if (this.started) this.tutorial.update(dt, s, events);
+      this.updateNpcs(dt);
+    }
+
+    this.world.update(dt, this.cond);
+    this.audio.update({ windKn: this.cond.windKn, night: this.cond.night, waveAmp: this.world.waveAmp });
+    this.updateCamera(dt);
+    this.player.update(dt, this.rigView(), this.cond.night);
+    this.visor.draw(dt, s, this.knowledge);
+    this.updateStatus();
+  }
+
+  private vibrate(pattern: number | number[]) {
+    if (this.save.settings.vibration && 'vibrate' in navigator) navigator.vibrate(pattern);
+  }
+
+  private handle(e: SimEvent) {
+    const h = this.hud;
+    switch (e.type) {
+      case 'cast':
+        break;
+      case 'castBreak':
+        this.audio.snap();
+        h.toast('¡Crack! Jibionera perdida', 'bad');
+        this.applyRep(LOST_JIG);
+        break;
+      case 'splash':
+        this.audio.splash();
+        break;
+      case 'bottom': {
+        this.vibrate(15);
+        const known = this.knowledge.featureAt(e.x);
+        if (known === 'roca') h.toast('Toca fondo en zona de piedras: ¡peligro de enroque!', 'warn', 2400);
+        else if (known === 'posidonia') h.toast('Toca fondo en el alguero: ojo, se engancha y coge algas', 'warn', 2400);
+        else h.toast('Toca fondo', '', 1400);
+        if (this.session.spot.mixed && !this.warnedMixed) {
+          this.warnedMixed = true;
+          h.mentor('¡Ojo, grumete! Aquí el fondo es mixto: piedras y algueros, como los arrecifes de las Antillas. Si arrastras la jibionera por el fondo te vas a enrocar. Despega en cuanto toque y trabaja a media agua.');
+          setTimeout(() => h.hideMentor(), 7000);
+        }
+        break;
+      }
+      case 'snag':
+        this.audio.snap();
+        this.vibrate([80, 40, 80]);
+        h.toast(e.kind === 'roca' ? '¡Enrocada!' : '¡Enganchada en el alguero!', 'bad', 2000);
+        this.knowledge.revealFeature(e.x, e.kind);
+        this.saveKnowledgeSoon(true);
+        break;
+      case 'unsnag':
+        this.vibrate(30);
+        h.toast('¡Se ha soltado! Jibionera libre', 'good');
+        break;
+      case 'snagBreak':
+        this.audio.snap();
+        h.toast(e.kind === 'roca' ? 'Rota. La jibionera se queda en las piedras' : 'Rota en el alguero', 'bad', 2600);
+        this.applyRep(LOST_JIG);
+        break;
+      case 'weed':
+        h.toast('Sale con algas: así no pesca. Recoge y límpiala', 'warn', 2600);
+        this.knowledge.revealFeature(e.x, 'posidonia');
+        this.saveKnowledgeSoon(true);
+        break;
+      case 'weedClean':
+        h.toast('Le quitas las algas a la jibionera', '', 1800);
+        break;
+      case 'bite':
+        this.audio.bite();
+        h.flashBite();
+        this.vibrate([60, 40, 60]);
+        h.toast('¡PICADA!', 'big', 1200);
+        break;
+      case 'hooked':
+        this.audio.hook();
+        this.vibrate(120);
+        h.toast(e.auto ? '¡Se ha clavado solo!' : '¡Clavado!', 'good');
+        this.visor.ink(this.session.jig.x, this.session.jig.y);
+        break;
+      case 'missed':
+        this.audio.lost();
+        h.toast('Fallada...', 'bad');
+        break;
+      case 'dropped':
+        h.toast('La ha soltado', 'bad');
+        break;
+      case 'jet':
+        this.vibrate(30);
+        break;
+      case 'tear':
+        this.audio.lost();
+        h.toast('Se ha rajado y se ha ido', 'bad');
+        break;
+      case 'unhooked':
+        this.audio.lost();
+        h.toast('Se ha soltado', 'bad');
+        break;
+      case 'lineBreak':
+        this.audio.snap();
+        h.toast('¡Se ha partido el bajo!', 'bad');
+        this.applyRep(LOST_JIG);
+        break;
+      case 'surface':
+        h.setLanding(true);
+        this.vibrate(40);
+        break;
+      case 'landFail':
+        h.setLanding(false);
+        this.audio.lost();
+        h.toast('Se ha soltado al sacarlo', 'bad');
+        break;
+      case 'landed': {
+        h.setLanding(false);
+        this.audio.landed();
+        this.vibrate([30, 30, 80]);
+        const c = e.catch;
+        h.toast(`${SPECIES[c.species].common} de ${c.weightG} g`, 'good');
+        this.knowledge.addMark({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
+        this.saveKnowledgeSoon(true);
+        setTimeout(() => {
+          showCatchCard(c, (keep) => {
+            const ch = judgeCatch(c, keep);
+            this.applyRep(ch);
+            this.save.catches.push(c);
+            writeSave(this.save);
+            this.session.finishCatch();
+            if (!keep) this.audio.splash();
+          });
+        }, 700);
+        break;
+      }
+      case 'retrieved':
+        this.vibrate(10);
+        break;
+      case 'knot':
+        if (this.session.phase === 'idle') {
+          h.toast(e.outside ? 'Starlite fuera de la puntera' : 'Nudo dentro de las anillas', e.outside ? 'good' : 'bad', 1500);
+          this.vibrate(e.outside ? 10 : [20, 30, 20]);
+        }
+        break;
+    }
+  }
+
+  private knowledgeDirty = false;
+  private saveKnowledgeSoon(now = false) {
+    this.knowledgeDirty = true;
+    if (now) this.flushKnowledge();
+    else setTimeout(() => this.flushKnowledge(), 3000);
+  }
+  private flushKnowledge() {
+    if (!this.knowledgeDirty) return;
+    this.knowledgeDirty = false;
+    writeSave(this.save);
+  }
+
+  /** Aviso de peligro: la jibionera baja hacia una zona de piedras/algas que ya conoces. */
+  private warnDanger() {
+    const s = this.session;
+    if (s.phase !== 'fishing' || s.snag || s.onBottom) return;
+    const f = this.knowledge.featureAt(s.jig.x);
+    const d = this.knowledge.depthAt(s.jig.x);
+    if (!f || d === null || d - s.jig.y > 1.2 || s.time - this.lastDangerT < 8) return;
+    this.lastDangerT = s.time;
+    this.hud.toast(f === 'roca' ? 'Cerca del fondo y hay piedras: ¡sube!' : 'Cerca del alguero: ¡sube!', 'warn', 2000);
+    this.vibrate([15, 30, 15]);
+  }
+
+  private applyRep(ch: { delta: number; reason: string }) {
+    const before = this.rep.title;
+    this.rep.apply(ch);
+    this.save.reputation = this.rep.value;
+    writeSave(this.save);
+    this.hud.setReputation(this.rep.value, this.rep.title);
+    if (ch.delta !== 0) this.hud.toast(`${ch.delta > 0 ? '+' : ''}${ch.delta} reputación · ${ch.reason}`, ch.delta > 0 ? 'good' : 'bad', 3200);
+    if (this.rep.title !== before) this.hud.toast(`Ahora eres: ${this.rep.title}`, ch.delta > 0 ? 'good' : 'bad', 3500);
+  }
+
+  // ---------------------------------------------------------------- vecinos
+
+  private updateNpcs(dt: number) {
+    const act = this.session.activity;
+    for (const n of this.npcs) {
+      // De media, cada vecino saca ~0.4 calamares por hora de juego con buena actividad.
+      const perSec = (0.4 * act * TIME_SCALE) / 3600;
+      if (n.catchT <= 0 && this.rng.chance(perSec * dt)) {
+        n.catchT = 8;
+        this.hud.toast(`El vecino ${n.side} ha sacado un calamar`, '', 3000);
+      }
+      const t = (performance.now() / 1000) + n.endZ;
+      const tip = n.angler.tip();
+      let end = new Vector3(n.angler.root.position.x + LATERAL, 0, n.endZ + Math.sin(t * 0.2) * 0.5);
+      let bend = 0.05;
+      let squid: Vector3 | null = null;
+      if (n.catchT > 0) {
+        n.catchT -= dt;
+        const k = clamp(1 - n.catchT / 8, 0, 1);
+        if (k < 0.7) {
+          end = Vector3.Lerp(end, new Vector3(end.x, 0, 1.6), k / 0.7);
+          bend = 0.5 + Math.sin(t * 6) * 0.15;
+        } else {
+          end = Vector3.Lerp(new Vector3(end.x, 0.1, 1.6), tip.add(new Vector3(0, -1, 0)), (k - 0.7) / 0.3);
+          bend = 0.3;
+          squid = end;
+        }
+        if (k < 0.7 && k > 0.6) squid = null;
+      }
+      const knotDist = 1.8;
+      const dir = tip.subtract(end).normalize();
+      const knot = end.add(dir.scale(knotDist));
+      n.angler.update(dt, { end, slack: 0.2, bend, knot, knotUnderwater: false, jigInAir: null, squidHanging: squid, reelTurns: n.catchT > 0 ? t * 1.5 : 0 }, this.cond.night);
+    }
+  }
+
+  // ---------------------------------------------------------------- vista
+
+  private simToWorld(x: number, depth: number): Vector3 {
+    return new Vector3(LATERAL, -depth, x);
+  }
+
+  private rigView(): RigView {
+    const s = this.session;
+    const tip = this.player.tip();
+    const lead = s.tackle.leaderLen;
+    let end: Vector3;
+    let knot: Vector3 | null = null;
+    let knotUnder = false;
+    let jigInAir: Vector3 | null = null;
+    let squid: Vector3 | null = null;
+    let bend = 0.05;
+    let slack = 0;
+
+    switch (s.phase) {
+      case 'idle': {
+        end = tip.add(new Vector3(0, -s.L, 0.05));
+        jigInAir = end;
+        if (s.knotOutside) knot = tip.add(new Vector3(0, -(s.L - lead), 0.02));
+        break;
+      }
+      case 'casting': {
+        end = this.simToWorld(s.jig.x, s.jig.y);
+        jigInAir = end;
+        const d = Vector3.Distance(tip, end);
+        if (d > lead) knot = Vector3.Lerp(end, tip, lead / d);
+        break;
+      }
+      case 'result': {
+        squid = tip.add(new Vector3(0, -1.2, 0));
+        end = squid;
+        bend = 0.25;
+        break;
+      }
+      case 'landing': {
+        squid = new Vector3(LATERAL, 0.15 + Math.sin(performance.now() / 300) * 0.05, s.tip.x + 0.3);
+        end = squid;
+        bend = 0.45;
+        const d = Vector3.Distance(tip, end);
+        if (d > lead) knot = Vector3.Lerp(end, tip, lead / d);
+        break;
+      }
+      default: {
+        // En el agua: la línea visible acaba donde entra en el agua.
+        const depth = Math.max(0, s.jig.y);
+        const tH = s.spot.tipH;
+        const k = tH / (tH + depth);
+        const entryX = s.tip.x + (s.jig.x - s.tip.x) * k;
+        end = this.simToWorld(entryX, 0);
+        slack = s.slack;
+        const dU = Math.hypot(s.jig.x - entryX, depth);
+        if (lead <= dU) {
+          knot = Vector3.Lerp(this.simToWorld(s.jig.x, depth), end, lead / Math.max(dU, 1e-3));
+          knotUnder = true;
+        } else {
+          const above = Vector3.Distance(end, tip);
+          knot = Vector3.Lerp(end, tip, clamp((lead - dU) / above, 0, 1));
+        }
+        if (s.phase === 'fight') bend = clamp(0.15 + s.tensionN * 0.85, 0, 1);
+        else if (s.grabbed) bend = 0.25 + Math.sin(performance.now() / 40) * 0.08;
+        else bend = 0.04 + (slack < 0.05 ? 0.06 : 0);
+      }
+    }
+    return { end, slack, bend, knot, knotUnderwater: knotUnder, jigInAir, squidHanging: squid, reelTurns: this.reel.turns };
+  }
+
+  private camPos = new Vector3(1.6, 4.3, -4.6);
+  private camTarget = new Vector3(0, 1.5, 16);
+
+  private updateCamera(dt: number) {
+    const s = this.session;
+    const first = this.save.settings.camera === 'primera';
+    this.player.setBodyVisible(!first);
+    let pos: Vector3;
+    let target: Vector3;
+    if (first) {
+      pos = new Vector3(0.0, 4.05, -0.75);
+      const look = s.phase === 'fishing' || s.phase === 'fight' ? Math.max(8, s.jig.x) : 18;
+      target = new Vector3(0.1, s.phase === 'landing' || s.phase === 'result' ? 1.0 : -0.6, look);
+    } else {
+      pos = new Vector3(1.7, 4.4, -4.8);
+      const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.5, 10, 22) : 16;
+      target = new Vector3(0, s.phase === 'landing' || s.phase === 'result' ? 2.2 : 1.2, look);
+    }
+    const breathe = Math.sin(performance.now() / 1800) * 0.03;
+    const k = 1 - Math.exp(-3 * dt);
+    this.camPos = Vector3.Lerp(this.camPos, pos.add(new Vector3(0, breathe, 0)), k);
+    this.camTarget = Vector3.Lerp(this.camTarget, target, k);
+    this.world.camera.position.copyFrom(this.camPos);
+    this.world.camera.setTarget(this.camTarget);
+  }
+
+  private updateStatus() {
+    const s = this.session;
+    let html = '';
+    switch (s.phase) {
+      case 'idle': {
+        const k = s.knotToTip;
+        if (k < 0) html = '<span class="bad">Nudo dentro de las anillas</span> · baja el carrete a «soltar»';
+        else if (k > 1) html = `<span class="warn">Starlite a ${k.toFixed(1)} m de la puntera</span> · recoge un poco`;
+        else html = `<span class="ok">Starlite a ${(k * 100).toFixed(0)} cm de la puntera</span> · ¡lanza!`;
+        break;
+      }
+      case 'casting':
+        html = 'Lanzando...';
+        break;
+      case 'fishing': {
+        const parts: string[] = [];
+        if (s.snag) parts.push(`<span class="bad">${s.snag.kind === 'roca' ? 'Enrocada' : 'En el alguero'}</span> · tirones, soltar hilo (carrete abajo) o romper`);
+        else if (s.grabbed) parts.push('<span class="warn">¡La tiene! ¡Clava!</span>');
+        else if (s.onBottom) parts.push('En el fondo');
+        else if (s.reel > 0.05) parts.push(`Recogiendo ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(muy rápido)</span>' : ''}`);
+        else parts.push(`Cayendo · ${Math.floor(s.fallT)} s`);
+        if (s.slack > 1.2 && !s.snag) parts.push('<span class="warn">hilo flojo</span>');
+        html = parts.join(' · ');
+        break;
+      }
+      case 'fight': {
+        const n = s.tensionN;
+        const z = this.reel.zone;
+        const jet = !!s.fight && s.fight.uTarget > 0.3;
+        html =
+          z === 1 || n > 0.9
+            ? `<span class="bad">${jet ? '¡Estira! Para de recoger o abre el freno' : '¡Muy rápido, que se raja!'}</span>`
+            : z === -1
+              ? '<span class="bad">¡Hilo flojo! Recoge más</span>'
+              : jet
+                ? '<span class="warn">Estira: deja que tire</span>'
+                : '<span class="ok">Tensión buena</span>';
+        html += ` · ${Math.max(0, s.L - s.spot.tipH).toFixed(0)} m`;
+        break;
+      }
+      case 'landing':
+        html = 'En superficie';
+        break;
+      case 'result':
+        html = '';
+        break;
+    }
+    this.hud.setStatus(html);
+    // En la pelea manda la franja verde del carrete; la barra solo sale enganchado (cuánto falta para que rompa).
+    this.hud.setTension(s.snag ? s.snagTensionN : null);
+    this.hud.btnBreak.classList.toggle('hidden', !s.snag);
+    // Con los sensores el tirón se da con el móvil: el botón sobra.
+    this.hud.btnJerk.classList.toggle('hidden', this.useMotion || (s.phase !== 'fishing' && s.phase !== 'fight'));
+    this.reel.setBand(s.fightBand());
+    // El freno patina: lo indicamos en el propio deslizador.
+    this.hud.dragWrap.classList.toggle('slipping', s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97);
+  }
+}

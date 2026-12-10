@@ -1,0 +1,204 @@
+/**
+ * Material de pesca.
+ * Marcas y modelos reales: el juego es de uso interno. Si se publica, basta con cambiar
+ * `brand` y `model` aquí (o activar BRAND_ALIASES) sin tocar nada más.
+ * Velocidades de hundimiento, pesos y valores de juego son APROXIMADOS: revisarlos con el grupo.
+ */
+
+export type JigType = 'normal' | 'shallow' | 'deep' | 'tiprun';
+export type Tier = 'inicio' | 'estandar' | 'premium';
+
+/** Color de la tela (lo que ve el calamar con luz). */
+export type Cloth = 'naranja' | 'rosa' | 'oliva' | 'marron' | 'rojo' | 'azul' | 'morado' | 'blanco' | 'verde';
+/** Fondo o cinta interior (lo que refleja la luz). */
+export type Base = 'dorado' | 'plata' | 'rojo' | 'arcoiris' | 'marmol' | 'keimura' | 'fosforescente';
+
+export interface JigColor {
+  cloth: Cloth;
+  base: Base;
+  name: string;
+}
+
+export interface Jig {
+  id: string;
+  brand: string;
+  model: string;
+  size: number; // tamaño japonés: 2.5, 3.0, 3.5...
+  weightG: number;
+  type: JigType;
+  /** Segundos que tarda en bajar un metro en caída libre. */
+  secPerMeter: number;
+  rattle: boolean;
+  /** Atracción base (1 = referencia). */
+  attraction: number;
+  /** Factor de distancia de lance. */
+  cast: number;
+  /** Calidad de la corona de pinchos (prob. de clavar). */
+  hooks: number;
+  tier: Tier;
+  colors: JigColor[];
+}
+
+/** Para publicar sin marcas reales: rellena y activa USE_BRAND_ALIASES. */
+export const USE_BRAND_ALIASES = false;
+export const BRAND_ALIASES: Record<string, string> = {
+  Yamashita: 'Yamashito',
+  Shimano: 'Shinamo',
+  Daiwa: 'Diawa',
+  DTD: 'DID',
+  'Yo-Zuri': 'Yo-Suri',
+  Duel: 'Duol',
+  DUO: 'DOU',
+  Tsuriken: 'Tsuriko',
+  Caperlan: 'Caperlon',
+  'Valley Hill': 'Valey Hill',
+};
+export const brandName = (b: string) => (USE_BRAND_ALIASES ? BRAND_ALIASES[b] ?? b : b);
+
+const C = (cloth: Cloth, base: Base, name: string): JigColor => ({ cloth, base, name });
+
+export const JIGS: Jig[] = [
+  // ---- Inicio ----
+  { id: 'caperlan-ebi-s-30', brand: 'Caperlan', model: 'Ebi S', size: 3.0, weightG: 14, type: 'normal', secPerMeter: 3.6, rattle: false, attraction: 0.82, cast: 0.9, hooks: 0.8, tier: 'inicio',
+    colors: [C('naranja', 'dorado', 'Naranja/Dorado'), C('rosa', 'plata', 'Rosa/Plata')] },
+  { id: 'yozuri-aurieq-30', brand: 'Yo-Zuri', model: 'Aurie-Q', size: 3.0, weightG: 15, type: 'normal', secPerMeter: 3.4, rattle: false, attraction: 0.92, cast: 0.95, hooks: 0.88, tier: 'inicio',
+    colors: [C('rosa', 'dorado', 'Rosa/Dorado'), C('oliva', 'plata', 'Oliva/Plata')] },
+
+  // ---- Estándar ----
+  { id: 'yozuri-aurieq-rs-35', brand: 'Yo-Zuri', model: 'Aurie-Q RS', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.0, rattle: true, attraction: 1.0, cast: 1.0, hooks: 0.9, tier: 'estandar',
+    colors: [C('naranja', 'rojo', 'Naranja/Rojo'), C('morado', 'marmol', 'Morado/Mármol')] },
+  { id: 'dtd-oita-30', brand: 'DTD', model: 'Original Oita', size: 3.0, weightG: 15.5, type: 'normal', secPerMeter: 3.3, rattle: false, attraction: 1.0, cast: 0.97, hooks: 0.92, tier: 'estandar',
+    colors: [C('marron', 'dorado', 'Marrón/Dorado'), C('naranja', 'fosforescente', 'Naranja/Fosfo')] },
+  { id: 'dtd-wounded-fish-30', brand: 'DTD', model: 'Wounded Fish', size: 3.0, weightG: 15, type: 'normal', secPerMeter: 3.2, rattle: false, attraction: 1.02, cast: 0.97, hooks: 0.92, tier: 'estandar',
+    colors: [C('azul', 'plata', 'Sardina'), C('verde', 'arcoiris', 'Verdel')] },
+  { id: 'dtd-ballistic-25', brand: 'DTD', model: 'Ballistic', size: 2.5, weightG: 11, type: 'normal', secPerMeter: 4.0, rattle: false, attraction: 0.98, cast: 0.88, hooks: 0.9, tier: 'estandar',
+    colors: [C('rosa', 'keimura', 'Rosa/Keimura')] },
+  { id: 'duo-egimasa-kai-shallow-30', brand: 'DUO', model: 'Egimasa Kai Shallow', size: 3.0, weightG: 14, type: 'shallow', secPerMeter: 6.5, rattle: false, attraction: 1.02, cast: 0.95, hooks: 0.92, tier: 'estandar',
+    colors: [C('oliva', 'dorado', 'Oliva/Dorado'), C('rosa', 'marmol', 'Rosa/Mármol')] },
+  { id: 'duo-egimasa-kai-35', brand: 'DUO', model: 'Egimasa Kai', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.1, rattle: false, attraction: 1.03, cast: 1.02, hooks: 0.93, tier: 'estandar',
+    colors: [C('naranja', 'dorado', 'Naranja/Dorado')] },
+  { id: 'duo-egimasa-kai-deep-35', brand: 'DUO', model: 'Egimasa Kai Deep', size: 3.5, weightG: 23, type: 'deep', secPerMeter: 2.1, rattle: false, attraction: 1.0, cast: 1.05, hooks: 0.93, tier: 'estandar',
+    colors: [C('rojo', 'rojo', 'Rojo/Rojo')] },
+  { id: 'tsuriken-egista-light-shallow-22', brand: 'Tsuriken', model: 'Egista Light Shallow', size: 2.2, weightG: 8, type: 'shallow', secPerMeter: 7.4, rattle: false, attraction: 0.97, cast: 0.8, hooks: 0.9, tier: 'estandar',
+    colors: [C('rosa', 'plata', 'Rosa/Plata')] },
+  { id: 'duel-ezq-magnet-tg-30', brand: 'Duel', model: 'EZ-Q Magnet Tungsten', size: 3.0, weightG: 17, type: 'deep', secPerMeter: 2.4, rattle: false, attraction: 1.0, cast: 1.08, hooks: 0.92, tier: 'estandar',
+    colors: [C('naranja', 'keimura', 'Naranja/Keimura')] },
+
+  // ---- Premium (pescan más y llegan más lejos) ----
+  { id: 'yamashita-egioh-k-35', brand: 'Yamashita', model: 'Egi-Oh K', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.0, rattle: false, attraction: 1.18, cast: 1.1, hooks: 0.97, tier: 'premium',
+    colors: [C('naranja', 'keimura', 'Naranja/Keimura'), C('marron', 'dorado', 'Marrón/Dorado'), C('rosa', 'marmol', 'Rosa/Mármol')] },
+  { id: 'yamashita-egioh-k-shallow-35', brand: 'Yamashita', model: 'Egi-Oh K Shallow', size: 3.5, weightG: 18, type: 'shallow', secPerMeter: 6.0, rattle: false, attraction: 1.16, cast: 1.08, hooks: 0.97, tier: 'premium',
+    colors: [C('oliva', 'dorado', 'Oliva/Dorado')] },
+  { id: 'yamashita-egi-sutte-25', brand: 'Yamashita', model: 'Egi Sutte', size: 2.5, weightG: 10, type: 'normal', secPerMeter: 4.2, rattle: false, attraction: 1.12, cast: 0.92, hooks: 0.96, tier: 'premium',
+    colors: [C('rosa', 'arcoiris', 'Rosa/Arcoíris')] },
+  { id: 'yamashita-naory-rf-35', brand: 'Yamashita', model: 'Naory RF', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.1, rattle: true, attraction: 1.17, cast: 1.08, hooks: 0.97, tier: 'premium',
+    colors: [C('morado', 'rojo', 'Morado/Rojo')] },
+  { id: 'daiwa-emeraldas-peak-35', brand: 'Daiwa', model: 'Emeraldas Peak', size: 3.5, weightG: 20.5, type: 'normal', secPerMeter: 3.0, rattle: false, attraction: 1.17, cast: 1.12, hooks: 0.97, tier: 'premium',
+    colors: [C('naranja', 'dorado', 'Naranja/Dorado'), C('azul', 'plata', 'Azul/Plata')] },
+  { id: 'daiwa-emeraldas-nude-35', brand: 'Daiwa', model: 'Emeraldas Nude', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.2, rattle: false, attraction: 1.15, cast: 1.1, hooks: 0.96, tier: 'premium',
+    colors: [C('blanco', 'keimura', 'Nude Keimura')] },
+  { id: 'daiwa-emeraldas-stay-35', brand: 'Daiwa', model: 'Emeraldas Stay', size: 3.5, weightG: 21, type: 'normal', secPerMeter: 2.9, rattle: true, attraction: 1.15, cast: 1.1, hooks: 0.96, tier: 'premium',
+    colors: [C('rosa', 'dorado', 'Rosa/Dorado')] },
+  { id: 'shimano-sephia-clinch-fb-35', brand: 'Shimano', model: 'Sephia Clinch Flash Boost', size: 3.5, weightG: 19.5, type: 'normal', secPerMeter: 3.0, rattle: false, attraction: 1.18, cast: 1.12, hooks: 0.97, tier: 'premium',
+    colors: [C('naranja', 'plata', 'Naranja/Flash'), C('verde', 'dorado', 'Verde/Flash dorado')] },
+  { id: 'shimano-sephia-clinch-jb-35', brand: 'Shimano', model: 'Sephia Clinch Jet Boost', size: 3.5, weightG: 21, type: 'normal', secPerMeter: 2.8, rattle: false, attraction: 1.16, cast: 1.15, hooks: 0.97, tier: 'premium',
+    colors: [C('rosa', 'keimura', 'Rosa/Keimura')] },
+
+  // ---- Tip run (barco, fases siguientes) ----
+  { id: 'yamashita-egioh-tr-35', brand: 'Yamashita', model: 'Egi-Oh TR', size: 3.5, weightG: 30, type: 'tiprun', secPerMeter: 1.5, rattle: false, attraction: 1.15, cast: 1.0, hooks: 0.97, tier: 'premium',
+    colors: [C('rojo', 'rojo', 'Rojo/Rojo')] },
+  { id: 'shimano-sephia-tr-clinch-35', brand: 'Shimano', model: 'Sephia TR Clinch Flash Boost', size: 3.5, weightG: 30, type: 'tiprun', secPerMeter: 1.5, rattle: false, attraction: 1.15, cast: 1.0, hooks: 0.97, tier: 'premium',
+    colors: [C('naranja', 'dorado', 'Naranja/Dorado')] },
+  { id: 'yozuri-egi-ebi-q-tr-35', brand: 'Yo-Zuri', model: 'Egi Ebi Q TR', size: 3.5, weightG: 30, type: 'tiprun', secPerMeter: 1.6, rattle: false, attraction: 1.0, cast: 1.0, hooks: 0.9, tier: 'estandar',
+    colors: [C('rosa', 'dorado', 'Rosa/Dorado')] },
+  { id: 'tsuriken-egista-tr-35', brand: 'Tsuriken', model: 'Egista TR', size: 3.5, weightG: 30, type: 'tiprun', secPerMeter: 1.6, rattle: false, attraction: 1.0, cast: 1.0, hooks: 0.9, tier: 'estandar',
+    colors: [C('naranja', 'rojo', 'Naranja/Rojo')] },
+  { id: 'valleyhill-squid-seeker-30', brand: 'Valley Hill', model: 'Squid Seeker', size: 3.0, weightG: 30, type: 'tiprun', secPerMeter: 1.6, rattle: false, attraction: 1.04, cast: 1.0, hooks: 0.93, tier: 'estandar',
+    colors: [C('morado', 'marmol', 'Morado/Mármol')] },
+];
+
+export interface MainLine {
+  id: string;
+  name: string;
+  pe: number;
+  breakKg: number;
+  cast: number;
+  multicolor: boolean;
+}
+
+export const LINES: MainLine[] = [
+  { id: 'pe06', name: 'Trenzado PE 0.6 multicolor', pe: 0.6, breakKg: 5.4, cast: 1.05, multicolor: true },
+  { id: 'pe08', name: 'Trenzado PE 0.8 multicolor', pe: 0.8, breakKg: 7.0, cast: 1.0, multicolor: true },
+  { id: 'pe10', name: 'Trenzado PE 1.0 verde', pe: 1.0, breakKg: 8.6, cast: 0.95, multicolor: false },
+];
+
+export interface Leader {
+  id: string;
+  name: string;
+  material: 'fluorocarbono' | 'nailon';
+  breakKg: number;
+  /** Penalización por visibilidad (1 = invisible). */
+  stealth: number;
+}
+
+export const LEADERS: Leader[] = [
+  { id: 'fc20', name: 'Fluorocarbono #2 (0.235 mm)', material: 'fluorocarbono', breakKg: 3.6, stealth: 1.0 },
+  { id: 'fc25', name: 'Fluorocarbono #2.5 (0.26 mm)', material: 'fluorocarbono', breakKg: 4.5, stealth: 0.98 },
+  { id: 'fc30', name: 'Fluorocarbono #3 (0.285 mm)', material: 'fluorocarbono', breakKg: 5.4, stealth: 0.95 },
+  { id: 'ny25', name: 'Nailon #2.5 (0.26 mm)', material: 'nailon', breakKg: 4.2, stealth: 0.9 },
+];
+
+export type StarliteColor = 'verde' | 'amarillo' | 'rojo' | 'azul';
+
+export interface Tackle {
+  jig: Jig;
+  color: JigColor;
+  line: MainLine;
+  leader: Leader;
+  leaderLen: number; // metros
+  drag: number; // kg
+  starlite: StarliteColor;
+}
+
+export function getJig(id: string): Jig {
+  return JIGS.find((j) => j.id === id) ?? JIGS[0];
+}
+
+export function defaultTackle(): Tackle {
+  const jig = getJig('yozuri-aurieq-rs-35');
+  return { jig, color: jig.colors[0], line: LINES[1], leader: LEADERS[1], leaderLen: 2.0, drag: 0.5, starlite: 'verde' };
+}
+
+/**
+ * Lo bien que encaja un color con las condiciones (reglas clásicas del eging):
+ * - Fondo dorado: aguas turbias y días nublados, todoterreno.
+ * - Plata/arcoíris: agua clara y sol.
+ * - Rojo: noche cerrada y profundidad.
+ * - Mármol: noches con luna.
+ * - Keimura (UV): amanecer, atardecer y agua turbia.
+ * - Fosforescente: noche sin luna.
+ * - Telas naranja/rosa: noche y agua turbia. Oliva/marrón: agua clara y día.
+ */
+export function colorMatch(color: JigColor, c: { night: number; twilight: number; clarity: number; moonIllum: number; cloud: number }): number {
+  const day = Math.max(0, 1 - c.night - c.twilight);
+  const turbid = 1 - c.clarity;
+  let base = 0;
+  switch (color.base) {
+    case 'dorado': base = 0.6 + 0.4 * Math.max(turbid, c.cloud); break;
+    case 'plata': base = 0.4 + 0.6 * day * c.clarity; break;
+    case 'arcoiris': base = 0.4 + 0.6 * day * c.clarity; break;
+    case 'rojo': base = 0.4 + 0.6 * c.night * (1 - c.moonIllum * 0.5); break;
+    case 'marmol': base = 0.4 + 0.6 * c.night * c.moonIllum; break;
+    case 'keimura': base = 0.45 + 0.55 * Math.max(c.twilight * 1.2, turbid); break;
+    case 'fosforescente': base = 0.35 + 0.65 * c.night * (1 - c.moonIllum); break;
+  }
+  let cloth = 0;
+  switch (color.cloth) {
+    case 'naranja': case 'rosa': cloth = 0.6 + 0.4 * Math.max(c.night, turbid); break;
+    case 'oliva': case 'marron': case 'verde': cloth = 0.6 + 0.4 * day * c.clarity; break;
+    case 'rojo': case 'morado': cloth = 0.6 + 0.4 * c.night; break;
+    case 'azul': case 'blanco': cloth = 0.6 + 0.4 * (day + c.twilight) * c.clarity; break;
+  }
+  // 0.75 .. 1.25 aprox.
+  return 0.55 + 0.35 * base + 0.35 * cloth;
+}

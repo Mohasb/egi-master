@@ -1,0 +1,140 @@
+import { GAME } from '../config/game';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Acceso a los elementos del HUD. */
+export class Hud {
+  readonly root = $('hud');
+  readonly reel = $('reel');
+  readonly reelKnob = $('reelKnob');
+  readonly reelFill = $('reelFill');
+  readonly reelSpeed = $('reelSpeed');
+  readonly drag = $('drag');
+  readonly dragKnob = $('dragKnob');
+  readonly dragFill = $('dragFill');
+  readonly dragVal = $('dragVal');
+  readonly dragWrap = $('dragWrap');
+  readonly visor = $('visor');
+  readonly visorCanvas = $<HTMLCanvasElement>('visorCanvas');
+  readonly btnBreak = $<HTMLButtonElement>('btnBreak');
+  readonly scene = $<HTMLCanvasElement>('scene');
+  readonly btnJerk = $<HTMLButtonElement>('btnJerk');
+  readonly btnMenu = $<HTMLButtonElement>('btnMenu');
+  readonly btnCam = $<HTMLButtonElement>('btnCam');
+  readonly btnPulso = $<HTMLButtonElement>('btnPulso');
+  readonly btnSalabre = $<HTMLButtonElement>('btnSalabre');
+  private status = $('status');
+  private toasts = $('toasts');
+  private tension = $('tension');
+  private tensionFill = $('tensionFill');
+  private bite = $('biteFlash');
+  private mentorBox = $('mentor');
+  private mentorText = $('mentorText');
+  private mentorNext = $<HTMLButtonElement>('mentorNext');
+  private mentorSkip = $<HTMLButtonElement>('mentorSkip');
+  private mentorCb: (() => void) | null = null;
+  onSkipTutorial: (() => void) | null = null;
+  private lastStatus = '';
+
+  constructor() {
+    $('mentorName').textContent = GAME.mentorName;
+    this.visor.addEventListener('click', () => this.visor.classList.toggle('big'));
+    this.mentorNext.addEventListener('click', () => {
+      const cb = this.mentorCb;
+      this.hideMentor();
+      cb?.();
+    });
+    // Con una mano: tocar el bocadillo entero equivale a «Vale».
+    this.mentorBox.addEventListener('click', (e) => {
+      if (e.target === this.mentorSkip || e.target === this.mentorNext) return;
+      if (this.mentorCb && !this.mentorNext.classList.contains('hidden')) this.mentorNext.click();
+    });
+    this.mentorSkip.addEventListener('click', () => {
+      this.hideMentor();
+      this.onSkipTutorial?.();
+    });
+  }
+
+  show() {
+    this.root.classList.remove('hidden');
+  }
+
+  setClock(d: Date) {
+    $('clock').textContent = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /** windFrom: grados desde donde sopla; facing: hacia dónde mira el pescador. */
+  setWind(name: string, kn: number, windFrom: number, facing: number) {
+    // La flecha apunta hacia donde va el viento, relativo a la vista (arriba = mar adentro).
+    const rel = (windFrom + 180 - facing + 360) % 360;
+    $('windArrow').style.transform = `rotate(${rel}deg)`;
+    $('windArrow').textContent = '↑';
+    $('windTxt').textContent = `${Math.round(kn)} kn ${name}`;
+  }
+
+  setMoon(phase: number) {
+    const icons = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
+    $('moon').textContent = icons[Math.round(phase * 8) % 8];
+  }
+
+  setReputation(value: number, title: string) {
+    $('repFill').style.width = `${value}%`;
+    $('repFill').style.background = `hsl(${Math.round(value * 1.3)}, 75%, 55%)`;
+    $('repTitle').textContent = title;
+    $('repVal').textContent = `${Math.round(value)}`;
+  }
+
+  setStatus(html: string) {
+    if (html === this.lastStatus) return;
+    this.lastStatus = html;
+    this.status.innerHTML = html;
+    this.status.classList.toggle('hidden', html === '');
+  }
+
+  toast(msg: string, kind: '' | 'good' | 'bad' | 'big' | 'warn' = '', ms = 2600) {
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    this.toasts.appendChild(el);
+    while (this.toasts.children.length > 3) this.toasts.firstChild?.remove();
+    setTimeout(() => el.remove(), ms);
+  }
+
+  setTension(n: number | null) {
+    this.tension.classList.toggle('hidden', n === null);
+    if (n !== null) this.tensionFill.style.height = `${Math.min(100, n * 100)}%`;
+  }
+
+  setLanding(on: boolean) {
+    this.btnPulso.classList.toggle('hidden', !on);
+    this.btnSalabre.classList.toggle('hidden', !on);
+  }
+
+  flashBite() {
+    this.bite.classList.add('on');
+    setTimeout(() => this.bite.classList.remove('on'), 160);
+  }
+
+  mentor(text: string, then?: () => void, opts: { button?: string; skippable?: boolean } = {}) {
+    this.mentorText.innerHTML = text;
+    this.mentorNext.textContent = opts.button ?? '¡Arrr!';
+    this.mentorNext.classList.toggle('hidden', opts.button === '');
+    this.mentorSkip.classList.toggle('hidden', !opts.skippable);
+    this.mentorCb = then ?? null;
+    this.mentorBox.classList.remove('hidden');
+  }
+
+  hideMentor() {
+    this.mentorBox.classList.add('hidden');
+    this.mentorCb = null;
+  }
+
+  get mentorVisible() {
+    return !this.mentorBox.classList.contains('hidden');
+  }
+
+
+  setMotionMode(on: boolean) {
+    this.btnJerk.classList.toggle('small', on);
+  }
+}

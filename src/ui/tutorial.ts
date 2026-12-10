@@ -1,0 +1,326 @@
+import type { Hud } from './hud';
+import type { FishingSession, SimEvent } from '../sim/fishing';
+
+/**
+ * Tutorial guiado: el mentor lleva de la mano. Cada paso señala el control que hay que usar
+ * (los demás se apagan), espera a que lo hagas y, si te equivocas, te corrige en el momento.
+ * El primer calamar está garantizado: aparece uno decidido y, al picar, el tiempo se para
+ * hasta que clavas.
+ */
+
+export type TutAction = 'reel' | 'cast' | 'jerk' | 'land' | 'drag';
+type Hand = 'tap' | 'up' | 'hold' | 'down' | 'swipe';
+
+export interface TutorialCtx {
+  motion: boolean;
+  secPerMeter: number;
+}
+
+interface Ctl {
+  s: FishingSession;
+  ev: SimEvent[];
+  c: TutorialCtx;
+  /** Segundos en este paso. */
+  t: number;
+  /** Datos libres del paso. */
+  d: Record<string, number>;
+}
+
+interface Step {
+  id: string;
+  text: (k: Ctl) => string;
+  /** Elementos a señalar (ids del DOM) y gesto de la mano. */
+  focus?: (k: Ctl) => { ids: string[]; hand?: Hand } | null;
+  allow?: TutAction[] | ((k: Ctl) => TutAction[]);
+  /** Devuelve el id del siguiente paso, 'next' o null para seguir aquí. */
+  check?: (k: Ctl) => string | null;
+  enter?: (k: Ctl) => void;
+  /** El tiempo de la simulación (1 normal, 0 parado). */
+  timeScale?: number;
+  /** Paso de lectura: se avanza tocando el bocadillo. */
+  tap?: boolean;
+}
+
+const has = (k: Ctl, type: SimEvent['type']) => k.ev.some((e) => e.type === type);
+
+const STEPS: Step[] = [
+  {
+    id: 'intro',
+    text: () =>
+      '¡Arrr, grumete! Bienvenido a bordo de este muelle. Hoy vamos a robarle al mar su tesoro más tierno: <b>calamares</b>, ¡por todos los krakens! Yo mando y tú obedeces. Todo se maneja con <b>una mano</b>, el pulgar abajo a la derecha, que la otra es para el ron. <i>Toca aquí para seguir.</i>',
+    tap: true,
+    allow: [],
+  },
+  {
+    id: 'knot',
+    text: (k) =>
+      k.s.knotToTip < 0
+        ? '¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Baja el carrete a la zona de <b>soltar</b>, debajo del cero, hasta que asome la starlite.'
+        : 'Primero, a preparar el abordaje. <b>Sube el carrete y mantenlo</b>: recoges cabo. Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.',
+    focus: (k) => ({ ids: ['reel'], hand: k.s.knotToTip < 0 ? 'down' : 'hold' }),
+    allow: ['reel'],
+    check: (k) => (k.s.knotToTip > 0.03 && k.s.knotToTip < 0.8 ? 'next' : null),
+  },
+  {
+    id: 'cast',
+    text: (k) =>
+      k.c.motion
+        ? '¡Así me gusta, marinero! Ahora <b>lanza</b>: agarra el móvil como si fuera la caña y haz un movimiento firme hacia delante. ¡Que llegue hasta Tortuga!'
+        : '¡Así me gusta, marinero! Ahora <b>lanza</b>: desliza el dedo hacia arriba por la pantalla, rápido y largo. ¡Que llegue hasta Tortuga!',
+    focus: (k) => (k.c.motion ? null : { ids: ['scene'], hand: 'swipe' }),
+    allow: ['cast'],
+    check: (k) => (has(k, 'castBreak') ? 'knot' : k.s.phase === 'casting' || k.s.phase === 'fishing' ? 'next' : null),
+  },
+  {
+    id: 'count',
+    text: (k) => {
+      if (k.s.phase === 'casting') return '¡Allá va, al fondo del mar!';
+      const n = Math.floor(k.s.fallT);
+      return `Quieto como un mástil y <b>cuenta</b>, que un buen pirata sabe dónde está su botín. Esta jibionera baja a ${k.c.secPerMeter.toFixed(1)} s por metro. Mira el visor de abajo.<br><b style="font-size:1.4em">${n}...</b>`;
+    },
+    focus: () => ({ ids: ['visor'] }),
+    allow: [],
+    check: (k) => (k.s.phase === 'fishing' && (k.s.fallT > 7 || k.s.onBottom) ? 'next' : null),
+  },
+  {
+    id: 'slack',
+    text: () => '¡Ese cabo cuelga como la vela de un barco fantasma! Sube un poco el carrete para <b>tensarlo</b>, sin pasarte.',
+    focus: () => ({ ids: ['reel'], hand: 'hold' }),
+    allow: ['reel'],
+    enter: (k) => {
+      k.d.skip = k.s.slack < 0.4 ? 1 : 0;
+    },
+    check: (k) => (k.d.skip || k.s.slack < 0.25 ? 'next' : null),
+  },
+  {
+    id: 'jerk',
+    text: (k) =>
+      `¡Dale vida a ese señuelo! <b>${k.c.motion ? 'Dos tirones secos subiendo el móvil' : 'Toca Tirón dos veces'}</b>, uno detrás de otro. Que salte como una gamba huyendo de un pirata.`,
+    focus: (k) => (k.c.motion ? null : { ids: ['btnJerk'], hand: 'tap' }),
+    allow: ['jerk', 'reel'],
+    enter: (k) => (k.d.jerks = 0),
+    check: (k) => {
+      k.d.jerks += k.ev.filter((e) => e.type === 'jerk').length;
+      if (has(k, 'slackJerk')) return 'slack';
+      return k.d.jerks >= 2 ? 'next' : null;
+    },
+  },
+  {
+    id: 'pause',
+    text: () => '¡Y ahora <b>quieto</b>, por mis barbas! Suelta todo y deja que planee. El calamar casi siempre ataca mientras cae... ¡Arrr, mira, ya se acerca uno!',
+    allow: [],
+    enter: (k) => k.s.spawnTutorialSquid(),
+    check: (k) => {
+      if (k.s.phase === 'fight') return 'fight';
+      if (k.s.grabbed) return 'strike';
+      // Si tarda, otro par de tirones.
+      return k.t > 9 ? 'jerk' : null;
+    },
+  },
+  {
+    id: 'strike',
+    text: (k) => `<b style="font-size:1.25em">¡AL ABORDAJE! ¡Clava!</b><br>${k.c.motion ? 'Un tirón seco con el móvil' : 'Toca <b>Tirón</b>'} ahora, ¡que la tiene agarrada!`,
+    focus: (k) => (k.c.motion ? null : { ids: ['btnJerk'], hand: 'tap' }),
+    allow: ['jerk'],
+    timeScale: 0,
+    check: (k) => (k.s.phase === 'fight' ? 'fight' : has(k, 'missed') || (!k.s.grabbed && k.s.phase === 'fishing') ? 'missed' : null),
+  },
+  {
+    id: 'missed',
+    text: () => '¡Maldito bicho, se ha escapado! Hasta al mejor pirata se le escapa un botín. Otra vez: tirones y pausa.',
+    tap: true,
+    allow: [],
+    check: () => null,
+  },
+  {
+    id: 'fight',
+    text: () =>
+      '¡Clavado, arrr! Mantén el carrete en la <b>franja verde</b>, que se mueve según lo que haga la bestia. Por debajo el cabo se afloja y se suelta (la jibionera no tiene muerte). Por encima le arrancas un brazo. Cuando <b>estire</b>, la franja baja: para, <b>suelta</b> hilo o abre el <b>freno</b>.',
+    focus: () => ({ ids: ['reel'], hand: 'hold' }),
+    allow: ['reel', 'drag'],
+    check: (k) => (k.s.phase === 'landing' ? 'next' : null),
+  },
+  {
+    id: 'land',
+    text: () => '¡Tierra a la vista! Lo tienes arriba. Con un ejemplar así, mejor con el <b>salabre</b>: a pulso se te puede ir por la borda.',
+    focus: () => ({ ids: ['btnSalabre'], hand: 'tap' }),
+    allow: ['land'],
+    check: (k) => (k.s.phase === 'result' ? 'next' : k.s.phase === 'fishing' || k.s.phase === 'idle' ? 'missed' : null),
+  },
+  {
+    id: 'card',
+    text: () => '¡Tu primer botín, grumete! Mira su ficha. Tú decides si va a la bodega o de vuelta al mar... pero en el muelle todo el mundo se fija, y un pirata vive de su reputación.',
+    allow: [],
+    check: (k) => (k.s.phase === 'idle' ? 'next' : null),
+  },
+  {
+    id: 'end',
+    text: () =>
+      'Ya conoces el código: <b>lanzar, contar, tirones y pausa</b>. También vale recoger despacio y constante, pero si vas rápido no le da tiempo a cazar. El fondo lo irás descubriendo como un mapa del tesoro: piedras y algueros salen en el visor cuando te enganches. ¡Buena caza, arrr!',
+    tap: true,
+    allow: [],
+  },
+];
+
+/** Consejos que pueden salir fuera del tutorial (una vez cada cierto tiempo). */
+const HINTS: Partial<Record<SimEvent['type'], string>> = {
+  slackJerk: '¡Arrr, ese cabo va flojo! El tirón no le llega a la jibionera. Recoge lo que sobra antes.',
+  tooFast: 'Te seguía uno, marinero, pero recoges como si te persiguiera la Armada. Así no le da tiempo a cazar.',
+  dropped: '¡La ha cogido y la ha soltado, por todos los demonios! En cuanto notes la picada, ¡clava!',
+  tear: '¡Le has arrancado un brazo! Demasiada tensión: abre el freno, suelta hilo si estira o recoge más suave.',
+  unhooked: 'Se ha soltado: el cabo se quedó flojo. La jibionera no tiene muerte, grumete: siempre tenso.',
+  castBreak: '¡Crack! El nudo estaba en las anillas y la jibionera ha volado más lejos que una bala de cañón. Mira siempre dónde queda la starlite.',
+  spooked: '¡Tanto tirón lo ha espantado como a un loro en una tormenta! Deja pausas, que es cuando ataca.',
+  fightJerk: '¡Nada de tirones con la bestia clavada, que se raja, arrr!',
+  lineBreak: '¡Se ha partido el bajo! Revisa ese freno, marinero de agua dulce.',
+};
+
+export class Tutorial {
+  private idx = 0;
+  private stepT = 0;
+  private data: Record<string, number> = {};
+  private entered = false;
+  private lastText = '';
+  private hintT: Record<string, number> = {};
+  private t = 0;
+  private focused: HTMLElement[] = [];
+  private hand: HTMLElement;
+  private handKind: Hand | undefined;
+  private lastS: FishingSession | null = null;
+  active: boolean;
+
+  constructor(
+    private hud: Hud,
+    done: boolean,
+    private ctx: () => TutorialCtx,
+    private onFinish: () => void,
+  ) {
+    this.active = !done;
+    hud.onSkipTutorial = () => this.finish();
+    this.hand = document.createElement('div');
+    this.hand.id = 'tutHand';
+    this.hand.textContent = '👆';
+    this.hand.className = 'hidden';
+    document.getElementById('hud')!.appendChild(this.hand);
+  }
+
+  /** Tiempo de la simulación (0 = parado esperando a que hagas algo). */
+  get timeScale(): number {
+    return this.active ? (STEPS[this.idx]?.timeScale ?? 1) : 1;
+  }
+
+  /** ¿Se permite ahora esta acción? Fuera del tutorial, todo. */
+  allows(a: TutAction): boolean {
+    if (!this.active) return true;
+    const st = STEPS[this.idx];
+    if (!st?.allow) return true;
+    const list = typeof st.allow === 'function' ? st.allow(this.ctl(null)) : st.allow;
+    return list.includes(a);
+  }
+
+  restart() {
+    this.idx = 0;
+    this.entered = false;
+    this.active = true;
+  }
+
+  private finish() {
+    this.active = false;
+    this.clearFocus();
+    this.hud.hideMentor();
+    this.hud.root.classList.remove('tut-lock');
+    this.onFinish();
+  }
+
+  private ctl(s: FishingSession | null, ev: SimEvent[] = []): Ctl {
+    return { s: s as FishingSession, ev, c: this.ctx(), t: this.stepT, d: this.data };
+  }
+
+  update(dt: number, s: FishingSession, ev: SimEvent[]) {
+    this.t += dt;
+    s.forgiving = this.active;
+    this.lastS = s;
+    if (!this.active) {
+      for (const e of ev) {
+        const hint = HINTS[e.type];
+        if (hint && this.t - (this.hintT[e.type] ?? -999) > 40) {
+          this.hintT[e.type] = this.t;
+          this.hud.mentor(hint);
+          setTimeout(() => this.hud.hideMentor(), 6000);
+        }
+      }
+      return;
+    }
+
+    const st = STEPS[this.idx];
+    if (!st) return this.finish();
+    const k = this.ctl(s, ev);
+    if (!this.entered) {
+      this.entered = true;
+      this.stepT = 0;
+      this.data = {};
+      k.d = this.data;
+      k.t = 0;
+      st.enter?.(k);
+      this.lastText = '';
+    }
+    this.stepT += dt;
+
+    // Texto (se refresca si cambia, p. ej. la cuenta).
+    const text = st.text(k);
+    if (text !== this.lastText || !this.hud.mentorVisible) {
+      this.lastText = text;
+      this.hud.mentor(text, st.tap ? () => this.goNext(st) : undefined, { button: st.tap ? '¡Arrr!' : '', skippable: true });
+    }
+
+    // Foco: resalta el control y apaga los demás.
+    this.applyFocus(st.focus?.(k) ?? null);
+    this.hud.root.classList.add('tut-lock');
+
+    const next = st.check?.(k);
+    if (next) this.go(next);
+  }
+
+  private goNext(st: Step) {
+    if (st.id === 'missed') return this.go(this.lastS?.phase === 'fishing' ? 'jerk' : 'knot');
+    this.go('next');
+  }
+
+  private go(id: string) {
+    this.idx = id === 'next' ? this.idx + 1 : Math.max(0, STEPS.findIndex((x) => x.id === id));
+    this.entered = false;
+    if (this.idx >= STEPS.length) this.finish();
+  }
+
+  private applyFocus(f: { ids: string[]; hand?: Hand } | null) {
+    const els = (f?.ids ?? []).map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+    const same = els.length === this.focused.length && els.every((e, i) => e === this.focused[i]);
+    if (!same) {
+      this.clearFocus();
+      this.focused = els;
+      els.forEach((e) => e.classList.add('tut-focus'));
+    }
+    const target = els.find((e) => e.id !== 'tension' && e.offsetParent !== null);
+    if (!f?.hand || !target) {
+      this.hand.classList.add('hidden');
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    this.hand.classList.remove('hidden');
+    if (this.handKind !== f.hand) {
+      this.handKind = f.hand;
+      this.hand.className = `hand-${f.hand}`;
+    }
+    const x = f.hand === 'swipe' ? window.innerWidth * 0.45 : r.left + r.width / 2;
+    const y = f.hand === 'swipe' ? window.innerHeight * 0.62 : f.hand === 'hold' ? r.bottom - 40 : f.hand === 'down' ? r.bottom - 80 : r.top + r.height / 2;
+    this.hand.style.left = `${x}px`;
+    this.hand.style.top = `${y}px`;
+  }
+
+  private clearFocus() {
+    this.focused.forEach((e) => e.classList.remove('tut-focus'));
+    this.focused = [];
+    this.hand.className = 'hidden';
+    this.handKind = undefined;
+  }
+}

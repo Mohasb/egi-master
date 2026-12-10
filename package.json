@@ -1,0 +1,26 @@
+{
+  "name": "tintazo",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "dev:movil": "vite --mode movil",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "node scripts/test.mjs",
+    "typecheck": "tsc"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "@babylonjs/core": "^9.39.0",
+    "@babylonjs/materials": "^9.39.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b1a26" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>%GAME_NAME% · %GAME_TAGLINE%</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <!-- Pantalla de carga: estilos en línea para que nunca se vea la página sin estilo. -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b1a26; overflow: hidden; }
+      body:not(.ready) > :not(#boot) { visibility: hidden; }
+      #boot {
+        position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: radial-gradient(120% 80% at 50% 100%, #12324a 0%, #0b1a26 60%, #070f17 100%);
+        color: #ffd9bf; font: 800 15px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.04em;
+        transition: opacity 0.5s ease;
+      }
+      #boot.out { opacity: 0; pointer-events: none; }
+      #boot h1 { margin: 0; font-size: clamp(2.6rem, 12vw, 4.5rem); color: #fff; letter-spacing: -0.03em; font-weight: 900; text-shadow: 0 0 40px rgba(255, 138, 61, 0.45); }
+      #boot .ink { position: relative; width: 64px; height: 64px; }
+      #boot .ink span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(79, 209, 165, 0.7); background: rgba(120, 60, 160, 0.25); opacity: 0; animation: ink 2.4s ease-out infinite; }
+      #boot .ink span:nth-child(2) { animation-delay: 0.8s; }
+      #boot .ink span:nth-child(3) { animation-delay: 1.6s; }
+      #boot .ink b { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #4fd1a5; box-shadow: 0 0 18px 6px rgba(79, 209, 165, 0.55); animation: glow 1.2s ease-in-out infinite alternate; }
+      #boot small { color: #9fb3bf; font-weight: 700; min-height: 1.2em; transition: opacity 0.3s; }
+      #boot .tip { position: absolute; left: 24px; right: 24px; bottom: calc(9vh + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-width: 420px; text-align: center; color: #eef4f7; font-weight: 600; font-size: 14px; line-height: 1.45; letter-spacing: 0; transition: opacity 0.4s; }
+      #boot .tip b { display: block; color: #4fd1a5; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 6px; }
+      @keyframes ink { 0% { transform: scale(0.2); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
+      @keyframes glow { from { opacity: 0.55; } to { opacity: 1; } }
+    </style>
+  </head>
+  <body>
+    <div id="boot">
+      <h1>%GAME_NAME%</h1>
+      <div class="ink"><span></span><span></span><span></span><b></b></div>
+      <small id="bootMsg"></small>
+      <p class="tip" id="bootTip"></p>
+    </div>
+    <script>
+      // Mientras carga: lo que hace un pescador antes de empezar y consejos de egging.
+      (function () {
+        var data = %GAME_TIPS%;
+        var steps = data.steps, tips = data.tips;
+        var msg = document.getElementById('bootMsg'), tip = document.getElementById('bootTip');
+        var i = Math.floor(Math.random() * steps.length), j = Math.floor(Math.random() * tips.length);
+        function show() {
+          msg.textContent = steps[i++ % steps.length];
+        }
+        function showTip() {
+          tip.style.opacity = 0;
+          setTimeout(function () {
+            tip.innerHTML = '<b>%GAME_MENTOR% dice:</b>' + tips[j++ % tips.length];
+            tip.style.opacity = 1;
+          }, 300);
+        }
+        show();
+        tip.innerHTML = '<b>%GAME_MENTOR% dice:</b>' + tips[j++ % tips.length];
+        window.__bootTimers = [setInterval(show, 1100), setInterval(showTip, 5000)];
+      })();
+    </script>
+    <canvas id="scene"></canvas>
+
+    <div id="hud" class="hidden">
+      <header id="topbar">
+        <div id="info">
+          <div class="chip" id="infoChip">
+            <span id="clock">--:--</span>
+            <span class="sep"></span>
+            <span id="windArrow">↑</span><span id="windTxt"></span>
+            <span class="sep"></span>
+            <span id="moon"></span>
+          </div>
+          <div class="rep" id="rep">
+            <span id="repTitle"></span>
+            <div class="rep-bar"><div id="repFill"></div></div>
+            <span id="repVal"></span>
+          </div>
+        </div>
+        <div id="topButtons">
+          <button id="btnCam" class="icon" title="Cambiar cámara" aria-label="Cambiar cámara">👁</button>
+          <button id="btnMenu" class="icon" title="Menú" aria-label="Menú">☰</button>
+        </div>
+      </header>
+
+      <div id="status"></div>
+      <div id="toasts"></div>
+
+      <div id="mentor" class="hidden">
+        <div class="avatar">%GAME_MENTOR_AVATAR%</div>
+        <div class="bubble">
+          <b id="mentorName"></b>
+          <p id="mentorText"></p>
+          <div class="mentor-actions">
+            <button id="mentorSkip" class="ghost">Saltar tutorial</button>
+            <button id="mentorNext">¡Arrr!</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="visor" title="Toca para ampliar">
+        <canvas id="visorCanvas"></canvas>
+      </div>
+
+      <div id="controls">
+        <div id="actions">
+          <button id="btnBreak" class="small danger hidden">Romper</button>
+          <button id="btnPulso" class="small hidden">A pulso</button>
+          <button id="btnSalabre" class="hidden">Salabre</button>
+          <button id="btnJerk">Tirón</button>
+        </div>
+        <div id="dragWrap" title="Freno del carrete">
+          <span id="dragVal" class="drag-val">0.8</span>
+          <div id="drag">
+            <div id="dragFill"></div>
+            <div id="dragKnob"></div>
+          </div>
+          <span class="reel-label">Freno</span>
+        </div>
+        <div id="reelWrap">
+          <div id="tension" class="hidden"><div id="tensionFill"></div></div>
+          <div id="reel">
+            <div id="reelOut"><span>soltar</span></div>
+            <div id="reelFill"></div>
+            <div id="reelBand" class="hidden"></div>
+            <div id="reelKnob"><span id="reelSpeed">0</span></div>
+          </div>
+          <span class="reel-label">Carrete</span>
+        </div>
+      </div>
+
+
+      <div id="biteFlash"></div>
+
+      <div id="catchCard" class="modal hidden"><div class="panel" id="catchPanel"></div></div>
+      <div id="menu" class="modal hidden"><div class="panel wide" id="menuPanel"></div></div>
+    </div>
+
+    <div id="start" class="screen">
+      <div class="title-wrap">
+        <h1 id="gameTitle">%GAME_NAME%</h1>
+        <p class="tagline">%GAME_TAGLINE%</p>
+      </div>
+      <div class="start-actions">
+        <button id="btnStartMotion" class="big">Empezar a pescar<small>con sensores de movimiento</small></button>
+        <button id="btnStartTouch" class="ghost">Jugar con controles táctiles</button>
+        <p class="hint" id="iosHint" hidden>En iPhone, para jugar a pantalla completa: botón Compartir → «Añadir a pantalla de inicio».</p>
+        <p class="hint">Sube el volumen: el sonido ayuda a notar las picadas.</p>
+        <div id="startTips" class="start-tips" role="button" aria-label="Siguiente consejo">
+          <b>%GAME_MENTOR% dice: <span id="startTipN"></span></b>
+          <p id="startTip"></p>
+          <div class="tip-dots" id="startTipDots"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="calib" class="screen hidden">
+      <div class="calib-box">
+        <h2>Calibrar la caña</h2>
+        <p>Sujeta el móvil como si fuera la caña y da <b>3 tirones</b> secos hacia arriba, como harías pescando.</p>
+        <div id="calibDots"><span></span><span></span><span></span></div>
+        <div class="meter"><div id="calibLevel"></div></div>
+        <button id="calibSkip" class="ghost">Saltar</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

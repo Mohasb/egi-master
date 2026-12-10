@@ -1,0 +1,42 @@
+import { defineConfig, type Plugin } from 'vite';
+import basicSsl from '@vitejs/plugin-basic-ssl';
+import game from './game.config.json' with { type: 'json' };
+import tips from './src/data/tips.json' with { type: 'json' };
+
+// El nombre del juego vive SOLO en game.config.json: aquí se inyecta en el HTML y en el manifiesto PWA.
+const manifest = JSON.stringify(
+  {
+    name: game.name,
+    short_name: game.name,
+    description: game.tagline,
+    start_url: './',
+    display: 'fullscreen',
+    orientation: 'any',
+    background_color: '#0b1a26',
+    theme_color: '#0b1a26',
+    icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+  },
+  null,
+  2,
+);
+
+const gameName = (): Plugin => ({
+  name: 'nombre-del-juego',
+  transformIndexHtml: (html) => html.replaceAll('%GAME_NAME%', game.name).replaceAll('%GAME_TAGLINE%', game.tagline).replaceAll('%GAME_MENTOR%', game.mentorName).replaceAll('%GAME_MENTOR_AVATAR%', game.mentorAvatar).replaceAll('%GAME_TIPS%', JSON.stringify(tips)),
+  configureServer(server) {
+    server.middlewares.use('/manifest.webmanifest', (_req, res) => {
+      res.setHeader('Content-Type', 'application/manifest+json');
+      res.end(manifest);
+    });
+  },
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: manifest });
+  },
+});
+
+export default defineConfig(({ mode }) => ({
+  base: './',
+  plugins: [...(mode === 'movil' ? [basicSsl()] : []), gameName()],
+  server: { host: true },
+  build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
+}));

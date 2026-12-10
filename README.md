@@ -1,0 +1,70 @@
+# Tintazo 🦑
+
+Juego de pesca de cefalópodos del Mediterráneo (egging) para móvil. Web primero, con la puerta abierta a Android/iOS (Capacitor).
+
+> El nombre es provisional: se cambia **solo** en `game.config.json` (título, pantalla de inicio, manifiesto PWA y nombre del mentor).
+
+**Jugar:** https://mohasb.github.io/tintazo/ (mejor en el móvil; en iPhone, Compartir → «Añadir a pantalla de inicio» para pantalla completa). Cada push a `main` se publica solo con GitHub Actions.
+
+## Arrancar
+
+```bash
+npm install
+npm run dev          # http://localhost:5173 (en el ordenador: controles táctiles/ratón)
+npm run dev:movil    # HTTPS en la red local, para probar en el móvil con el acelerómetro
+npm test             # tests de la simulación (física, calamares, pelea, reputación)
+npm run build        # versión de producción en dist/
+```
+
+**Probar en el móvil:** `npm run dev:movil`, abre en el móvil la URL `https://<ip-del-pc>:5173` (misma wifi) y acepta el aviso del certificado. El sensor de movimiento **solo funciona con HTTPS**; en iPhone además pide permiso al pulsar «Empezar a pescar».
+
+Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
+
+## Qué hay en la fase 1 (prototipo)
+
+- Puerto de noche (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes con el viento, gaviotas de día, faros, barcas meciéndose y pescadores vecinos que de vez en cuando sacan alguno.
+- Condiciones que **no se eligen**: viento típico del Mediterráneo (levante, poniente, tramontana...), nubes, claridad del agua (se enturbia tras un temporal), luna y temporada.
+- Egging completo: lance, cuenta de hundimiento según el modelo de jibionera, tirones (movimiento del móvil o deslizar), hilo suelto, caída libre o en tensión, recogida lineal (si es demasiado rápida el calamar no puede atacar).
+- Picada con vibración (Android) o aviso visual y sonoro, clavada y pelea: en el carrete sale una **franja verde de velocidad** que se mueve según lo que haga el calamar. Por debajo, el hilo se afloja y se suelta (la jibionera no tiene muerte); por encima, se raja. Cuando estira (arrancada) la franja baja: hay que parar o abrir el freno.
+- Con sensores de movimiento no hay botón de Tirón (se da con el móvil).
+- Pantalla de carga con pasos ("Preparando jibioneras...") y consejos de pesca del mentor.
+- Starlite en el nudo trenzado-fluoro: si lanzas con el nudo dentro de las anillas puedes perder la jibionera.
+- Juego a pantalla completa con todo superpuesto: datos arriba, **un solo visor** (vista submarina + perfil de fondo tipo sonda) abajo a la izquierda (tócalo para ampliarlo) y controles abajo a la derecha.
+- **Se juega con una mano** (pulgar abajo a la derecha): carrete con **deslizador vertical** (cuanto más arriba, más rápido; al soltarlo vuelve a cero), **freno** en un deslizador pequeño al lado (se ve cuando patina), Tirón, Soltar hilo, Salabre/A pulso. La ficha de captura sale abajo.
+- **Tutorial guiado**: el mentor señala con una mano el control que toca usar y apaga el resto; corrige al momento (nudo en las anillas, hilo flojo...), al picar **para el tiempo** hasta que claves y el primer calamar está garantizado.
+- **Dificultad** (Opciones): Iniciado por defecto (más picadas, más tiempo para clavar, se clava solo más a menudo con el hilo tenso, menos enganches, peleas más cortas) o Realista.
+- Pantalla de carga en línea en el HTML: nunca se ve la página sin estilos.
+- **Fondo por experiencia**: al llegar a un sitio no sabes nada. El visor solo dibuja la profundidad donde ya ha tocado tu jibionera, las piedras y algueros donde te has enganchado y las marcas de tus capturas. Se guarda por sitio.
+- **Enganches**: en fondos mixtos (piedra, posidonia) arrastrar por el fondo puede enrocar la jibionera o llenarla de algas. Aviso de peligro, tirones o soltar hilo para desengancharla y botón para romper si no sale (pierdes la jibionera y algo de reputación).
+- Pescador con articulaciones (brazos con IK a la empuñadura y a la manivela), chaleco con bolsillos, bolsa, gorra con frontal que se enciende de noche.
+- Ficha de captura con nombre en latín, peso, manto y normativa; tú decides si te la quedas → **reputación**.
+- Caja de material con marcas reales (Yamashita, Shimano, Daiwa, DTD, Yo-Zuri, Duel, DUO, Tsuriken...), líneas, bajos, largo de bajo, freno y color de starlite.
+- Tutorial con el mentor y consejos según lo que haces. Música chill y sonido ambiente generados por código.
+- Cámara en tercera o primera persona. Guardado local.
+
+## Estructura
+
+```
+game.config.json        nombre del juego y del mentor
+src/data/               especies (latín, normativa) y material (marcas, hundimiento...)
+src/sim/                simulación pura, sin gráficos (testeada)
+src/input/              acelerómetro con calibración, deslizador del carrete y deslizar
+src/render/             Babylon.js (mundo 3D, pescador) y canvas 2D (visor)
+src/audio/              sonido procedural (Web Audio)
+src/ui/                 HUD, mentor/tutorial, menús
+```
+
+## Marcas reales
+
+El juego es de uso interno en el grupo. Para publicarlo sin marcas reales: `USE_BRAND_ALIASES = true` en `src/data/tackle.ts` (ya hay alias preparados).
+
+## Valores a revisar con el grupo
+
+Velocidades de hundimiento, pesos y «atracción» de cada jibionera, tallas y normativa (`src/data/`), y la frecuencia de picadas (`src/sim/squid.ts`). Son aproximaciones.
+
+## Siguientes fases
+
+2. Mapa con varios spots de costa y condiciones; el mentor te avisa si hay sitios mejores. Sepia (solo fondo) y pulpo. Personalización del pescador. Supabase (cuenta y guardado en la nube).
+3. Barco: sonda del barco, moverse y pararse encima, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
+4. Competiciones (material libre / igualado), modo arcade a una mano, «Mi zona» con meteo real (Open-Meteo).
+5. App con Capacitor (vibración nativa en iPhone, compras, anuncios no invasivos).
