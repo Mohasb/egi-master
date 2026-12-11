@@ -6,8 +6,11 @@ import { loadSave, writeSave } from './save';
 import { Game } from './game';
 import tipsData from './data/tips.json';
 import { CAPTAIN } from './ui/icons';
+import { tx, isEn, translateDom } from './i18n';
 
-document.title = `${GAME.name} · ${GAME.tagline}`;
+translateDom();
+
+document.title = `${GAME.name} · ${tx(GAME.tagline, 'Mediterranean egging')}`;
 
 const save = loadSave();
 const audio = new GameAudio();
@@ -35,8 +38,8 @@ async function begin(wantMotion: boolean) {
     const st = await motion.request();
     useMotion = st === 'concedido';
     if (!useMotion) {
-      const why = st === 'denegado' ? 'No se ha dado permiso al sensor de movimiento.' : 'Este dispositivo no tiene sensor de movimiento.';
-      setTimeout(() => game?.toast(`${why} Usando controles táctiles.`, 'bad', 4500), 800);
+      const why = st === 'denegado' ? tx('No se ha dado permiso al sensor de movimiento.', 'Motion sensor permission was not granted.') : tx('Este dispositivo no tiene sensor de movimiento.', 'This device has no motion sensor.');
+      setTimeout(() => game?.toast(`${why} ${tx('Usando controles táctiles.', 'Using touch controls.')}`, 'bad', 4500), 800);
     }
   }
   save.settings.controls = useMotion ? 'movimiento' : 'tactil';
@@ -69,7 +72,7 @@ if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown
 
 // Consejos en la pantalla de inicio: van pasando solos y con un toque pasas al siguiente.
 {
-  const tips = tipsData.tips;
+  const tips = isEn ? tipsData.tips_en : tipsData.tips;
   const el = document.getElementById('startTip')!;
   const n = document.getElementById('startTipN')!;
   const dots = document.getElementById('startTipDots')!;

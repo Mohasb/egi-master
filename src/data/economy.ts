@@ -3,6 +3,7 @@
  * y la caja de jibioneras (lo que se pierde, se pierde y hay que volver a comprarlo).
  */
 import { JIGS, type Tier } from './tackle';
+import { tx } from '../i18n';
 
 /** Precio de una jibionera en doblones según su gama. Las buenas cuestan muchísimo. */
 export const PRICE: Record<Tier, number> = { inicio: 40, estandar: 180, premium: 1500 };
@@ -46,11 +47,11 @@ export interface TrashItem {
 }
 
 export const TRASH: Record<TrashId, TrashItem> = {
-  bota: { id: 'bota', name: 'Bota de agua', weightG: 900, reward: 10, w: 2, text: 'Una bota de goma llena de arena. Alguien acabó el día descalzo.' },
-  lata: { id: 'lata', name: 'Lata de refresco', weightG: 250, reward: 5, w: 4, text: 'Una lata oxidada. Al contenedor amarillo.' },
-  botella: { id: 'botella', name: 'Botella de plástico', weightG: 350, reward: 6, w: 3, text: 'Una botella con algas pegadas. Al contenedor amarillo.' },
-  bolsa: { id: 'bolsa', name: 'Bolsa de plástico', weightG: 450, reward: 8, w: 3, text: 'Una bolsa: las tortugas se la comen pensando que es una medusa. Bien sacada.' },
-  neumatico: { id: 'neumatico', name: 'Neumático de defensa', weightG: 1600, reward: 20, w: 0.6, text: 'Una defensa de barca que se soltó del muelle. Pesa como un ancla.' },
+  bota: { id: 'bota', name: tx('Bota de agua', 'Rubber boot'), weightG: 900, reward: 10, w: 2, text: tx('Una bota de goma llena de arena. Alguien acabó el día descalzo.', 'A rubber boot full of sand. Someone went home barefoot.') },
+  lata: { id: 'lata', name: tx('Lata de refresco', 'Soda can'), weightG: 250, reward: 5, w: 4, text: tx('Una lata oxidada. Al contenedor amarillo.', 'A rusty can. Into the recycling bin.') },
+  botella: { id: 'botella', name: tx('Botella de plástico', 'Plastic bottle'), weightG: 350, reward: 6, w: 3, text: tx('Una botella con algas pegadas. Al contenedor amarillo.', 'A bottle covered in weed. Into the recycling bin.') },
+  bolsa: { id: 'bolsa', name: tx('Bolsa de plástico', 'Plastic bag'), weightG: 450, reward: 8, w: 3, text: tx('Una bolsa: las tortugas se la comen pensando que es una medusa. Bien sacada.', 'A bag: turtles eat them thinking they are jellyfish. Good riddance.') },
+  neumatico: { id: 'neumatico', name: tx('Neumático de defensa', 'Fender tyre'), weightG: 1600, reward: 20, w: 0.6, text: tx('Una defensa de barca que se soltó del muelle. Pesa como un ancla.', 'A boat fender that came loose from the quay. Heavy as an anchor.') },
 };
 
 export function pickTrash(r: number): TrashId {

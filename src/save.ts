@@ -17,6 +17,8 @@ export interface Settings {
   mode: GameMode;
   /** Mano con la que se juega: los controles van a ese lado. */
   hand: 'derecha' | 'izquierda';
+  /** Idioma elegido (si no, el del navegador). */
+  lang?: 'es' | 'en';
 }
 
 export type GameMode = 'arcade' | 'realista';

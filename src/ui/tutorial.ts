@@ -1,5 +1,6 @@
 import type { Hud } from './hud';
 import { ICON } from './icons';
+import { tx } from '../i18n';
 import type { FishingSession, SimEvent } from '../sim/fishing';
 
 /**
@@ -48,7 +49,7 @@ const STEPS: Step[] = [
   {
     id: 'intro',
     text: () =>
-      '¡Arrr, grumete! Bienvenido a bordo de este muelle. Hoy vamos a robarle al mar su tesoro más tierno: <b>calamares</b>, ¡por todos los krakens! Yo mando y tú obedeces. Todo se maneja con <b>una mano</b>, el pulgar abajo a la derecha, que la otra es para el ron. <i>Toca aquí para seguir.</i>',
+      tx('¡Arrr, grumete! Bienvenido a bordo de este muelle. Hoy vamos a robarle al mar su tesoro más tierno: <b>calamares</b>, ¡por todos los krakens! Yo mando y tú obedeces. Todo se maneja con <b>una mano</b>, el pulgar abajo a la derecha, que la otra es para el ron. <i>Toca aquí para seguir.</i>', 'Arrr, deckhand! Welcome aboard this quay. Today we rob the sea of its most tender treasure: <b>squid</b>, by all the krakens! I give the orders and you obey. Everything works with <b>one hand</b>, thumb at the bottom right; the other one is for the rum. <i>Tap here to continue.</i>'),
     tap: true,
     allow: [],
   },
@@ -56,8 +57,8 @@ const STEPS: Step[] = [
     id: 'knot',
     text: (k) =>
       k.s.knotToTip < 0
-        ? '¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Baja el carrete a la zona de <b>soltar</b>, debajo del cero, hasta que asome la starlite.'
-        : 'Primero, a preparar el abordaje. <b>Arrastra el carrete hacia arriba y mantenlo</b>: recoges cabo. Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.',
+        ? tx('¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Baja el carrete a la zona de <b>soltar</b>, debajo del cero, hasta que asome la starlite.', 'Blistering barnacles, too far! The knot is <b>inside the guides</b>. Drag the reel down into the <b>let out</b> zone, below zero, until the starlite shows.')
+        : tx('Primero, a preparar el abordaje. <b>Arrastra el carrete hacia arriba y mantén el dedo</b>: recoges cabo (al soltar vuelve a cero). Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.', 'First, prepare for boarding. <b>Drag the reel up and keep your finger there</b>: you wind in line (let go and it returns to zero). Stop when the little green light (the <b>starlite</b>) is a hand span from the rod tip. If you overdo it, below zero you <b>let out</b> line.'),
     focus: (k) => ({ ids: ['reel'], hand: k.s.knotToTip < 0 ? 'down' : 'hold' }),
     allow: ['reel'],
     check: (k) => (k.s.knotToTip > 0.03 && k.s.knotToTip < 0.8 ? 'next' : null),
@@ -66,8 +67,8 @@ const STEPS: Step[] = [
     id: 'cast',
     text: (k) =>
       k.c.motion
-        ? '¡Así me gusta, marinero! Ahora <b>lanza</b>: agarra el móvil como si fuera la caña y haz un movimiento firme hacia delante. ¡Que llegue hasta Tortuga!'
-        : '¡Así me gusta, marinero! Ahora <b>lanza</b>: desliza el dedo hacia arriba por la pantalla, rápido y largo. ¡Que llegue hasta Tortuga!',
+        ? tx('¡Así me gusta, marinero! Ahora <b>lanza</b>: agarra el móvil como si fuera la caña y haz un movimiento firme hacia delante. ¡Que llegue hasta Tortuga!', 'That is the spirit, sailor! Now <b>cast</b>: hold the phone like a rod and make a firm forward motion. Send it all the way to Tortuga!')
+        : tx('¡Así me gusta, marinero! Ahora <b>lanza</b>: desliza el dedo hacia arriba por la pantalla, rápido y largo. Si lo inclinas, el lance sale hacia ese lado. ¡Que llegue hasta Tortuga!', 'That is the spirit, sailor! Now <b>cast</b>: swipe up the screen, fast and long. Tilt the swipe and the cast goes that way. Send it all the way to Tortuga!'),
     focus: (k) => (k.c.motion ? null : { ids: ['scene'], hand: 'swipe' }),
     allow: ['cast'],
     check: (k) => (has(k, 'castBreak') ? 'knot' : k.s.phase === 'casting' || k.s.phase === 'fishing' ? 'next' : null),
@@ -75,9 +76,9 @@ const STEPS: Step[] = [
   {
     id: 'count',
     text: (k) => {
-      if (k.s.phase === 'casting') return '¡Allá va, al fondo del mar!';
+      if (k.s.phase === 'casting') return tx('¡Allá va, al fondo del mar!', 'There it goes, to the bottom of the sea!');
       const n = Math.floor(k.s.fallT);
-      return `Quieto como un mástil y <b>cuenta</b>, que un buen pirata sabe dónde está su botín. Esta jibionera baja a ${k.c.secPerMeter.toFixed(1)} s por metro. Mira el visor de abajo.<br><b style="font-size:1.4em">${n}...</b>`;
+      return tx(`Quieto como un mástil y <b>cuenta</b>, que un buen pirata sabe dónde está su botín. Esta jibionera baja a ${k.c.secPerMeter.toFixed(1)} s por metro. Mira el visor de abajo.<br><b style="font-size:1.4em">${n}...</b>`, `Still as a mast, and <b>count</b>: a good pirate knows where his loot is. This jig sinks at ${k.c.secPerMeter.toFixed(1)} s per metre. Watch the viewer below.<br><b style="font-size:1.4em">${n}...</b>`);
     },
     focus: () => ({ ids: ['visor'] }),
     allow: [],
@@ -85,7 +86,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'slack',
-    text: () => '¡Ese cabo cuelga como la vela de un barco fantasma! Sube un poco el carrete para <b>tensarlo</b>, sin pasarte.',
+    text: () => tx('¡Ese cabo cuelga como la vela de un barco fantasma! Sube un poco el carrete para <b>tensarlo</b>, sin pasarte.', 'That line hangs like the sail of a ghost ship! Push the reel up a little to <b>tighten it</b>, not too much.'),
     focus: () => ({ ids: ['reel'], hand: 'hold' }),
     allow: ['reel'],
     enter: (k) => {
@@ -96,7 +97,7 @@ const STEPS: Step[] = [
   {
     id: 'jerk',
     text: (k) =>
-      `¡Dale vida a ese señuelo! <b>${k.c.motion ? 'Dos tirones secos subiendo el móvil' : 'Toca Tirón dos veces'}</b>, uno detrás de otro. Que salte como una gamba huyendo de un pirata.`,
+      tx(`¡Dale vida a ese señuelo! <b>${k.c.motion ? 'Dos tirones secos subiendo el móvil' : 'Toca Tirón dos veces'}</b>, uno detrás de otro. Que salte como una gamba huyendo de un pirata.`, `Bring that lure to life! <b>${k.c.motion ? 'Two sharp jerks lifting the phone' : 'Tap Jerk twice'}</b>, one after the other. Make it leap like a prawn fleeing a pirate.`),
     focus: (k) => (k.c.motion ? null : { ids: ['btnJerk'], hand: 'tap' }),
     allow: ['jerk', 'reel'],
     enter: (k) => (k.d.jerks = 0),
@@ -108,7 +109,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'pause',
-    text: () => '¡Y ahora <b>quieto</b>, por mis barbas! Para el carrete (un toque encima lo para) y deja que planee. El calamar casi siempre ataca mientras cae... ¡Arrr, mira, ya se acerca uno!',
+    text: () => tx('¡Y ahora <b>quieto</b>, por mis barbas! Suelta el carrete y deja que planee. El calamar casi siempre ataca mientras cae... ¡Arrr, mira, ya se acerca uno!', 'And now <b>stay still</b>, by my beard! Let go of the reel and let it glide. Squid nearly always strike while it sinks... Arrr, look, one is coming!'),
     allow: [],
     enter: (k) => k.s.spawnTutorialSquid(),
     check: (k) => {
@@ -120,7 +121,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'strike',
-    text: (k) => `<b style="font-size:1.25em">¡AL ABORDAJE! ¡Clava!</b><br>${k.c.motion ? 'Un tirón seco con el móvil' : '<b>Toca en cualquier sitio</b> de la pantalla'} ahora, ¡que la tiene agarrada!`,
+    text: (k) => tx(`<b style="font-size:1.25em">¡AL ABORDAJE! ¡Clava!</b><br>${k.c.motion ? 'Un tirón seco con el móvil' : '<b>Toca en cualquier sitio</b> de la pantalla'} ahora, ¡que la tiene agarrada!`, `<b style="font-size:1.25em">BOARD HER! Strike!</b><br>${k.c.motion ? 'A sharp jerk with the phone' : '<b>Tap anywhere</b> on the screen'} now, it is holding the jig!`),
     focus: (k) => (k.c.motion ? null : { ids: ['scene'], hand: 'tap' }),
     allow: ['jerk'],
     timeScale: 0,
@@ -128,7 +129,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'missed',
-    text: () => '¡Maldito bicho, se ha escapado! Hasta al mejor pirata se le escapa un botín. Otra vez: tirones y pausa.',
+    text: () => tx('¡Maldito bicho, se ha escapado! Hasta al mejor pirata se le escapa un botín. Otra vez: tirones y pausa.', 'Cursed beast, it got away! Even the best pirate loses some loot. Again: jerks and pause.'),
     tap: true,
     allow: [],
     check: () => null,
@@ -136,28 +137,28 @@ const STEPS: Step[] = [
   {
     id: 'fight',
     text: () =>
-      '¡Clavado, arrr! Mantén el carrete en la <b>franja verde</b>, que se mueve según lo que haga la bestia. Por debajo el cabo se afloja y se suelta (la jibionera no tiene muerte). Por encima le arrancas un brazo. Cuando <b>estire</b>, la franja baja: para, <b>suelta</b> hilo o abre el <b>freno</b>.',
+      tx('¡Clavado, arrr! Mantén el dedo en el carrete dentro de la <b>franja verde</b>, que se mueve según lo que haga la bestia. Por debajo el cabo se afloja y se suelta (la jibionera no tiene muerte). Por encima le arrancas un brazo. Cuando <b>estire</b>, la franja baja: para, <b>suelta</b> hilo o abre el <b>freno</b> moviendo el dedo <b>a los lados</b>.', 'Hooked, arrr! Keep your finger on the reel inside the <b>green band</b>, which moves with what the beast does. Below it the line goes slack and it falls off (a jig has no barb). Above it you tear off an arm. When it <b>runs</b>, the band drops: stop, <b>let out</b> line or loosen the <b>drag</b> by moving your finger <b>sideways</b>.'),
     focus: () => ({ ids: ['reel'], hand: 'hold' }),
     allow: ['reel', 'drag'],
     check: (k) => (k.s.phase === 'landing' ? 'next' : null),
   },
   {
     id: 'land',
-    text: () => '¡Tierra a la vista! Lo tienes arriba. Con un ejemplar así, mejor con el <b>salabre</b>: a pulso se te puede ir por la borda.',
+    text: () => tx('¡Tierra a la vista! Lo tienes arriba. Con un ejemplar así, mejor con el <b>salabre</b>: a pulso se te puede ir por la borda.', 'Land ho! It is at the surface. With one this size, better use the <b>landing net</b>: lifting by hand you could lose it overboard.'),
     focus: () => ({ ids: ['btnSalabre'], hand: 'tap' }),
     allow: ['land'],
     check: (k) => (k.s.phase === 'result' ? 'next' : k.s.phase === 'fishing' || k.s.phase === 'idle' ? 'missed' : null),
   },
   {
     id: 'card',
-    text: () => '¡Tu primer botín, grumete! Mira su ficha. Tú decides si va a la bodega o de vuelta al mar... pero en el muelle todo el mundo se fija, y un pirata vive de su reputación.',
+    text: () => tx('¡Tu primer botín, grumete! Mira su ficha. Tú decides si va a la bodega o de vuelta al mar... pero en el muelle todo el mundo se fija, y un pirata vive de su reputación.', 'Your first loot, deckhand! Look at its card. You decide whether it goes in the hold or back to the sea... but everyone on the quay is watching, and a pirate lives on his reputation.'),
     allow: [],
     check: (k) => (k.s.phase === 'idle' ? 'next' : null),
   },
   {
     id: 'end',
     text: () =>
-      'Ya conoces el código: <b>lanzar, contar, tirones y pausa</b>. También vale recoger despacio y constante, pero si vas rápido no le da tiempo a cazar. El fondo lo irás descubriendo como un mapa del tesoro: piedras y algueros salen en el visor cuando te enganches. ¡Buena caza, arrr!',
+      tx('Ya conoces el código: <b>lanzar, contar, tirones y pausa</b>. También vale recoger despacio y constante, pero si vas rápido no le da tiempo a cazar. El fondo lo irás descubriendo como un mapa del tesoro: piedras y algueros salen en el visor cuando te enganches. ¡Buena caza, arrr!', 'Now you know the code: <b>cast, count, jerks and pause</b>. A slow steady retrieve also works, but go fast and it has no time to hunt. You will discover the bottom like a treasure map: rocks and weed beds show up in the viewer when you snag. You can also walk along the quay and aim your cast, but mind the rocks and your neighbours. Good hunting, arrr!'),
     tap: true,
     allow: [],
   },
@@ -165,15 +166,15 @@ const STEPS: Step[] = [
 
 /** Consejos que pueden salir fuera del tutorial (una vez cada cierto tiempo). */
 const HINTS: Partial<Record<SimEvent['type'], string>> = {
-  slackJerk: '¡Arrr, ese cabo va flojo! El tirón no le llega a la jibionera. Recoge lo que sobra antes.',
-  tooFast: 'Te seguía uno, marinero, pero recoges como si te persiguiera la Armada. Así no le da tiempo a cazar.',
-  dropped: '¡La ha cogido y la ha soltado, por todos los demonios! En cuanto notes la picada, ¡clava!',
-  tear: '¡Le has arrancado un brazo! Demasiada tensión: abre el freno, suelta hilo si estira o recoge más suave.',
-  unhooked: 'Se ha soltado: el cabo se quedó flojo. La jibionera no tiene muerte, grumete: siempre tenso.',
-  castBreak: '¡Crack! El nudo estaba en las anillas y la jibionera ha volado más lejos que una bala de cañón. Mira siempre dónde queda la starlite.',
-  spooked: '¡Tanto tirón lo ha espantado como a un loro en una tormenta! Deja pausas, que es cuando ataca.',
-  fightJerk: '¡Nada de tirones con la bestia clavada, que se raja, arrr!',
-  lineBreak: '¡Se ha partido el bajo! Revisa ese freno, marinero de agua dulce.',
+  slackJerk: tx('¡Arrr, ese cabo va flojo! El tirón no le llega a la jibionera. Recoge lo que sobra antes.', 'Arrr, that line is slack! The jerk never reaches the jig. Take up the slack first.'),
+  tooFast: tx('Te seguía uno, marinero, pero recoges como si te persiguiera la Armada. Así no le da tiempo a cazar.', 'One was following you, sailor, but you reel as if the Navy were chasing you. It has no time to hunt.'),
+  dropped: tx('¡La ha cogido y la ha soltado, por todos los demonios! En cuanto notes la picada, ¡clava!', 'It grabbed it and let go, by all the devils! The moment you feel the bite, strike!'),
+  tear: tx('¡Le has arrancado un brazo! Demasiada tensión: abre el freno, suelta hilo si estira o recoge más suave.', 'You tore off an arm! Too much tension: loosen the drag, let out line when it runs or reel more gently.'),
+  unhooked: tx('Se ha soltado: el cabo se quedó flojo. La jibionera no tiene muerte, grumete: siempre tenso.', 'It fell off: the line went slack. A jig has no barb, deckhand: always keep it tight.'),
+  castBreak: tx('¡Crack! El nudo estaba en las anillas y la jibionera ha volado más lejos que una bala de cañón. Mira siempre dónde queda la starlite.', 'Crack! The knot was in the guides and the jig flew further than a cannonball. Always check where the starlite is.'),
+  spooked: tx('¡Tanto tirón lo ha espantado como a un loro en una tormenta! Deja pausas, que es cuando ataca.', 'So much jerking scared it off like a parrot in a storm! Leave pauses, that is when it strikes.'),
+  fightJerk: tx('¡Nada de tirones con la bestia clavada, que se raja, arrr!', 'No jerking with the beast hooked, it will tear, arrr!'),
+  lineBreak: tx('¡Se ha partido el bajo! Revisa ese freno, marinero de agua dulce.', 'The leader snapped! Check that drag, landlubber.'),
 };
 
 export class Tutorial {
@@ -272,7 +273,7 @@ export class Tutorial {
     const text = st.text(k);
     if (text !== this.lastText || !this.hud.mentorVisible) {
       this.lastText = text;
-      this.hud.mentor(text, st.tap ? () => this.goNext(st) : undefined, { button: st.tap ? '¡Arrr!' : '', skippable: true });
+      this.hud.mentor(text, st.tap ? () => this.goNext(st) : undefined, { button: st.tap ? tx('¡Arrr!', 'Arrr!') : '', skippable: true });
     }
 
     // Foco: resalta el control y apaga los demás.

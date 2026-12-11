@@ -1,4 +1,5 @@
 import { Rng, clamp, lerp, smoothstep } from './rng';
+import { tx } from '../i18n';
 
 export interface Conditions {
   time: Date;
@@ -76,7 +77,7 @@ const WINDS = [
   { name: 'Mistral', from: 315, w: 1.5 },
   { name: 'Poniente', from: 270, w: 2.5 },
   { name: 'Lebeche', from: 225, w: 1.5 },
-  { name: 'Mediodía', from: 180, w: 1 },
+  { name: tx('Mediodía', 'South'), from: 180, w: 1 },
   { name: 'Siroco', from: 135, w: 1 },
 ];
 

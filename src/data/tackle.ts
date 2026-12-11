@@ -1,3 +1,4 @@
+import { tx, isEn } from '../i18n';
 /**
  * Material de pesca.
  * Marcas y modelos reales: el juego es de uso interno. Si se publica, basta con cambiar
@@ -55,7 +56,13 @@ export const BRAND_ALIASES: Record<string, string> = {
 };
 export const brandName = (b: string) => (USE_BRAND_ALIASES ? BRAND_ALIASES[b] ?? b : b);
 
-const C = (cloth: Cloth, base: Base, name: string): JigColor => ({ cloth, base, name });
+/** Nombres de colores en inglés (los modelos y marcas no se traducen). */
+const COLOR_EN: Record<string, string> = {
+  Azul: 'Blue', Plata: 'Silver', Marrón: 'Brown', Dorado: 'Gold', Morado: 'Purple', Mármol: 'Marble', Rojo: 'Red', Naranja: 'Orange',
+  Fosfo: 'Glow', Oliva: 'Olive', Rosa: 'Pink', Arcoíris: 'Rainbow', Sardina: 'Sardine', Verde: 'Green', 'Flash dorado': 'Gold flash', Verdel: 'Mackerel',
+};
+const colorName = (name: string) => (isEn ? name.split('/').map((p) => COLOR_EN[p] ?? p).join('/') : name);
+const C = (cloth: Cloth, base: Base, name: string): JigColor => ({ cloth, base, name: colorName(name) });
 
 export const JIGS: Jig[] = [
   // ---- Inicio ----
@@ -127,9 +134,9 @@ export interface MainLine {
 }
 
 export const LINES: MainLine[] = [
-  { id: 'pe06', name: 'Trenzado PE 0.6 multicolor', pe: 0.6, breakKg: 5.4, cast: 1.05, multicolor: true },
-  { id: 'pe08', name: 'Trenzado PE 0.8 multicolor', pe: 0.8, breakKg: 7.0, cast: 1.0, multicolor: true },
-  { id: 'pe10', name: 'Trenzado PE 1.0 verde', pe: 1.0, breakKg: 8.6, cast: 0.95, multicolor: false },
+  { id: 'pe06', name: tx('Trenzado PE 0.6 multicolor', 'PE 0.6 multicolour braid'), pe: 0.6, breakKg: 5.4, cast: 1.05, multicolor: true },
+  { id: 'pe08', name: tx('Trenzado PE 0.8 multicolor', 'PE 0.8 multicolour braid'), pe: 0.8, breakKg: 7.0, cast: 1.0, multicolor: true },
+  { id: 'pe10', name: tx('Trenzado PE 1.0 verde', 'PE 1.0 green braid'), pe: 1.0, breakKg: 8.6, cast: 0.95, multicolor: false },
 ];
 
 export interface Leader {
@@ -142,10 +149,10 @@ export interface Leader {
 }
 
 export const LEADERS: Leader[] = [
-  { id: 'fc20', name: 'Fluorocarbono #2 (0.235 mm)', material: 'fluorocarbono', breakKg: 3.6, stealth: 1.0 },
-  { id: 'fc25', name: 'Fluorocarbono #2.5 (0.26 mm)', material: 'fluorocarbono', breakKg: 4.5, stealth: 0.98 },
-  { id: 'fc30', name: 'Fluorocarbono #3 (0.285 mm)', material: 'fluorocarbono', breakKg: 5.4, stealth: 0.95 },
-  { id: 'ny25', name: 'Nailon #2.5 (0.26 mm)', material: 'nailon', breakKg: 4.2, stealth: 0.9 },
+  { id: 'fc20', name: tx('Fluorocarbono #2 (0.235 mm)', 'Fluorocarbon #2 (0.235 mm)'), material: 'fluorocarbono', breakKg: 3.6, stealth: 1.0 },
+  { id: 'fc25', name: tx('Fluorocarbono #2.5 (0.26 mm)', 'Fluorocarbon #2.5 (0.26 mm)'), material: 'fluorocarbono', breakKg: 4.5, stealth: 0.98 },
+  { id: 'fc30', name: tx('Fluorocarbono #3 (0.285 mm)', 'Fluorocarbon #3 (0.285 mm)'), material: 'fluorocarbono', breakKg: 5.4, stealth: 0.95 },
+  { id: 'ny25', name: tx('Nailon #2.5 (0.26 mm)', 'Nylon #2.5 (0.26 mm)'), material: 'nailon', breakKg: 4.2, stealth: 0.9 },
 ];
 
 export type StarliteColor = 'verde' | 'amarillo' | 'rojo' | 'azul';

@@ -44,7 +44,14 @@
       // Mientras carga: lo que hace un pescador antes de empezar y consejos de egging.
       (function () {
         var data = %GAME_TIPS%;
-        var steps = data.steps, tips = data.tips;
+        var en = false;
+        try {
+          var sv = JSON.parse(localStorage.getItem('egging-game.save.v1') || '{}');
+          var lg = (sv.settings && sv.settings.lang) || (navigator.language || 'es');
+          en = lg.indexOf('es') !== 0;
+        } catch (e) {}
+        var steps = en ? data.steps_en : data.steps, tips = en ? data.tips_en : data.tips;
+        var says = en ? '%GAME_MENTOR% says:' : '%GAME_MENTOR% dice:';
         var msg = document.getElementById('bootMsg'), tip = document.getElementById('bootTip');
         var i = Math.floor(Math.random() * steps.length), j = Math.floor(Math.random() * tips.length);
         function show() {
@@ -53,12 +60,12 @@
         function showTip() {
           tip.style.opacity = 0;
           setTimeout(function () {
-            tip.innerHTML = '<b>%GAME_MENTOR% dice:</b>' + tips[j++ % tips.length];
+            tip.innerHTML = '<b>' + says + '</b>' + tips[j++ % tips.length];
             tip.style.opacity = 1;
           }, 300);
         }
         show();
-        tip.innerHTML = '<b>%GAME_MENTOR% dice:</b>' + tips[j++ % tips.length];
+        tip.innerHTML = '<b>' + says + '</b>' + tips[j++ % tips.length];
         window.__bootTimers = [setInterval(show, 1100), setInterval(showTip, 5000)];
       })();
     </script>
@@ -67,33 +74,32 @@
     <div id="hud" class="hidden">
       <header id="topbar">
         <div id="info">
-          <div class="chip" id="infoChip">
-            <span id="clock">--:--</span>
-            <span class="sep"></span>
-            <span id="windArrow"></span><span id="windTxt"></span>
-            <span class="sep"></span>
+          <div class="gpanel" id="infoChip">
+            <div class="hc-time"><b id="clock">--:--</b><small id="dayPhase"></small></div>
+            <span class="hc-div"></span>
+            <div class="hc-wind"><span id="windArrow"></span><span id="windTxt"></span></div>
+            <span class="hc-div"></span>
             <span id="moon"></span>
           </div>
           <div class="info-row">
-          <div class="rep" id="rep">
-            <span id="repTitle"></span>
-            <div class="rep-bar"><div id="repFill"></div></div>
-            <span id="repVal"></span>
-          </div>
-          <button class="coins" id="coins" title="Doblones (toca para ir a la tienda)"><span id="coinIcon"></span><b id="coinVal">0</b></button>
+            <div class="gpanel rep" id="rep">
+              <span class="rep-badge" id="repVal"></span>
+              <div class="rep-body"><small id="repTitle"></small><div class="rep-bar"><div id="repFill"></div></div></div>
+            </div>
+            <button class="coins" id="coins" title="Doblones (toca para ir a la tienda)" data-en-title="Doubloons (tap for the shop)"><span id="coinIcon"></span><b id="coinVal">0</b></button>
           </div>
         </div>
         <div id="topButtons">
-          <button id="btnTime" class="icon" title="Pasar el tiempo" aria-label="Pasar el tiempo"></button>
-          <button id="btnCam" class="icon" title="Cambiar cámara" aria-label="Cambiar cámara"></button>
-          <button id="btnMenu" class="icon" title="Menú" aria-label="Menú"></button>
+          <button id="btnTime" class="icon" title="Pasar el tiempo" aria-label="Pasar el tiempo" data-en-title="Skip time"></button>
+          <button id="btnCam" class="icon" title="Cambiar cámara" aria-label="Cambiar cámara" data-en-title="Switch camera"></button>
+          <button id="btnMenu" class="icon" title="Menú" aria-label="Menú" data-en-title="Menu"></button>
         </div>
       </header>
 
       <div id="timePop" class="pop hidden">
-        <b>Pasar 1 hora</b>
-        <p>El reloj avanza una hora: cambian la luz, el viento y lo activos que están los calamares. Útil para esperar a que anochezca.</p>
-        <div class="row"><button id="timeCancel" class="small ghost">Cancelar</button><button id="timeOk" class="small">Pasar 1 h</button></div>
+        <b data-en="Skip 1 hour">Pasar 1 hora</b>
+        <p data-en="The clock moves on one hour: light, wind and squid activity change. Handy to wait for nightfall.">El reloj avanza una hora: cambian la luz, el viento y lo activos que están los calamares. Útil para esperar a que anochezca.</p>
+        <div class="row"><button id="timeCancel" class="small ghost" data-en="Cancel">Cancelar</button><button id="timeOk" class="small" data-en="Skip 1 h">Pasar 1 h</button></div>
       </div>
       <div id="status"></div>
       <div id="toasts"></div>
@@ -104,48 +110,46 @@
           <b id="mentorName"></b>
           <p id="mentorText"></p>
           <div class="mentor-actions">
-            <button id="mentorSkip" class="ghost">Saltar tutorial</button>
+            <button id="mentorSkip" class="ghost" data-en="Skip tutorial">Saltar tutorial</button>
             <button id="mentorNext">¡Arrr!</button>
           </div>
         </div>
       </div>
 
-      <div id="visor" title="Toca para ampliar">
+      <div id="visor" title="Toca para ampliar" data-en-title="Tap to enlarge">
         <canvas id="visorCanvas"></canvas>
       </div>
 
+      <div id="walk" class="hidden">
+        <button id="walkL" aria-label="Andar a la izquierda" data-en-title="Walk left"></button>
+        <span data-en="move">moverse</span>
+        <button id="walkR" aria-label="Andar a la derecha" data-en-title="Walk right"></button>
+      </div>
       <div id="controls">
         <div id="actions">
-          <button id="btnBreak" class="small danger hidden">Romper</button>
-          <button id="btnReelAll" class="small hidden">Recoger todo</button>
-          <button id="btnPulso" class="small hidden">A pulso</button>
-          <button id="btnSalabre" class="hidden">Salabre</button>
-          <button id="btnJerk">Tirón</button>
-        </div>
-        <div id="dragWrap" title="Freno del carrete">
-          <span id="dragVal" class="drag-val">0.8</span>
-          <div id="drag">
-            <div id="dragFill"></div>
-            <div id="dragKnob"></div>
-          </div>
-          <span class="reel-label">Freno</span>
+          <button id="btnBreak" class="small danger hidden" data-en="Break off">Romper</button>
+          <button id="btnReelAll" class="small hidden" data-en="Reel in all">Recoger todo</button>
+          <button id="btnPulso" class="small hidden" data-en="By hand">A pulso</button>
+          <button id="btnSalabre" class="hidden" data-en="Landing net">Salabre</button>
+          <button id="btnJerk" data-en="Jerk">Tirón</button>
         </div>
         <div id="reelWrap">
-          <div id="reelGauge" class="hidden" data-zone="good"><div class="g-track"><div class="g-band"></div><div class="g-zero"></div><div class="g-needle"></div></div><span class="g-txt">Bien</span></div>
+          <div id="reelGauge" class="hidden" data-zone="good"><div class="g-track"><div class="g-band"></div><div class="g-zero"></div><div class="g-needle"></div></div><span class="g-txt" data-en="Good">Bien</span></div>
           <div id="tension" class="hidden"><div id="tensionFill"></div></div>
           <div id="reel">
-            <div id="reelOut"><span>soltar</span></div>
+            <div id="brake"><span class="b-l">−</span><div class="b-track"><div id="brakeFill"></div></div><span class="b-r">+</span><b id="brakeVal">0.5 kg</b></div>
+            <div id="reelOut"><span data-en="let out">soltar</span></div>
             <div id="reelFill"></div>
             <div id="reelBand" class="hidden"></div>
             <div id="reelKnob"><span id="reelSpeed">0</span></div>
           </div>
-          <span class="reel-label">Carrete</span>
+          <span class="reel-label" data-en="↕ reel · ↔ drag">↕ carrete · ↔ freno</span>
         </div>
       </div>
 
 
       <div id="biteFlash"></div>
-      <div id="strikeHint" class="hidden">¡Toca para clavar!</div>
+      <div id="strikeHint" class="hidden" data-en="Tap to strike!">¡Toca para clavar!</div>
 
       <div id="catchCard" class="modal hidden"><div class="panel" id="catchPanel"></div></div>
       <div id="menu" class="modal hidden"><div class="panel wide" id="menuPanel"></div></div>
@@ -154,15 +158,15 @@
     <div id="start" class="screen">
       <div class="title-wrap">
         <h1 id="gameTitle">%GAME_NAME%</h1>
-        <p class="tagline">%GAME_TAGLINE%</p>
+        <p class="tagline" data-en="Mediterranean egging">%GAME_TAGLINE%</p>
       </div>
       <div class="start-actions">
-        <button id="btnStartMotion" class="big">Empezar a pescar<small>con sensores de movimiento</small></button>
-        <button id="btnStartTouch" class="ghost">Jugar con controles táctiles</button>
-        <p class="hint" id="iosHint" hidden>En iPhone, para jugar a pantalla completa: botón Compartir → «Añadir a pantalla de inicio».</p>
-        <p class="hint">Sube el volumen: el sonido ayuda a notar las picadas.</p>
-        <div id="startTips" class="start-tips" role="button" aria-label="Siguiente consejo">
-          <b>%GAME_MENTOR% dice: <span id="startTipN"></span></b>
+        <button id="btnStartMotion" class="big" data-en="Start fishing<small>with motion sensors</small>">Empezar a pescar<small>con sensores de movimiento</small></button>
+        <button id="btnStartTouch" class="ghost" data-en="Play with touch controls">Jugar con controles táctiles</button>
+        <p class="hint" id="iosHint" hidden data-en="On iPhone, to play full screen: Share button → «Add to Home Screen».">En iPhone, para jugar a pantalla completa: botón Compartir → «Añadir a pantalla de inicio».</p>
+        <p class="hint" data-en="Turn the volume up: sound helps you feel the bites.">Sube el volumen: el sonido ayuda a notar las picadas.</p>
+        <div id="startTips" class="start-tips" role="button" aria-label="Siguiente consejo" data-en-title="Next tip">
+          <b data-en="%GAME_MENTOR% says: <span id='startTipN'></span>">%GAME_MENTOR% dice: <span id="startTipN"></span></b>
           <p id="startTip"></p>
           <div class="tip-dots" id="startTipDots"></div>
         </div>
@@ -172,29 +176,29 @@
     <div id="onboard" class="screen hidden">
       <div class="onboard-box">
         <div class="onboard-captain" id="onboardCaptain"></div>
-        <h2>¡Arrr, bienvenido a bordo!</h2>
-        <p class="hint">Dos preguntas antes de zarpar. Lo puedes cambiar luego en Ajustes.</p>
-        <h3>¿Con qué mano sujetas el móvil?</h3>
+        <h2 data-en="Arrr, welcome aboard!">¡Arrr, bienvenido a bordo!</h2>
+        <p class="hint" data-en="Two questions before we set sail. You can change them later in Settings.">Dos preguntas antes de zarpar. Lo puedes cambiar luego en Ajustes.</p>
+        <h3 data-en="Which hand holds your phone?">¿Con qué mano sujetas el móvil?</h3>
         <div class="choice-row" data-choice="hand">
-          <button data-v="izquierda" class="choice"><b>Izquierda</b><small>Controles a la izquierda</small></button>
-          <button data-v="derecha" class="choice"><b>Derecha</b><small>Controles a la derecha</small></button>
+          <button data-v="izquierda" class="choice" data-en="<b>Left</b><small>Controls on the left</small>"><b>Izquierda</b><small>Controles a la izquierda</small></button>
+          <button data-v="derecha" class="choice" data-en="<b>Right</b><small>Controls on the right</small>"><b>Derecha</b><small>Controles a la derecha</small></button>
         </div>
-        <h3>¿Cómo quieres pescar?</h3>
+        <h3 data-en="How do you want to fish?">¿Cómo quieres pescar?</h3>
         <div class="choice-row" data-choice="mode">
-          <button data-v="arcade" class="choice"><b>Arcade</b><small>Acción: calamar en cada lance y minijuegos</small></button>
-          <button data-v="realista" class="choice"><b>Realista</b><small>Como en el muelle de verdad</small></button>
+          <button data-v="arcade" class="choice" data-en="<b>Arcade</b><small>Action: a squid on every cast, plus minigames</small>"><b>Arcade</b><small>Acción: calamar en cada lance y minijuegos</small></button>
+          <button data-v="realista" class="choice" data-en="<b>Realistic</b><small>Like the real quay</small>"><b>Realista</b><small>Como en el muelle de verdad</small></button>
         </div>
-        <button id="onboardGo" class="big" disabled>¡A pescar!</button>
+        <button id="onboardGo" class="big" disabled data-en="Go fishing!">¡A pescar!</button>
       </div>
     </div>
 
     <div id="calib" class="screen hidden">
       <div class="calib-box">
-        <h2>Calibrar la caña</h2>
-        <p>Sujeta el móvil como si fuera la caña y da <b>3 tirones</b> secos hacia arriba, como harías pescando.</p>
+        <h2 data-en="Calibrate the rod">Calibrar la caña</h2>
+        <p data-en="Hold the phone like a rod and make <b>3 sharp jerks</b> upwards, as you would when fishing.">Sujeta el móvil como si fuera la caña y da <b>3 tirones</b> secos hacia arriba, como harías pescando.</p>
         <div id="calibDots"><span></span><span></span><span></span></div>
         <div class="meter"><div id="calibLevel"></div></div>
-        <button id="calibSkip" class="ghost">Saltar</button>
+        <button id="calibSkip" class="ghost" data-en="Skip">Saltar</button>
       </div>
     </div>
 

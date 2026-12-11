@@ -1,4 +1,5 @@
 import { GAME } from '../config/game';
+import { tx, LOCALE } from '../i18n';
 import { ICON, CAPTAIN, COIN, moonIcon } from './icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -7,14 +8,6 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 export class Hud {
   readonly root = $('hud');
   readonly reel = $('reel');
-  readonly reelKnob = $('reelKnob');
-  readonly reelFill = $('reelFill');
-  readonly reelSpeed = $('reelSpeed');
-  readonly drag = $('drag');
-  readonly dragKnob = $('dragKnob');
-  readonly dragFill = $('dragFill');
-  readonly dragVal = $('dragVal');
-  readonly dragWrap = $('dragWrap');
   readonly visor = $('visor');
   readonly visorCanvas = $<HTMLCanvasElement>('visorCanvas');
   readonly btnBreak = $<HTMLButtonElement>('btnBreak');
@@ -24,6 +17,9 @@ export class Hud {
   readonly btnCam = $<HTMLButtonElement>('btnCam');
   readonly btnTime = $<HTMLButtonElement>('btnTime');
   readonly btnReelAll = $<HTMLButtonElement>('btnReelAll');
+  readonly walk = $('walk');
+  readonly walkL = $<HTMLButtonElement>('walkL');
+  readonly walkR = $<HTMLButtonElement>('walkR');
   private timePop = $('timePop');
   onSkipHour: (() => void) | null = null;
   private moonKey = -1;
@@ -43,7 +39,7 @@ export class Hud {
   private lastStatus = '';
 
   constructor() {
-    $('mentorName').textContent = GAME.mentorName;
+    $('mentorName').textContent = tx(GAME.mentorName, GAME.mentorName.replace('Capitán', 'Captain'));
     $('mentorAvatar').innerHTML = CAPTAIN;
     this.btnMenu.innerHTML = ICON.menu;
     $('windArrow').innerHTML = ICON.arrow;
@@ -79,7 +75,10 @@ export class Hud {
   }
 
   setClock(d: Date) {
-    $('clock').textContent = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    $('clock').textContent = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+    const h = d.getHours() + d.getMinutes() / 60;
+    $('dayPhase').textContent =
+      h < 6 || h >= 21.5 ? tx('Noche', 'Night') : h < 8 ? tx('Amanecer', 'Dawn') : h < 18 ? tx('Día', 'Day') : tx('Atardecer', 'Dusk');
   }
 
   /** windFrom: grados desde donde sopla; facing: hacia dónde mira el pescador. */
@@ -87,7 +86,7 @@ export class Hud {
     // La flecha apunta hacia donde va el viento, relativo a la vista (arriba = mar adentro).
     const rel = (windFrom + 180 - facing + 360) % 360;
     $('windArrow').style.transform = `rotate(${rel}deg)`;
-    $('windTxt').textContent = `${Math.round(kn)} kn ${name}`;
+    $('windTxt').innerHTML = `<b>${Math.round(kn)}</b><i>kn</i><small>${name}</small>`;
   }
 
   setMoon(phase: number) {
@@ -102,7 +101,7 @@ export class Hud {
     if (n === this.coinShown) return;
     const up = this.coinShown >= 0 && n > this.coinShown;
     this.coinShown = n;
-    $('coinVal').textContent = n.toLocaleString('es-ES');
+    $('coinVal').textContent = n.toLocaleString(LOCALE);
     if (up) {
       const el = $('coins');
       el.classList.remove('gain');
@@ -157,7 +156,7 @@ export class Hud {
 
   mentor(text: string, then?: () => void, opts: { button?: string; skippable?: boolean } = {}) {
     this.mentorText.innerHTML = text;
-    this.mentorNext.textContent = opts.button ?? '¡Arrr!';
+    this.mentorNext.textContent = opts.button ?? tx('¡Arrr!', 'Arrr!');
     this.mentorNext.classList.toggle('hidden', opts.button === '');
     this.mentorSkip.classList.toggle('hidden', !opts.skippable);
     this.mentorCb = then ?? null;

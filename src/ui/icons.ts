@@ -13,6 +13,14 @@ export const ICON = {
   forward: svg('<path d="M5 6l6 6-6 6M13 6l6 6-6 6"/>'),
   reelIn: svg('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 4.5V2M19.5 12H22"/><path d="M16 4.8l1.6-1.6"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  /** Cofre (caja de jibioneras). */
+  chest: svg('<path d="M3.5 10.5h17V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/><path d="M3.5 10.5V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4v2.5"/><rect x="10" y="9" width="4" height="4.5" rx="1"/><path d="M8 4.3v6.2M16 4.3v6.2"/>'),
+  /** Tienda (toldo). */
+  shop: svg('<path d="M4 9.5h16l-1.6-5H5.6z"/><path d="M4 9.5c0 1.4 1.1 2.5 2.7 2.5S9.3 10.9 9.3 9.5c0 1.4 1.2 2.5 2.7 2.5s2.7-1.1 2.7-2.5c0 1.4 1.1 2.5 2.6 2.5S20 10.9 20 9.5"/><path d="M5.5 12v8h13v-8M10 20v-4.5h4V20"/>'),
+  /** Engranaje (opciones). */
+  gear: svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/><circle cx="12" cy="12" r="6.4"/>'),
+  /** Cuaderno de bitácora. */
+  book: svg('<path d="M5 4.5h11.5a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M5 17.5a2 2 0 0 1 2-2h11.5M9 8.5h6M9 11.5h4"/>'),
   arrow: svg('<path d="M12 20V5M6 10.5L12 4.5l6 6"/>'),
   box: svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M9 8V5.5h6V8M10 12v2h4v-2"/>'),
   /** Mano que señala (tutorial), rellena. */

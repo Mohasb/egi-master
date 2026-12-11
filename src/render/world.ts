@@ -170,6 +170,20 @@ export function bearingDir(spot: Spot, bearing: number, elevationDeg = 0): Vecto
 }
 
 export class World {
+  /** Bajos de piedra que asoman (zona prohibida para lanzar). */
+  readonly rockZones = [
+    { x: -17, z: 21, r: 3.6 },
+    { x: 19, z: 33, r: 3.2 },
+  ];
+
+  /** ¿Cae en piedras (bajo o escollera) este punto de la superficie? */
+  rocksAt(x: number, z: number): boolean {
+    if (this.rockZones.some((r) => Math.hypot(x - r.x, z - r.z) < r.r)) return true;
+    if (z < 112 && x < -43 + z * 0.07) return true; // escollera izquierda
+    if (z < 136 && x > 66 - z * 0.11) return true; // escollera derecha
+    return false;
+  }
+
   readonly engine: Engine;
   readonly scene: Scene;
   readonly camera: FreeCamera;
@@ -401,7 +415,16 @@ export class World {
     const s = this.scene;
     const rng = new Rng(7);
     const rockMat = this.mat('rock', new Color3(0.45, 0.43, 0.4), 0.08);
-    const base = MeshBuilder.CreateBox('rockBase', { size: 1 }, s);
+    // Piedras redondeadas (icosfera deformada) en vez de cajas.
+    const base = MeshBuilder.CreateIcoSphere('rockBase', { radius: 0.62, subdivisions: 2, flat: false }, s);
+    const pos = base.getVerticesData('position')!;
+    for (let i = 0; i < pos.length; i += 3) {
+      const n = 1 + 0.18 * Math.sin(pos[i] * 7.1 + pos[i + 1] * 3.3) * Math.cos(pos[i + 2] * 5.7);
+      pos[i] *= n;
+      pos[i + 1] *= n * 0.85;
+      pos[i + 2] *= n;
+    }
+    base.updateVerticesData('position', pos);
     base.material = rockMat;
     base.isVisible = false;
     const place = (x0: number, z0: number, x1: number, z1: number, n: number) => {
@@ -418,6 +441,18 @@ export class World {
     place(-40, 110, -10, 125, 50);
     place(70, 0, 55, 135, 150); // escollera derecha
     place(55, 135, 30, 140, 40);
+    // Bajo de piedras que asoma a media distancia: si lanzas ahí, a las piedras.
+    for (const z of this.rockZones) {
+      for (let i = 0; i < 16; i++) {
+        const r = base.createInstance('bajo' + i);
+        const a = rng.range(0, Math.PI * 2);
+        const d = Math.sqrt(rng.next()) * z.r * 0.85;
+        const sc = rng.range(1.0, 2.4) * (1 - (d / z.r) * 0.5);
+        r.position.set(z.x + Math.cos(a) * d, rng.range(-0.7, 0.1) + sc * 0.25, z.z + Math.sin(a) * d);
+        r.scaling.set(sc, sc * rng.range(0.5, 0.9), sc * rng.range(0.8, 1.2));
+        r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+      }
+    }
 
     const mkLight = (x: number, z: number, color: Color3, band: Color3, period: number, offset: number) => {
       const tower = MeshBuilder.CreateCylinder('lh', { height: 7, diameterTop: 1.3, diameterBottom: 1.8, tessellation: 12 }, s);

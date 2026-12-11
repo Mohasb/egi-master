@@ -9,6 +9,7 @@ import {
   LinesMesh,
   DynamicTexture,
   Quaternion,
+  Matrix,
 } from '@babylonjs/core';
 import type { World } from './world';
 import type { StarliteColor } from '../data/tackle';
@@ -26,8 +27,12 @@ interface Leg {
 
 /** Desplazamiento del tronco al sentarse en la caja (a la izquierda y algo detrás del pescador). */
 const SIT_OFFSET = new Vector3(-0.42, -0.49, -0.22);
-/** Bandeja de jibioneras abierta en el suelo, delante de la caja (coordenadas locales). */
-const TRAY = new Vector3(-0.78, 0.1, 0.22);
+/** Bandeja de jibioneras abierta sobre un cubo, junto a la caja (coordenadas locales). */
+const TRAY = new Vector3(-0.86, 0.36, 0.16);
+
+/** Cosas que hace mientras espera sentado. */
+export type IdleAct = 'phone' | 'tray' | 'wave' | 'bag' | 'look' | 'stretch';
+const ACTS: IdleAct[] = ['phone', 'tray', 'wave', 'bag', 'look', 'stretch'];
 /** Bolsa de jibioneras en la cadera izquierda (coordenadas del cuerpo). */
 const BAG = new Vector3(-0.3, 0.98, 0.06);
 
@@ -78,11 +83,6 @@ function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, po
 }
 
 /** 0..1: pulso suave que se repite cada `period` s y dura `len` s. */
-function smoothPulse(t: number, period: number, len: number): number {
-  const p = t % period;
-  if (p > len) return 0;
-  return Math.sin((p / len) * Math.PI) ** 0.5;
-}
 
 interface Arm {
   shoulder: Vector3;
@@ -146,6 +146,13 @@ export class Angler {
   private net!: TransformNode;
   private netPole!: Mesh;
   private netHoop!: TransformNode;
+  private headNode!: TransformNode;
+  private phone!: TransformNode;
+  private act: { kind: IdleAct; t: number; dur: number } | null = null;
+  private actWait = 2;
+  private lastAct: IdleAct | null = null;
+  /** Hacia dónde mira (rad, + a la derecha). */
+  yaw = 0;
   private reel: Mesh;
   private reelHandle: Mesh;
   private body: TransformNode;
@@ -342,7 +349,7 @@ export class Angler {
     this.net.setEnabled(hoop !== null);
     if (!hoop) return;
     this.netHoop.position.copyFrom(hoop);
-    const grip = this.root.position.add(new Vector3(-0.3, 1.15, 0.25));
+    const grip = this.toWorld(new Vector3(-0.3, 1.15, 0.25));
     const a = hoop.add(new Vector3(0, 0, -0.3));
     placeBone(this.netPole, grip, a);
   }
@@ -388,9 +395,9 @@ export class Angler {
       return mesh;
     };
     const bone = (n: string, r: number, mat: StandardMaterial) =>
-      add(MeshBuilder.CreateCylinder(n, { height: 1, diameterTop: r * 1.8, diameterBottom: r * 2, tessellation: 10 }, s), mat);
+      add(MeshBuilder.CreateCylinder(n, { height: 1, diameterTop: r * 1.8, diameterBottom: r * 2, tessellation: 16 }, s), mat);
     const joint = (n: string, r: number, mat: StandardMaterial, p?: Vector3) => {
-      const j = add(MeshBuilder.CreateSphere(n, { diameter: r * 2, segments: 8 }, s), mat);
+      const j = add(MeshBuilder.CreateSphere(n, { diameter: r * 2, segments: 14 }, s), mat);
       if (p) j.position.copyFrom(p);
       return j;
     };
@@ -416,8 +423,8 @@ export class Angler {
       // Bota: caña, pie y suela clara (colgando de un nodo en el tobillo).
       const footN = new TransformNode('footN', s);
       footN.parent = this.legs;
-      const bootTop = add(MeshBuilder.CreateCylinder('bootTop', { height: 0.2, diameterTop: 0.15, diameterBottom: 0.16, tessellation: 10 }, s), P.boots, 0, 0.16, 0);
-      const foot = add(MeshBuilder.CreateCapsule('foot', { radius: 0.07, height: 0.3, tessellation: 8 }, s), P.boots, 0, 0.07, 0.06);
+      const bootTop = add(MeshBuilder.CreateCylinder('bootTop', { height: 0.2, diameterTop: 0.15, diameterBottom: 0.16, tessellation: 16 }, s), P.boots, 0, 0.16, 0);
+      const foot = add(MeshBuilder.CreateCapsule('foot', { radius: 0.07, height: 0.3, tessellation: 14, capSubdivisions: 6 }, s), P.boots, 0, 0.07, 0.06);
       foot.rotation.x = Math.PI / 2;
       foot.scaling.set(1.05, 1, 0.75);
       const so = add(MeshBuilder.CreateBox('sole', { width: 0.14, height: 0.025, depth: 0.3 }, s), sole, 0, 0.012, 0.06);
@@ -453,10 +460,14 @@ export class Angler {
     strap.material = dark;
     strap.parent = this.root;
     strap.position.set(bx, 0.19, bz);
+    const bucket = MeshBuilder.CreateCylinder('bucket', { height: 0.32, diameterTop: 0.3, diameterBottom: 0.25, tessellation: 20 }, s);
+    bucket.material = m('bucket', '#d8a032');
+    bucket.parent = this.root;
+    bucket.position.set(TRAY.x, 0.16, TRAY.z);
     const tray = MeshBuilder.CreateBox('tray', { width: 0.3, height: 0.06, depth: 0.2 }, s);
     tray.material = m('tray', '#d9d4c8');
     tray.parent = this.root;
-    tray.position.set(TRAY.x, 0.03, TRAY.z);
+    tray.position.set(TRAY.x, TRAY.y - 0.01, TRAY.z);
     // Compartimentos con jibioneras de colores.
     const cols = ['#ff7a1f', '#ff6fa8', '#7d8b3a', '#2f7de1', '#d92b2b', '#8a5a2b'];
     cols.forEach((c, i) => {
@@ -464,31 +475,51 @@ export class Angler {
       e.rotation.x = Math.PI / 2;
       e.material = m('te' + i, c);
       e.parent = this.root;
-      e.position.set(TRAY.x - 0.1 + (i % 3) * 0.1, 0.07, TRAY.z - 0.05 + Math.floor(i / 3) * 0.1);
+      e.position.set(TRAY.x - 0.1 + (i % 3) * 0.1, TRAY.y + 0.03, TRAY.z - 0.05 + Math.floor(i / 3) * 0.1);
     });
     this.trayLid = MeshBuilder.CreateBox('trayLid', { width: 0.3, height: 0.01, depth: 0.2 }, s);
     this.trayLid.material = m('trayLidM', '#9fc4d6');
     this.trayLid.material.alpha = 0.7;
     this.trayLid.parent = this.root;
     this.trayLid.setPivotPoint(new Vector3(0, 0, -0.1));
-    this.trayLid.position.set(TRAY.x, 0.065, TRAY.z);
+    this.trayLid.position.set(TRAY.x, TRAY.y + 0.025, TRAY.z);
     this.trayLid.rotation.x = -1.9;
     // Cadera y cinturón.
-    const pelvis = add(MeshBuilder.CreateSphere('pelvis', { diameter: 0.38, segments: 10 }, s), P.pants, 0, 0.95, 0);
-    pelvis.scaling.set(1, 0.6, 0.78);
+    const pelvis = add(MeshBuilder.CreateSphere('pelvis', { diameter: 0.36, segments: 18 }, s), P.pants, 0, 0.95, 0);
+    pelvis.scaling.set(1, 0.6, 0.74);
     add(MeshBuilder.CreateTorus('belt', { diameter: 0.33, thickness: 0.035, tessellation: 18 }, s), dark, 0, 1.02, 0).scaling.z = 0.8;
 
     // Tronco: chaqueta y chaleco de pesca con bolsillos.
-    this.torso = add(MeshBuilder.CreateCapsule('torso', { radius: 0.19, height: 0.66, tessellation: 12 }, s), P.jacket, 0, 1.25, 0);
-    this.torso.scaling.z = 0.74;
-    const vest = add(
-      MeshBuilder.CreateCylinder('vest', { height: 0.44, diameterTop: 0.415, diameterBottom: 0.43, tessellation: 16 }, s),
-      P.vest,
+    // Tronco con forma (cintura, pecho y hombros) en vez de una cápsula.
+    const prof = (pts: [number, number][]) => pts.map(([r, y]) => new Vector3(r, y, 0));
+    this.torso = add(
+      MeshBuilder.CreateLathe('torso', { shape: prof([[0, -0.3], [0.15, -0.29], [0.165, -0.18], [0.18, 0], [0.198, 0.12], [0.19, 0.2], [0.15, 0.27], [0.07, 0.31], [0, 0.315]]), tessellation: 28 }, s),
+      P.jacket,
       0,
-      1.2,
+      1.25,
       0,
     );
-    vest.scaling.z = 0.8;
+    this.torso.scaling.z = 0.72;
+    // Chaleco: más ancho que la chaqueta, abierto por arriba (se ven hombros y brazos de la chaqueta).
+    const vest = add(
+      MeshBuilder.CreateLathe('vest', { shape: prof([[0.17, -0.24], [0.182, -0.16], [0.196, 0], [0.213, 0.1], [0.2, 0.17], [0.16, 0.215]]), tessellation: 28, sideOrientation: Mesh.DOUBLESIDE }, s),
+      P.vest,
+      0,
+      1.25,
+      0,
+    );
+    vest.scaling.z = 0.78;
+    // Bolsillo grande en la espalda y ribete inferior: se reconoce el chaleco desde detrás.
+    const backP = add(MeshBuilder.CreateBox('backPocket', { width: 0.26, height: 0.2, depth: 0.03 }, s), P.vest, 0, 1.18, -0.158);
+    backP.rotation.x = -0.08;
+    add(MeshBuilder.CreateBox('backFlap', { width: 0.27, height: 0.03, depth: 0.04 }, s), dark, 0, 1.285, -0.162).rotation.x = -0.08;
+    const hem = add(MeshBuilder.CreateTorus('vestHem', { diameter: 0.35, thickness: 0.02, tessellation: 28 }, s), dark, 0, 1.01, 0);
+    hem.scaling.z = 0.78;
+    for (const side of [-1, 1]) {
+      // Sisas del chaleco.
+      const arm = add(MeshBuilder.CreateTorus('armhole', { diameter: 0.15, thickness: 0.018, tessellation: 20 }, s), P.vest, side * 0.17, 1.42, 0);
+      arm.rotation.z = Math.PI / 2 + side * 0.25;
+    }
     // Abertura del chaleco (cremallera) y bolsillos frontales.
     add(MeshBuilder.CreateBox('zip', { width: 0.025, height: 0.4, depth: 0.01 }, s), dark, 0, 1.21, 0.168);
     for (const [x, y, w, h] of [
@@ -511,11 +542,12 @@ export class Angler {
       st.rotation.z = -0.66;
     }
 
-    // Hombros, cuello y cabeza.
+    // Hombros, cuello y cabeza (la cabeza va en su propio nodo para poder girarla).
+    const headStart = this.body.getChildren().length;
     for (const side of [-1, 1]) joint('shoulder', 0.085, P.jacket, new Vector3(side * 0.2, 1.47, 0));
     add(MeshBuilder.CreateCylinder('collar', { height: 0.06, diameter: 0.17, tessellation: 12 }, s), P.jacket, 0, 1.56, 0);
     add(MeshBuilder.CreateCylinder('neck', { height: 0.1, diameter: 0.1, tessellation: 10 }, s), P.skin, 0, 1.6, 0.01);
-    const head = add(MeshBuilder.CreateSphere('head', { diameter: 0.25, segments: 14 }, s), P.skin, 0, 1.75, 0.02);
+    const head = add(MeshBuilder.CreateSphere('head', { diameter: 0.25, segments: 22 }, s), P.skin, 0, 1.75, 0.02);
     head.scaling.set(0.95, 1.08, 1);
     const jaw = add(MeshBuilder.CreateSphere('jaw', { diameter: 0.17, segments: 10 }, s), P.skin, 0, 1.68, 0.05);
     jaw.scaling.set(1, 0.7, 1);
@@ -543,6 +575,15 @@ export class Angler {
     this.lampLens.diffuseColor = new Color3(0.9, 0.9, 0.8);
     const lens = add(MeshBuilder.CreateCylinder('lens', { height: 0.01, diameter: 0.032, tessellation: 10 }, s), this.lampLens, 0, 1.845, 0.15);
     lens.rotation.x = Math.PI / 2;
+    this.headNode = new TransformNode(this.name + 'head', s);
+    this.headNode.parent = this.body;
+    this.headNode.setPivotPoint(new Vector3(0, 1.6, 0));
+    const kids = this.body.getChildren().slice(headStart);
+    for (const k of kids) {
+      const n = k.name;
+      if (['shoulder', 'collar', 'neck'].includes(n) || k === this.headNode) continue;
+      (k as TransformNode).parent = this.headNode;
+    }
 
     // Brazos (se colocan cada fotograma con IK hacia la empuñadura y la manivela).
     for (const side of [1, -1]) {
@@ -551,12 +592,52 @@ export class Angler {
         upper: bone('upperArm', 0.062, P.jacket),
         fore: bone('forearm', 0.052, P.jacket),
         elbow: joint('elbow', 0.058, P.jacket),
-        hand: add(MeshBuilder.CreateSphere('hand', { diameter: 0.085, segments: 8 }, s), P.skin),
+        hand: add(MeshBuilder.CreateSphere('hand', { diameter: 0.085, segments: 12 }, s), P.skin),
         pole: new Vector3(side * 0.8, -1, -0.3).normalize(),
       };
       arm.hand.scaling.set(0.8, 1, 1.2);
       this.arms.push(arm);
     }
+    // Móvil (sale de la mano izquierda cuando lo mira).
+    this.phone = new TransformNode(this.name + 'phone', s);
+    this.phone.parent = this.arms[1].hand;
+    const ph = MeshBuilder.CreateBox('phoneB', { width: 0.075, height: 0.15, depth: 0.012 }, s);
+    ph.material = dark;
+    ph.parent = this.phone;
+    const scr = MeshBuilder.CreatePlane('phoneS', { width: 0.065, height: 0.13 }, s);
+    const sm = new StandardMaterial(this.name + 'scr', s);
+    sm.disableLighting = true;
+    sm.emissiveColor = new Color3(0.55, 0.8, 1);
+    scr.material = sm;
+    scr.parent = this.phone;
+    scr.position.z = -0.007;
+    this.phone.position.set(0, 0.05, 0.03);
+    this.phone.rotation.x = -0.4;
+    this.phone.setEnabled(false);
+  }
+
+  private waveDir = -1;
+  /** Saludar hacia un lado (-1 izquierda, +1 derecha); también lo usan los vecinos para devolver el saludo. */
+  wave(dir = -1) {
+    this.waveDir = dir;
+    this.act = { kind: 'wave', t: 0, dur: 3.2 };
+  }
+
+  get actKind(): IdleAct | null {
+    return this.act?.kind ?? null;
+  }
+
+  private rot(v: Vector3): Vector3 {
+    return Vector3.TransformCoordinates(v, Matrix.RotationY(this.yaw));
+  }
+
+  /** De coordenadas del pescador al mundo y al revés. */
+  toWorld(local: Vector3): Vector3 {
+    return this.root.position.add(this.rot(local));
+  }
+
+  private toLocal(world: Vector3): Vector3 {
+    return Vector3.TransformCoordinates(world.subtract(this.root.position), Matrix.RotationY(-this.yaw));
   }
 
   /** En primera persona se oculta el cuerpo (solo se ven caña y línea). */
@@ -584,14 +665,30 @@ export class Angler {
 
   private poseLegs() {
     const k = this.sit * this.sit * (3 - 2 * this.sit);
-    for (const L of this.legList) {
-      const [h, kn, an] = [0, 1, 2].map((i) => Vector3.Lerp(L.stand[i], L.sit[i], k));
+    const w = this.walkAmt;
+    this.legList.forEach((L, i) => {
+      const [h, kn, an] = [0, 1, 2].map((j) => Vector3.Lerp(L.stand[j], L.sit[j], k));
+      // Pasos laterales por el muelle: cada pie se levanta y se desplaza por turnos.
+      let lift = 0;
+      if (w > 0.01) {
+        const ph = this.walkPh + i * Math.PI;
+        lift = Math.max(0, Math.sin(ph)) * 0.13 * w;
+        an.x += Math.cos(ph) * 0.09 * w;
+        an.y += lift;
+        kn.y += lift * 0.5;
+        kn.z += lift * 0.7;
+      }
       placeBone(L.thigh, h, kn);
       L.knee.position.copyFrom(kn);
       placeBone(L.shin, kn, an);
-      L.foot.position.set(an.x, 0, an.z);
-    }
+      L.foot.position.set(an.x, lift, an.z);
+    });
   }
+
+  /** Velocidad al andar por el muelle (m/s, con signo). */
+  walkSpeed = 0;
+  private walkAmt = 0;
+  private walkPh = 0;
 
   setLook(look: AnglerLook) {
     (Object.keys(look) as (keyof AnglerLook)[]).forEach((k) => {
@@ -600,8 +697,8 @@ export class Angler {
   }
 
   /** Mano que sujeta la caña (empuñadura sobre el portacarretes), en el mundo. */
-  private hand(): Vector3 {
-    return this.root.position.add(new Vector3(0.22, 1.12, 0.36)).add(this.bodyOffset());
+  private handLocal(): Vector3 {
+    return new Vector3(0.22, 1.12, 0.36).add(this.bodyOffset());
   }
 
   private bodyOffset(): Vector3 {
@@ -614,36 +711,77 @@ export class Angler {
     const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
     const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const below = new Vector3(0, -Math.cos(pitch), Math.sin(pitch));
-    const hLocal = this.hand().subtract(this.root.position);
+    const hLocal = this.handLocal();
     // Carrete justo bajo la mano, colgando del portacarretes.
     const reelPos = hLocal.add(d.scale(0.05)).add(below.scale(0.085));
     this.reel.position.copyFrom(reelPos);
     this.reel.rotation.x = Math.PI / 2 - pitch;
     const crank = this.reelHandle.parent as TransformNode;
     crank.position.copyFrom(reelPos.add(new Vector3(-0.055, 0, 0)));
-    const a = reelTurns * Math.PI * 2;
-    crank.rotation.x = a;
+    const ang = reelTurns * Math.PI * 2;
+    crank.rotation.x = ang;
     // Punto del pomo de la manivela.
-    const knob = crank.position.add(new Vector3(-0.02, Math.cos(a) * 0.075, Math.sin(a) * 0.075));
+    const knob = crank.position.add(new Vector3(-0.02, Math.cos(ang) * 0.075, Math.sin(ang) * 0.075));
 
     const [right, left] = this.arms;
     // Mano derecha en la empuñadura; izquierda en la manivela (o en el talón si se lanza).
     let leftTarget = this.castT >= 0 ? hLocal.add(d.scale(-0.32)).add(new Vector3(-0.04, 0, 0)) : knob;
-    // Sentado, a ratos rebusca en la bandeja de jibioneras.
-    const rum = this.sit > 0.95 ? smoothPulse(this.t, 7, 3.2) : 0;
     const ks = this.sit * this.sit * (3 - 2 * this.sit);
     const O = SIT_OFFSET.scale(ks);
-    if (rum > 0) {
-      const bag = BAG.add(O).add(new Vector3(Math.sin(this.t * 3) * 0.04, 0.06 + Math.abs(Math.sin(this.t * 4.3)) * 0.05, Math.cos(this.t * 2.4) * 0.03));
-      leftTarget = Vector3.Lerp(leftTarget, bag, rum);
+    // Lo que hace mientras espera: mano izquierda, cabeza y tronco.
+    const a = this.act;
+    const env = a ? Math.pow(Math.sin(Math.PI * Math.min(1, a.t / a.dur)), 0.5) : 0;
+    const T = this.t;
+    let headYaw = 0;
+    let headPitch = 0;
+    let lean = 0;
+    let twist = 0;
+    let target: Vector3 | null = null;
+    switch (a?.kind) {
+      case 'phone':
+        target = new Vector3(-0.06, 1.3, 0.3).add(O);
+        headPitch = 0.45;
+        headYaw = -0.1;
+        break;
+      case 'tray':
+        target = TRAY.add(new Vector3(Math.sin(T * 3) * 0.06, 0.1 + Math.abs(Math.sin(T * 4.3)) * 0.06, Math.cos(T * 2.4) * 0.04));
+        headPitch = 0.55;
+        headYaw = -0.5;
+        lean = 0.3;
+        twist = -0.35;
+        break;
+      case 'bag':
+        target = BAG.add(O).add(new Vector3(Math.sin(T * 3) * 0.04, 0.06 + Math.abs(Math.sin(T * 4.3)) * 0.05, Math.cos(T * 2.4) * 0.03));
+        headPitch = 0.4;
+        headYaw = -0.4;
+        lean = 0.1;
+        twist = -0.2;
+        break;
+      case 'wave':
+        target = new Vector3((this.waveDir < 0 ? -0.42 : -0.12) + Math.sin(T * 9) * 0.1, 1.95, 0.12).add(O);
+        headYaw = 0.75 * this.waveDir;
+        twist = 0.15 * this.waveDir;
+        break;
+      case 'look':
+        headYaw = Math.sin(T * 0.7) * 0.8;
+        headPitch = -0.08;
+        break;
+      case 'stretch':
+        target = new Vector3(-0.22, 2.1, 0.0).add(O);
+        headPitch = -0.35;
+        lean = -0.08;
+        break;
     }
-    this.trayLid.rotation.x = -1.9 * (this.sit > 0.5 ? 1 : 0);
+    if (target) leftTarget = Vector3.Lerp(leftTarget, target, env);
+    this.phone.setEnabled(a?.kind === 'phone' && env > 0.4);
+    this.trayLid.rotation.x = -1.9 * (a?.kind === 'tray' ? Math.max(0.3, env) : this.sit > 0.5 ? 0.3 : 0);
     this.poseArm(right, hLocal.subtract(O));
     this.poseArm(left, leftTarget.subtract(O));
-    // Al rebuscar baja la cabeza y gira el tronco hacia la caja.
     this.body.position.copyFrom(O);
-    this.body.rotation.y = -0.2 * rum;
-    this.body.rotation.x = 0.1 * rum;
+    this.body.rotation.y = twist * env;
+    this.body.rotation.x = lean * env;
+    this.headNode.rotation.y = headYaw * env;
+    this.headNode.rotation.x = headPitch * env;
   }
 
   private poseArm(arm: Arm, target: Vector3) {
@@ -657,11 +795,11 @@ export class Angler {
   private computeRodPath(bend: number, toward?: Vector3): Vector3[] {
     const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
     const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
-    const h = this.hand();
+    const h = this.handLocal();
     const butt = h.add(d.scale(-0.4));
     const tipStraight = h.add(d.scale(2.1));
     let bendVec = new Vector3(0, -1, 0.3);
-    if (toward) bendVec = toward.subtract(tipStraight).normalize();
+    if (toward) bendVec = this.toLocal(toward).subtract(tipStraight).normalize();
     const tip = tipStraight.add(bendVec.scale(bend * 0.7));
     const ctrl = h.add(d.scale(1.25));
     const pts: Vector3[] = [];
@@ -670,7 +808,7 @@ export class Angler {
       const a = butt.scale((1 - k) * (1 - k));
       const b = ctrl.scale(2 * k * (1 - k));
       const c = tip.scale(k * k);
-      pts.push(a.add(b).add(c));
+      pts.push(this.toWorld(a.add(b).add(c)));
     }
     return pts;
   }
@@ -707,7 +845,29 @@ export class Angler {
     const target = this.wantSit && this.castT < 0 ? 1 : 0;
     this.sit += (target - this.sit) * Math.min(1, dt * (target ? 1.6 : 5));
     if (Math.abs(target - this.sit) < 0.002) this.sit = target;
+    const ws = Math.abs(this.walkSpeed);
+    this.walkAmt += ((ws > 0.05 ? 1 : 0) - this.walkAmt) * Math.min(1, dt * 8);
+    this.walkPh += dt * 7 * Math.sign(this.walkSpeed || 1) * Math.max(0.6, ws);
+    if (ws > 0.05) this.act = this.act?.kind === 'wave' ? this.act : null;
     this.poseLegs();
+    this.root.rotation.y = this.yaw;
+    // Animaciones de espera: con el pescador sentado, va haciendo cosas (o saluda si se lo piden).
+    if (this.act) {
+      this.act.t += dt;
+      if (this.act.t >= this.act.dur || (this.sit < 0.9 && this.act.kind !== 'wave')) {
+        this.lastAct = this.act.kind;
+        this.act = null;
+        this.actWait = 1.5 + Math.random() * 3;
+      }
+    } else if (this.sit > 0.95) {
+      this.actWait -= dt;
+      if (this.actWait <= 0) {
+        const opts = ACTS.filter((k) => k !== this.lastAct);
+        const kind = opts[Math.floor(Math.random() * opts.length)];
+        if (kind === 'wave') this.waveDir = -1;
+        this.act = { kind, t: 0, dur: kind === 'phone' ? 6 : kind === 'look' ? 5 : 3.5 + Math.random() * 1.5 };
+      }
+    }
     // Respiración.
     const br = Math.sin(this.t * 1.3);
     this.torso.scaling.x = 1 + br * 0.015;

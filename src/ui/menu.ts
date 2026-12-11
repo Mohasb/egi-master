@@ -1,17 +1,19 @@
 import { JIGS, LINES, LEADERS, brandName, type Jig, type StarliteColor, type Tier } from '../data/tackle';
+import { tx, LOCALE, LANG } from '../i18n';
 import { SPECIES } from '../data/species';
 import type { SaveData } from '../save';
 import type { Catch } from '../sim/fishing';
 import { GAME } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
-import { COIN } from './icons';
+import { COIN, ICON } from './icons';
 import { PRICE, TRASH, catchReward, jigKey, ownedKeys, parseKey } from '../data/economy';
 import type { SpeciesId } from '../data/species';
 
-const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString('es-ES')}</b></span>`;
+const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
-const TIER_LABEL: Record<Tier, string> = { inicio: 'INICIO', estandar: 'ESTÁNDAR', premium: 'PREMIUM' };
+const TIER_LABEL: Record<Tier, string> = { inicio: tx('INICIO', 'STARTER'), estandar: tx('ESTÁNDAR', 'STANDARD'), premium: 'PREMIUM' };
+const STAR_NAME: Record<StarliteColor, string> = { verde: tx('verde', 'green'), amarillo: tx('amarillo', 'yellow'), rojo: tx('rojo', 'red'), azul: tx('azul', 'blue') };
 const TYPE_LABEL: Record<Jig['type'], string> = { normal: 'Normal', shallow: 'Shallow', deep: 'Deep', tiprun: 'Tip run' };
 
 export interface MenuActions {
@@ -25,7 +27,8 @@ export interface MenuActions {
 }
 
 type Tab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
-const TAB_LABEL: Record<Tab, string> = { caja: 'Caja', tienda: 'Tienda', opciones: 'Opciones', cuaderno: 'Cuaderno' };
+const TAB_LABEL: Record<Tab, string> = { caja: tx('Caja', 'Tackle'), tienda: tx('Tienda', 'Shop'), opciones: tx('Ajustes', 'Settings'), cuaderno: tx('Cuaderno', 'Logbook') };
+const TAB_ICON: Record<Tab, string> = { caja: ICON.chest, tienda: ICON.shop, opciones: ICON.gear, cuaderno: ICON.book };
 
 export class Menu {
   private modal = document.getElementById('menu')!;
@@ -57,12 +60,17 @@ export class Menu {
   private render() {
     const t = this.tab;
     this.panel.innerHTML = `
-      <h2>${GAME.name}</h2>
-      <div class="tabs">
-        ${(Object.keys(TAB_LABEL) as Tab[]).map((x) => `<button data-tab="${x}" class="${x === t ? 'on' : ''}">${TAB_LABEL[x]}</button>`).join('')}
-      </div>
+      <header class="menu-head">
+        <div class="menu-title"><small>${GAME.name}</small><b>${TAB_LABEL[t]}</b></div>
+        <div class="menu-coins">${coin(this.a.save.doblones)}</div>
+        <button id="menuX" class="icon round" aria-label="${tx('Cerrar', 'Close')}">${ICON.close}</button>
+      </header>
+      <nav class="gtabs">
+        ${(Object.keys(TAB_LABEL) as Tab[]).map((x) => `<button data-tab="${x}" class="${x === t ? 'on' : ''}"><span class="ti">${TAB_ICON[x]}</span><span>${TAB_LABEL[x]}</span></button>`).join('')}
+      </nav>
       <div id="tabBody"></div>
-      <div class="close-row"><button id="menuClose">Volver a pescar</button></div>`;
+      <div class="close-row"><button id="menuClose" class="big-cta">${tx('Volver a pescar', 'Back to fishing')}</button></div>`;
+    this.panel.querySelector('#menuX')!.addEventListener('click', () => this.close());
     this.panel.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab as Tab;
@@ -84,9 +92,9 @@ export class Menu {
     const keys = ownedKeys(s.box);
     const curKey = jigKey(sel.jigId, sel.colorIdx);
     body.innerHTML = `
-      ${locked ? '<p class="legal warn">Recoge primero la jibionera para cambiar de material.</p>' : ''}
-      <div class="box-head"><span>Tu caja de jibioneras</span>${coin(s.doblones)}</div>
-      ${keys.length ? '' : '<p class="legal warn">La caja está vacía. Compra jibioneras en la <b>Tienda</b>.</p>'}
+      ${locked ? tx('<p class="legal warn">Recoge primero la jibionera para cambiar de material.</p>', '<p class="legal warn">Reel in the jig first to change your tackle.</p>') : ''}
+      <div class="box-head"><span>${tx("Tu caja de jibioneras", "Your jig box")}</span>${coin(s.doblones)}</div>
+      ${keys.length ? '' : tx('<p class="legal warn">La caja está vacía. Compra jibioneras en la <b>Tienda</b>.</p>', '<p class="legal warn">Your box is empty. Buy jigs in the <b>Shop</b>.</p>')}
       <div class="jig-list">
         ${keys
           .map((k) => {
@@ -96,20 +104,20 @@ export class Menu {
             return `<div class="jig ${k === curKey ? 'sel' : ''}" data-key="${k}">
               <div class="sw">${egiSvg(c.cloth, c.base)}</div>
               <div class="info"><b>${brandName(j.brand)} ${j.model}</b> ${j.size.toFixed(1)}
-                <small>${c.name} · ${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? ' · sonajero' : ''}</small>
+                <small>${c.name} · ${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? tx(' · sonajero', ' · rattle') : ''}</small>
               </div>
               <span class="count">×${s.box[k]}</span>
             </div>`;
           })
           .join('')}
       </div>
-      <p class="legal">Si la pierdes (enrocada, bajo roto, nudo en las anillas) se gasta una. Repón en la Tienda con doblones.</p>
-      <h3>Línea y bajo</h3>
-      <div class="opt">Línea madre <select id="selLine">${LINES.map((l) => `<option value="${l.id}" ${l.id === sel.lineId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
-      <div class="opt">Bajo de línea <select id="selLeader">${LEADERS.map((l) => `<option value="${l.id}" ${l.id === sel.leaderId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
-      <div class="opt">Largo del bajo: <b id="lenVal">${sel.leaderLen.toFixed(1)} m</b><input id="rngLen" type="range" min="1" max="3.5" step="0.1" value="${sel.leaderLen}"></div>
-      <div class="opt">Starlite en el nudo <select id="selStar">${(['verde', 'amarillo', 'rojo', 'azul'] as StarliteColor[]).map((c) => `<option ${c === sel.starlite ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <p class="legal">El <b>freno</b> del carrete está junto al deslizador de recoger, para tocarlo en plena pelea. Para calamar, suave (0.5–1 kg): si lo aprietas mucho, se raja.</p>`;
+      <p class="legal">${tx("Si la pierdes (enrocada, bajo roto, nudo en las anillas) se gasta una. Repón en la Tienda con doblones.", "If you lose one (snagged, leader snapped, knot in the guides) it is gone. Restock in the Shop with doubloons.")}</p>
+      <h3>${tx("Línea y bajo", "Line and leader")}</h3>
+      <div class="opt">${tx("Línea madre", "Main line")} <select id="selLine">${LINES.map((l) => `<option value="${l.id}" ${l.id === sel.lineId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
+      <div class="opt">${tx("Bajo de línea", "Leader")} <select id="selLeader">${LEADERS.map((l) => `<option value="${l.id}" ${l.id === sel.leaderId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
+      <div class="opt">${tx("Largo del bajo:", "Leader length:")} <b id="lenVal">${sel.leaderLen.toFixed(1)} m</b><input id="rngLen" type="range" min="1" max="3.5" step="0.1" value="${sel.leaderLen}"></div>
+      <div class="opt">${tx("Starlite en el nudo", "Starlite on the knot")} <select id="selStar">${(['verde', 'amarillo', 'rojo', 'azul'] as StarliteColor[]).map((c) => `<option value="${c}" ${c === sel.starlite ? 'selected' : ''}>${STAR_NAME[c]}</option>`).join('')}</select></div>
+      <p class="legal">${tx("El <b>freno</b> del carrete está junto al deslizador de recoger, para tocarlo en plena pelea. Para calamar, suave (0.5–1 kg): si lo aprietas mucho, se raja.", "The reel <b>drag</b> is on the reel pad itself: slide your finger sideways, even mid-fight. For squid keep it light (0.5–1 kg): too tight and it tears.")}</p>`;
 
     if (!locked) {
       body.querySelectorAll<HTMLElement>('[data-key]').forEach((el) =>
@@ -141,8 +149,8 @@ export class Menu {
     const jigs = JIGS.filter((j) => j.type !== 'tiprun');
     const tiers: Tier[] = ['inicio', 'estandar', 'premium'];
     body.innerHTML = `
-      <div class="box-head"><span>Tienda del puerto</span>${coin(s.doblones)}</div>
-      <p class="legal">Los doblones se ganan pescando bien: cada captura, soltar las pequeñas y sacar basura del agua. Las <span class="badge premium">PREMIUM</span> pescan más y llegan más lejos, pero valen una fortuna.</p>
+      <div class="box-head"><span>${tx("Tienda del puerto", "Harbour shop")}</span>${coin(s.doblones)}</div>
+      <p class="legal">${tx("Los doblones se ganan pescando bien: cada captura, soltar las pequeñas y sacar basura del agua. Las ", "You earn doubloons by fishing well: every catch, releasing small ones and pulling rubbish out of the water. ")}<span class="badge premium">PREMIUM</span>${tx(" pescan más y llegan más lejos, pero valen una fortuna.", " jigs catch more and cast further, but cost a fortune.")}</p>
       ${tiers
         .map(
           (t) => `<h3>${TIER_LABEL[t]} · ${coin(PRICE[t])}</h3><div class="jig-list">${jigs
@@ -155,16 +163,16 @@ export class Menu {
               return `<div class="jig shop">
                 <div class="sw">${egiSvg(c.cloth, c.base)}</div>
                 <div class="info"><b>${brandName(j.brand)} ${j.model}</b> ${j.size.toFixed(1)}
-                  <small>${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? ' · sonajero' : ''}${have ? ` · tienes ${have}` : ''}</small>
+                  <small>${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? tx(' · sonajero', ' · rattle') : ''}${have ? tx(` · tienes ${have}`, ` · you have ${have}`) : ''}</small>
                   ${j.colors.length > 1 ? `<div class="colors">${j.colors.map((cc, i) => `<button data-shopcolor="${j.id}#${i}" class="${i === ci ? 'on' : ''}">${cc.name}</button>`).join('')}</div>` : ''}
                 </div>
-                <button class="small buy" data-buy="${j.id}#${ci}" ${can ? '' : 'disabled'}>Comprar</button>
+                <button class="small buy" data-buy="${j.id}#${ci}" ${can ? '' : 'disabled'}>${tx("Comprar", "Buy")}</button>
               </div>`;
             })
             .join('')}</div>`,
         )
         .join('')}
-      <p class="legal">Más adelante también se podrán conseguir con dinero real.</p>`;
+      <p class="legal">${tx("Más adelante también se podrán conseguir con dinero real.", "Later on they will also be available for real money.")}</p>`;
     body.querySelectorAll<HTMLButtonElement>('[data-shopcolor]').forEach((b) =>
       b.addEventListener('click', () => {
         const { jigId, colorIdx } = parseKey(b.dataset.shopcolor!);
@@ -200,37 +208,46 @@ export class Menu {
       `<label class="sw-row"><span>${label}</span><button class="switch ${on ? 'on' : ''}" data-switch="${id}" aria-pressed="${on}"><i></i></button></label>`;
     const modeHelp =
       st.mode === 'arcade'
-        ? 'Acción: en cada lance hay calamar, se clava solo si llegas tarde y habrá minijuegos.'
-        : 'Como en el muelle de verdad: hay que saber dónde, cuándo y cómo. Sin capturas garantizadas.';
+        ? tx('Acción: en cada lance hay calamar, se clava solo si llegas tarde y habrá minijuegos.', 'Action: a squid on every cast, it hooks itself if you are late, and minigames are coming.')
+        : tx('Como en el muelle de verdad: hay que saber dónde, cuándo y cómo. Sin capturas garantizadas.', 'Like the real quay: you need to know where, when and how. No guaranteed catches.');
     body.innerHTML = `
       <section class="opt-card">
-        <h3>Cómo juegas</h3>
-        <div class="opt-row"><span>Modo</span>${seg('mode', st.mode, [['arcade', 'Arcade'], ['realista', 'Realista']])}</div>
+        <h3>${tx("Cómo juegas", "How you play")}</h3>
+        <div class="opt-row"><span>${tx('Modo', 'Mode')}</span>${seg('mode', st.mode, [['arcade', 'Arcade'], ['realista', tx('Realista', 'Realistic')]])}</div>
         <p class="opt-help">${modeHelp}</p>
-        <div class="opt-row"><span>Mano</span>${seg('hand', st.hand, [['izquierda', 'Izquierda'], ['derecha', 'Derecha']])}</div>
-        <p class="opt-help">Los controles se colocan en el lado de esa mano.</p>
-        <div class="opt-row"><span>Controles</span>${seg('controls', st.controls, [['movimiento', 'Móvil'], ['tactil', 'Táctil']])}</div>
-        <p class="opt-help">${st.controls === 'movimiento' ? 'Lanzas y das los tirones moviendo el móvil como una caña.' : 'Lanzas y das los tirones deslizando el dedo hacia arriba.'}</p>
-        ${st.controls === 'movimiento' ? '<button id="btnCalib" class="small ghost wide">Calibrar la caña</button>' : ''}
+        <div class="opt-row"><span>${tx('Mano', 'Hand')}</span>${seg('hand', st.hand, [['izquierda', tx('Izquierda', 'Left')], ['derecha', tx('Derecha', 'Right')]])}</div>
+        <p class="opt-help">${tx("Los controles se colocan en el lado de esa mano.", "Controls are placed on that side.")}</p>
+        <div class="opt-row"><span>${tx('Controles', 'Controls')}</span>${seg('controls', st.controls, [['movimiento', tx('Móvil', 'Motion')], ['tactil', tx('Táctil', 'Touch')]])}</div>
+        <p class="opt-help">${st.controls === 'movimiento' ? tx('Lanzas y das los tirones moviendo el móvil como una caña.', 'Cast and jerk by moving the phone like a rod.') : tx('Lanzas y das los tirones deslizando el dedo hacia arriba.', 'Cast and jerk by swiping up.')}</p>
+        ${st.controls === 'movimiento' ? tx('<button id="btnCalib" class="small ghost wide">Calibrar la caña</button>', '<button id="btnCalib" class="small ghost wide">Calibrate the rod</button>') : ''}
       </section>
       <section class="opt-card">
-        <h3>Pantalla y sonido</h3>
-        <div class="opt-row"><span>Cámara</span>${seg('camera', st.camera, [['tercera', '3ª persona'], ['primera', '1ª persona']])}</div>
-        <div class="opt-row"><span>Gráficos</span>${seg('quality', st.quality, [['alta', 'Altos'], ['baja', 'Ligeros']])}</div>
-        <p class="opt-help">Los gráficos se aplican al recargar la página.</p>
-        ${sw('music', 'Música', st.music)}
-        ${sw('ambient', 'Sonido del puerto (olas, gaviotas...)', st.ambient)}
-        ${sw('vibration', 'Vibración en las picadas', st.vibration)}
+        <h3>${tx("Pantalla y sonido", "Display and sound")}</h3>
+        <div class="opt-row"><span>${tx('Cámara', 'Camera')}</span>${seg('camera', st.camera, [['tercera', tx('3ª persona', '3rd person')], ['primera', tx('1ª persona', '1st person')]])}</div>
+        <div class="opt-row"><span>${tx('Gráficos', 'Graphics')}</span>${seg('quality', st.quality, [['alta', tx('Altos', 'High')], ['baja', tx('Ligeros', 'Light')]])}</div>
+        <p class="opt-help">${tx("Los gráficos se aplican al recargar la página.", "Graphics apply after reloading the page.")}</p>
+        <div class="opt-row"><span>Idioma · Language</span>${seg('lang', LANG, [['es', 'Español'], ['en', 'English']])}</div>
+        ${sw('music', tx('Música', 'Music'), st.music)}
+        ${sw('ambient', tx('Sonido del puerto (olas, gaviotas...)', 'Harbour sounds (waves, gulls...)'), st.ambient)}
+        ${sw('vibration', tx('Vibración en las picadas', 'Vibrate on bites'), st.vibration)}
       </section>
       <section class="opt-card">
-        <h3>Ayuda</h3>
-        <button id="btnTut" class="small ghost wide">Repetir el tutorial</button>
+        <h3>${tx("Ayuda", "Help")}</h3>
+        <button id="btnTut" class="small ghost wide">${tx("Repetir el tutorial", "Replay the tutorial")}</button>
       </section>
       <p class="legal">${GAME.name} v${GAME.version}</p>`;
 
     body.querySelectorAll<HTMLElement>('[data-seg]').forEach((g) =>
       g.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
         b.addEventListener('click', () => {
+          if (g.dataset.seg === 'lang') {
+            if (b.dataset.v !== LANG) {
+              st.lang = b.dataset.v as 'es' | 'en';
+              this.changed();
+              location.reload();
+            }
+            return;
+          }
           const k = g.dataset.seg as 'mode' | 'hand' | 'controls' | 'camera' | 'quality';
           (st as unknown as Record<string, string>)[k] = b.dataset.v!;
           this.changed();
@@ -253,7 +270,7 @@ export class Menu {
     const sv = this.a.save;
     const c = sv.catches.filter((x) => !x.trash);
     if (!c.length) {
-      body.innerHTML = `<p class="legal">Todavía no has sacado nada. ¡Al agua!</p>${sv.cleaned ? `<p class="legal">Puerto más limpio: has sacado <b>${sv.cleaned}</b> piezas de basura.</p>` : ''}`;
+      body.innerHTML = `<p class="legal">${tx("Todavía no has sacado nada. ¡Al agua!", "Nothing caught yet. Get fishing!")}</p>${sv.cleaned ? `<p class="legal">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</p>` : ''}`;
       return;
     }
     const best = c.reduce((a, b) => (b.weightG > a.weightG ? b : a));
@@ -262,21 +279,21 @@ export class Menu {
     for (const x of c) by.set(x.species, [...(by.get(x.species) ?? []), x]);
     body.innerHTML = `
       <div class="stats">
-        <div class="stat"><b>${c.length}</b><small>capturas</small></div>
-        <div class="stat"><b>${best.weightG} g</b><small>mayor pieza</small></div>
-        <div class="stat"><b>${sv.cleaned}</b><small>basura sacada</small></div>
+        <div class="stat"><b>${c.length}</b>${tx("<small>capturas</small>", "<small>catches</small>")}</div>
+        <div class="stat"><b>${best.weightG} g</b>${tx("<small>mayor pieza</small>", "<small>biggest</small>")}</div>
+        <div class="stat"><b>${sv.cleaned}</b>${tx("<small>basura sacada</small>", "<small>rubbish removed</small>")}</div>
       </div>
       <div class="plates">${[...by.entries()]
         .map(([id, list]) => {
           const sp = SPECIES[id];
           const top = list.reduce((a, b) => (b.weightG > a.weightG ? b : a));
-          return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · récord ${top.weightG} g</small></div>`;
+          return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · ${tx('récord', 'record')} ${top.weightG} g</small></div>`;
         })
         .join('')}</div>
       <div class="log">${[...c]
         .reverse()
         .slice(0, 60)
-        .map((x) => `<div><b>${SPECIES[x.species].common}</b> · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
+        .map((x) => `<div><b>${SPECIES[x.species].common}</b> · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
         .join('')}</div>`;
   }
 }
@@ -295,19 +312,19 @@ export function showCatchCard(c: Catch, onDecide: (keep: boolean) => void) {
     <h2>${sp.common}</h2>
     <p class="latin">${sp.latin}</p>
     <div class="stats">
-      <div class="stat"><b>${c.weightG} g</b><small>peso</small></div>
-      <div class="stat"><b>${c.mantleCm.toFixed(1)} cm</b><small>manto</small></div>
-      <div class="stat"><b>${c.x.toFixed(0)} m</b><small>distancia</small></div>
-      <div class="stat"><b>${c.depth.toFixed(1)} m</b><small>profundidad</small></div>
+      <div class="stat"><b>${c.weightG} g</b>${tx("<small>peso</small>", "<small>weight</small>")}</div>
+      <div class="stat"><b>${c.mantleCm.toFixed(1)} cm</b>${tx("<small>manto</small>", "<small>mantle</small>")}</div>
+      <div class="stat"><b>${c.x.toFixed(0)} m</b>${tx("<small>distancia</small>", "<small>distance</small>")}</div>
+      <div class="stat"><b>${c.depth.toFixed(1)} m</b>${tx("<small>profundidad</small>", "<small>depth</small>")}</div>
     </div>
     <p class="legal ${small || illegal ? 'warn' : ''}">
-      ${illegal ? '<b>Por debajo de la talla legal.</b> ' : small ? '<b>Es muy pequeño.</b> Lo suyo es devolverlo al agua. ' : ''}
+      ${illegal ? tx('<b>Por debajo de la talla legal.</b> ', '<b>Below the legal size.</b> ') : small ? tx('<b>Es muy pequeño.</b> Lo suyo es devolverlo al agua. ', '<b>It is very small.</b> It should go back in the water. ') : ''}
       ${sp.legal.note}
     </p>
     <p class="legal">${sp.info}</p>
     <div class="row" style="margin-top:12px">
-      <button id="btnRelease" class="ghost">Soltarlo ${coin(rr)}</button>
-      <button id="btnKeep">Me lo quedo ${coin(rk)}</button>
+      <button id="btnRelease" class="ghost">${tx('Soltarlo', 'Release')} ${coin(rr)}</button>
+      <button id="btnKeep">${tx('Me lo quedo', 'Keep it')} ${coin(rk)}</button>
     </div>`;
   modal.classList.remove('hidden');
   const done = (k: boolean) => {
@@ -326,10 +343,10 @@ export function showTrashCard(c: Catch, onDone: () => void) {
   panel.innerHTML = `
     <div class="card-art">${trashArt(t.id)}</div>
     <h2>${t.name}</h2>
-    <p class="latin">Basura del fondo</p>
+    <p class="latin">${tx("Basura del fondo", "Rubbish from the bottom")}</p>
     <p class="legal">${t.text}</p>
-    <p class="legal">Sacarla del agua deja el puerto más limpio: el capitán te paga ${coin(t.reward)} y ganas reputación.</p>
-    <div class="row" style="margin-top:12px"><button id="btnTrash">Al contenedor ${coin(t.reward)}</button></div>`;
+    <p class="legal">${tx('Sacarla del agua deja el puerto más limpio: el capitán te paga', 'Getting it out leaves the harbour cleaner: the captain pays you')} ${coin(t.reward)} ${tx('y ganas reputación.', 'and you gain reputation.')}</p>
+    <div class="row" style="margin-top:12px"><button id="btnTrash">${tx('Al contenedor', 'Into the bin')} ${coin(t.reward)}</button></div>`;
   modal.classList.remove('hidden');
   panel.querySelector('#btnTrash')!.addEventListener('click', () => {
     modal.classList.add('hidden');

@@ -228,11 +228,22 @@ export class FishingSession {
     if (this.phase === 'idle') this.tackle = t;
   }
 
+  /** Desvío del lance respecto a la orientación del puesto (grados, + a la derecha). */
+  aimDeg = 0;
+  get facing(): number {
+    return this.spot.facing + this.aimDeg;
+  }
+
+  /** Cancela el lance (cayó en las piedras o sobre otra línea): se recoge sin perder la jibionera. */
+  abortCast() {
+    if (this.phase === 'casting' || this.phase === 'fishing') this.toIdle();
+  }
+
   /** Corriente en m/s a lo largo de la dirección de lance (+ = alejándose del muelle). */
   currentAlong(): number {
     const c = this.cond;
     if (!c.currentKn) return 0;
-    return c.currentKn * 0.514 * Math.cos(((c.currentTo - this.spot.facing) * Math.PI) / 180);
+    return c.currentKn * 0.514 * Math.cos(((c.currentTo - this.facing) * Math.PI) / 180);
   }
 
   /** Lance con potencia 0..1. Devuelve false si no se puede lanzar ahora. */
@@ -248,7 +259,7 @@ export class FishingSession {
       return true;
     }
     const hangF = this.L > lead + 0.8 ? 1 - Math.min(0.25, (this.L - lead - 0.8) * 0.12) : this.knotOutside ? 1 : 0.95;
-    const diff = ((this.cond.windFrom - this.spot.facing + 540) % 360) - 180;
+    const diff = ((this.cond.windFrom - this.facing + 540) % 360) - 180;
     const head = this.cond.windKn * Math.cos((diff * Math.PI) / 180); // + = viento de cara
     const windF = clamp(1 - 0.012 * head, 0.7, 1.15);
     const t = this.tackle;
@@ -469,7 +480,7 @@ export class FishingSession {
       this.phase = 'fishing';
       this.jig = { x: this.tip.x + c.dist, y: 0 };
       this.vel = { x: 0, y: 0 };
-      const cross = Math.abs(Math.sin(((this.cond.windFrom - this.spot.facing) * Math.PI) / 180)) * this.cond.windKn;
+      const cross = Math.abs(Math.sin(((this.cond.windFrom - this.facing) * Math.PI) / 180)) * this.cond.windKn;
       this.L = this.dist() + 0.6 + cross * 0.05;
       this.fallT = 0;
       this.lastJerkT = -99;

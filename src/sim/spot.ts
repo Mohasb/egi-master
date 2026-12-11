@@ -1,4 +1,5 @@
 import { RIG } from '../config/game';
+import { tx } from '../i18n';
 
 export type BottomType = 'roca' | 'arena' | 'posidonia';
 
@@ -40,7 +41,7 @@ const PORT_BOTTOM: [number, number, BottomType][] = [
 /** Dársena del puerto, de noche con farolas. Primer spot del prototipo. */
 export const PORT_SPOT: Spot = {
   id: 'puerto-darsena',
-  name: 'Puerto · Dársena de las farolas',
+  name: tx('Puerto · Dársena de las farolas', 'Harbour · Lamp-post basin'),
   kind: 'costa',
   facing: 200,
   exposure: 0.35,
@@ -63,7 +64,7 @@ export const PORT_SPOT: Spot = {
   ],
   mixed: true,
   hotspots: [6, 14, 19, 26, 35, 39, 48, 57],
-  description: 'Agua resguardada y farolas que atraen el pasto. Fondo mixto con piedras y algueros: ojo con los enroques.',
+  description: tx('Agua resguardada y farolas que atraen el pasto. Fondo mixto con piedras y algueros: ojo con los enroques.', 'Sheltered water and street lamps that draw in baitfish. Mixed bottom with rocks and weed beds: watch out for snags.'),
 };
 
 /** ¿Cuánta luz de farola hay en un punto (0..1)? Solo cuenta de noche. */

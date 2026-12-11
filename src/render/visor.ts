@@ -4,6 +4,7 @@ import { BIN } from '../sim/knowledge';
 import { lampLight } from '../sim/spot';
 import { Rng } from '../sim/rng';
 import { drawEgi } from '../ui/egiArt';
+import { tx as tr } from '../i18n';
 
 
 interface Bait {
@@ -284,10 +285,10 @@ export class VisorView {
     ctx.fillText(`↔ ${dist}   ↓ ${depth}`, 8, fs * 1.05);
     ctx.textAlign = 'right';
     let state = '';
-    if (s.snag) state = s.snag.kind === 'roca' ? 'ENROCADA' : 'EN EL ALGUERO';
-    else if (s.phase === 'fishing') state = s.onBottom ? 'en el fondo' : s.reel > 0.05 ? 'recogiendo' : `cae ${Math.floor(s.fallT)} s`;
-    else if (s.phase === 'fight') state = '¡clavado!';
-    if (s.weed && !s.snag) state += ' · algas';
+    if (s.snag) state = s.snag.kind === 'roca' ? tr('ENROCADA', 'SNAGGED') : tr('EN EL ALGUERO', 'IN THE WEED');
+    else if (s.phase === 'fishing') state = s.onBottom ? tr('en el fondo', 'on bottom') : s.reel > 0.05 ? tr('recogiendo', 'reeling') : tr(`cae ${Math.floor(s.fallT)} s`, `sinking ${Math.floor(s.fallT)} s`);
+    else if (s.phase === 'fight') state = tr('¡clavado!', 'hooked!');
+    if (s.weed && !s.snag) state += tr(' · algas', ' · weed');
     ctx.fillStyle = s.snag ? '#ff8fa3' : '#cfe';
     ctx.fillText(state, W - 8, fs * 1.05);
     // Corriente: flecha según hacia dónde arrastra la jibionera (fuera / hacia el muelle).
@@ -297,8 +298,8 @@ export class VisorView {
       const fs2 = Math.round(fs * 0.8);
       ctx.font = `700 ${fs2}px system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(220,240,255,0.85)';
-      const arrow = Math.abs(along) < 0.05 ? 'de lado' : along > 0 ? '→' : '←';
-      ctx.fillText(`corriente ${arrow} ${ckn.toFixed(1)} kn`, W - 8, H * 0.17 + fs2 * 1.2);
+      const arrow = Math.abs(along) < 0.05 ? tr('de lado', 'across') : along > 0 ? '→' : '←';
+      ctx.fillText(tr(`corriente ${arrow} ${ckn.toFixed(1)} kn`, `current ${arrow} ${ckn.toFixed(1)} kn`), W - 8, H * 0.17 + fs2 * 1.2);
     }
     ctx.textAlign = 'left';
     ctx.restore();
@@ -370,7 +371,7 @@ export class VisorView {
     if (k.knownPct < 3) {
       ctx.fillStyle = 'rgba(160,200,220,0.7)';
       ctx.font = `700 ${Math.round(H * 0.28)}px system-ui, sans-serif`;
-      ctx.fillText('Fondo desconocido', 8, y0 + H * 0.62);
+      ctx.fillText(tr('Fondo desconocido', 'Unknown bottom'), 8, y0 + H * 0.62);
     }
   }
 

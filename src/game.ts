@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core';
+import { Vector3, Matrix, MeshBuilder, StandardMaterial, Color3, type Mesh } from '@babylonjs/core';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
 import { FishingSession, type SimEvent } from './sim/fishing';
@@ -14,15 +14,24 @@ import { VisorView } from './render/visor';
 import { Knowledge } from './sim/knowledge';
 import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
-import { ReelSlider, DragSlider, SwipeInput } from './input/touch';
+import { ReelPad, SwipeInput } from './input/touch';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
 import { Menu, showCatchCard, showTrashCard } from './ui/menu';
 import { TRASH, catchReward, jigKey, ownedKeys, parseKey } from './data/economy';
 import { brandName } from './data/tackle';
 import { writeSave, type SaveData } from './save';
+import { tx, LOCALE } from './i18n';
+import { ICON } from './ui/icons';
 
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
+/** Dónde está el pescador al empezar; se mueve por el muelle entre los vecinos. */
+const STAND = new Vector3(0, 2.25, -0.6);
+const WALK_MIN = -8;
+const WALK_MAX = 9;
+const AIM_MAX = 0.85;
+/** Distancia a la que se dibuja la marca de apuntar. */
+const AIM_PREVIEW_M = 24;
 
 type NpcState = 'wait' | 'cast' | 'sink' | 'retrieve' | 'lift' | 'fight' | 'land' | 'show' | 'rest';
 
@@ -47,9 +56,17 @@ export class Game {
   private hud = new Hud();
   private player: Angler;
   private npcs: Npc[] = [];
+  private waveReply = 0;
+  /** Posición a lo largo del muelle y dirección de lance (rad, + derecha). */
+  private walkX = 0;
+  private walkDir = 0;
+  private aim = 0;
+  private aimView = 0;
+  private aimPreview: number | null = null;
+  private aimMarker!: Mesh;
+  private aimMat!: StandardMaterial;
   private visor: VisorView;
-  private reel: ReelSlider;
-  private drag: DragSlider;
+  private reel: ReelPad;
   /** Lo que el pescador sabe del fondo de este sitio. */
   readonly knowledge: Knowledge;
   private lastClickTurn = 0;
@@ -91,16 +108,25 @@ export class Game {
     this.rep = new Reputation(save.reputation);
 
     const scene = this.world.scene;
-    this.player = new Angler(scene, this.world, new Vector3(0, 2.25, -0.6), save.look, 'jugador');
+    this.player = new Angler(scene, this.world, STAND.clone(), save.look, 'jugador');
     this.player.starliteColor = save.tackle.starlite;
     const c0 = this.session.tackle.color;
     this.player.setJigColors(CLOTH_HEX[c0.cloth], BASE_HEX[c0.base]);
     const npc = (a: Angler, side: string, aim: number, state: NpcState, t: number): Npc => ({ angler: a, side, state, t, dur: 3, dist: 25, aim, z: 0, hookAt: -1, nextJerk: 0, turns: 0 });
     this.npcs = [
-      npc(new Angler(scene, this.world, new Vector3(-6.5, 2.25, -0.8), { skin: '#c68a64', jacket: '#556b2f', pants: '#2b2b33', cap: '#1d3557', boots: '#222', vest: '#3d4a52' }, 'vecinoIzq'), 'de la izquierda', -0.12, 'sink', 0),
-      npc(new Angler(scene, this.world, new Vector3(8, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), 'de la derecha', 0.1, 'rest', 0),
+      npc(new Angler(scene, this.world, new Vector3(-11, 2.25, -0.8), { skin: '#c68a64', jacket: '#556b2f', pants: '#2b2b33', cap: '#1d3557', boots: '#222', vest: '#3d4a52' }, 'vecinoIzq'), tx('de la izquierda', 'on the left'), -0.12, 'sink', 0),
+      npc(new Angler(scene, this.world, new Vector3(12.5, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), tx('de la derecha', 'on the right'), 0.1, 'rest', 0),
     ];
     this.npcs[0].z = this.npcs[0].dist = 26;
+    // Marca en el agua mientras se apunta el lance (roja si va a piedras o a la línea de un vecino).
+    this.aimMarker = MeshBuilder.CreateTorus('aim', { diameter: 2.2, thickness: 0.18, tessellation: 40 }, scene);
+    this.aimMat = new StandardMaterial('aimMat', scene);
+    this.aimMat.disableLighting = true;
+    this.aimMat.emissiveColor = new Color3(1, 0.85, 0.4);
+    this.aimMat.alpha = 0.8;
+    this.aimMarker.material = this.aimMat;
+    this.aimMarker.isPickable = false;
+    this.aimMarker.setEnabled(false);
     this.npcs[0].dur = 6;
     this.npcs[1].dur = 14;
     this.npcs[1].angler.starliteColor = 'amarillo';
@@ -109,14 +135,14 @@ export class Game {
     document.addEventListener('pointerdown', () => (this.idleT = 0), true);
 
     this.visor = new VisorView(this.hud.visorCanvas);
-    this.reel = new ReelSlider(this.hud.reel, this.hud.reelKnob, this.hud.reelFill, this.hud.reelSpeed);
-    this.drag = new DragSlider(this.hud.drag, this.hud.dragKnob, this.hud.dragFill, this.hud.dragVal, save.tackle.drag);
-    this.drag.onChange = (kg) => {
+    this.reel = new ReelPad(this.hud.reel, save.tackle.drag);
+    this.reel.onDragChange = (kg) => {
+      this.vibrate(6);
       this.save.tackle.drag = kg;
       this.session.tackle = { ...this.session.tackle, drag: kg };
       this.audio.click();
     };
-    this.drag.onCommit = () => writeSave(this.save);
+    this.reel.onDragCommit = () => writeSave(this.save);
     this.knowledge = new Knowledge(PORT_SPOT, save.knowledge[PORT_SPOT.id]);
     save.knowledge[PORT_SPOT.id] = this.knowledge.data;
     for (const m of this.knowledge.data.marks) this.session.marks.push(m);
@@ -139,11 +165,11 @@ export class Game {
       onSkipHour: () => {
         this.gameTime = new Date(this.gameTime.getTime() + 3600_000);
         this.refreshConditions();
-        this.hud.toast(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`);
+        this.hud.toast(tx(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, `It's ${this.gameTime.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}`));
       },
       canChangeTackle: () => this.session.phase === 'idle',
       onBuy: (j, price) => {
-        this.hud.toast(`Compras ${brandName(j.brand)} ${j.model} por ${price} doblones`, 'good', 2200);
+        this.hud.toast(tx(`Compras ${brandName(j.brand)} ${j.model} por ${price} doblones`, `You buy ${brandName(j.brand)} ${j.model} for ${price} doubloons`), 'good', 2200);
         writeSave(this.save);
       },
     });
@@ -162,7 +188,7 @@ export class Game {
     if (n <= 0) return;
     this.save.doblones += n;
     this.hud.setCoins(this.save.doblones);
-    this.hud.toast(`+${n} doblones · ${why}`, 'good', 2200);
+    this.hud.toast(tx(`+${n} doblones · ${why}`, `+${n} doubloons · ${why}`), 'good', 2200);
     writeSave(this.save);
   }
 
@@ -180,8 +206,8 @@ export class Game {
         t.jigId = jigId;
         t.colorIdx = colorIdx;
         this.session.setTackle(this.buildTackle());
-        this.hud.toast('No te quedan de esas: montas otra de la caja', 'warn', 2600);
-      } else this.hud.toast('¡La caja está vacía! Compra jibioneras en la tienda', 'bad', 3200);
+        this.hud.toast(tx('No te quedan de esas: montas otra de la caja', 'None of those left: you tie on another from the box'), 'warn', 2600);
+      } else this.hud.toast(tx('¡La caja está vacía! Compra jibioneras en la tienda', 'Your box is empty! Buy jigs in the shop'), 'bad', 3200);
     }
     writeSave(this.save);
   }
@@ -265,11 +291,35 @@ export class Game {
     };
 
     const swipe = new SwipeInput(this.hud.scene);
-    swipe.onSwipe = (power) => {
-      if (this.paused || this.menu.isOpen) return;
-      if (s.phase === 'idle') this.doCast(power);
-      else this.doJerk(power);
+    swipe.onAim = (a) => {
+      this.aimPreview = a !== null && s.phase === 'idle' && !this.paused && !this.menu.isOpen ? clamp(a, -AIM_MAX, AIM_MAX) : null;
     };
+    swipe.onSwipe = (power, ang) => {
+      if (this.paused || this.menu.isOpen) return;
+      if (s.phase === 'idle') {
+        // El lance sale hacia donde apunta el gesto.
+        if (this.tutorial.allows('cast')) this.aim = clamp(ang, -AIM_MAX, AIM_MAX);
+        this.doCast(power);
+      } else this.doJerk(power);
+    };
+    // Andar por el muelle (manteniendo pulsado).
+    this.hud.walkL.innerHTML = ICON.arrow;
+    this.hud.walkR.innerHTML = ICON.arrow;
+    const hold = (b: HTMLElement, dir: number) => {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.walkDir = dir;
+        b.setPointerCapture(e.pointerId);
+      });
+      const stop = () => {
+        if (this.walkDir === dir) this.walkDir = 0;
+      };
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointercancel', stop);
+      b.addEventListener('lostpointercapture', stop);
+    };
+    hold(this.hud.walkL, -1);
+    hold(this.hud.walkR, 1);
 
     this.hud.btnJerk.addEventListener('click', () => this.doJerk(0.65));
     this.hud.btnBreak.addEventListener('click', () => s.breakOff());
@@ -279,7 +329,7 @@ export class Game {
     this.hud.onSkipHour = () => {
       this.gameTime = new Date(this.gameTime.getTime() + 3600_000);
       this.refreshConditions();
-      this.hud.toast(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`);
+      this.hud.toast(tx(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, `It's ${this.gameTime.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}`));
     };
     // Con la picada, tocar en CUALQUIER sitio clava (el dedo suele estar ya encima del carrete).
     document.addEventListener(
@@ -304,7 +354,7 @@ export class Game {
     this.hud.btnSalabre.addEventListener('click', () => {
       if (!this.tutorial.allows('land')) return;
       this.hud.setLanding(false);
-      this.hud.toast('Bajando el salabre...');
+      this.hud.toast(tx('Bajando el salabre...', 'Lowering the landing net...'));
       this.landMethod = 'salabre';
       this.netStart = performance.now();
       setTimeout(() => s.land('salabre'), 1600);
@@ -325,15 +375,16 @@ export class Game {
         this.save.tackle.jigId = 'caperlan-ebi-s-30';
         this.save.tackle.colorIdx = 0;
         this.session.setTackle(this.buildTackle());
-        this.hud.mentor('¡Arrr, grumete sin blanca! Toma, te presto una jibionera. No la pierdas en las piedras...');
+        this.hud.mentor(tx('¡Arrr, grumete sin blanca! Toma, te presto una jibionera. No la pierdas en las piedras...', "Arrr, penniless deckhand! Here, I'll lend you a jig. Don't lose it on the rocks..."));
         setTimeout(() => this.hud.hideMentor(), 5000);
         writeSave(this.save);
       } else {
-        this.hud.toast('No te quedan jibioneras de esas: elige otra en la caja o compra', 'warn', 2600);
+        this.hud.toast(tx('No te quedan jibioneras de esas: elige otra en la caja o compra', 'No jigs of that kind left: pick another from the box or buy one'), 'warn', 2600);
         this.menu.open(ownedKeys(this.save.box).length ? 'caja' : 'tienda');
         return;
       }
     }
+    this.session.aimDeg = (this.aim * 180) / Math.PI;
     if (this.session.doCast(power)) {
       this.player.castAnim();
       this.audio.cast();
@@ -380,7 +431,7 @@ export class Game {
       this.motion.calibrate(peaks);
       this.save.calibThreshold = this.motion.threshold;
       writeSave(this.save);
-      this.hud.toast('Caña calibrada', 'good');
+      this.hud.toast(tx('Caña calibrada', 'Rod calibrated'), 'good');
     } else this.motion.threshold = this.save.calibThreshold ?? old;
     screen.classList.add('hidden');
     this.paused = false;
@@ -415,8 +466,6 @@ export class Game {
         this.refreshConditions();
       }
 
-      // Pescando o peleando, el carrete mantiene la velocidad al soltar el dedo (línea tensa).
-      this.reel.hold = (s.phase === 'fishing' || s.phase === 'fight') && !s.snag;
       if (!this.tutorial.allows('reel') && this.reel.value > 0) this.reel.value = 0;
       let speed = this.reel.update(dt);
       // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
@@ -428,7 +477,6 @@ export class Game {
         }
       }
       s.setReel(this.menu.isOpen || !this.tutorial.allows('reel') ? 0 : speed);
-      this.drag.render();
       // Clic del carrete al ritmo de la manivela.
       if (Math.abs(this.reel.turns - this.lastClickTurn) > 0.25) {
         this.lastClickTurn = this.reel.turns;
@@ -465,8 +513,14 @@ export class Game {
     this.updateCamera(dt);
     // Si no hace nada con la jibionera recogida, se sienta en la caja a rebuscar.
     this.idleT = s.phase === 'idle' && Math.abs(this.reel.speed) < 0.01 ? this.idleT + dt : 0;
+    this.updateMove(dt);
     this.player.setIdle(this.idleT > 9);
     this.player.update(dt, this.rigView(), this.cond.night);
+    // Si saluda al vecino, el vecino le devuelve el saludo.
+    if (this.player.actKind === 'wave') {
+      this.waveReply += dt;
+      if (this.waveReply > 0.9 && this.waveReply - dt <= 0.9) this.npcs[0]?.angler.wave(1);
+    } else this.waveReply = 0;
     this.visor.draw(dt, s, this.knowledge);
     this.updateStatus();
   }
@@ -482,22 +536,23 @@ export class Game {
         break;
       case 'castBreak':
         this.audio.snap();
-        h.toast('¡Crack! Jibionera perdida', 'bad');
+        h.toast(tx('¡Crack! Jibionera perdida', 'Crack! Jig lost'), 'bad');
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
       case 'splash':
         this.audio.splash();
+        this.checkLanding(e.x);
         break;
       case 'bottom': {
         this.vibrate(15);
         const known = this.knowledge.featureAt(e.x);
-        if (known === 'roca') h.toast('Toca fondo en zona de piedras: ¡peligro de enroque!', 'warn', 2400);
-        else if (known === 'posidonia') h.toast('Toca fondo en el alguero: ojo, se engancha y coge algas', 'warn', 2400);
-        else h.toast('Toca fondo', '', 1400);
+        if (known === 'roca') h.toast(tx('Toca fondo en zona de piedras: ¡peligro de enroque!', 'Bottom on rocks: risk of snagging!'), 'warn', 2400);
+        else if (known === 'posidonia') h.toast(tx('Toca fondo en el alguero: ojo, se engancha y coge algas', 'Bottom in the weed bed: careful, it snags and picks up weed'), 'warn', 2400);
+        else h.toast(tx('Toca fondo', 'Bottom'), '', 1400);
         if (this.session.spot.mixed && !this.warnedMixed) {
           this.warnedMixed = true;
-          h.mentor('¡Ojo, grumete! Aquí el fondo es mixto: piedras y algueros, como los arrecifes de las Antillas. Si arrastras la jibionera por el fondo te vas a enrocar. Despega en cuanto toque y trabaja a media agua.');
+          h.mentor(tx('¡Ojo, grumete! Aquí el fondo es mixto: piedras y algueros, como los arrecifes de las Antillas. Si arrastras la jibionera por el fondo te vas a enrocar. Despega en cuanto toque y trabaja a media agua.', 'Careful, deckhand! The bottom here is mixed: rocks and weed beds, like the reefs of the Antilles. Drag the jig along the bottom and you will snag. Lift it as soon as it touches and work mid-water.'));
           setTimeout(() => h.hideMentor(), 7000);
         }
         break;
@@ -505,27 +560,27 @@ export class Game {
       case 'snag':
         this.audio.snap();
         this.vibrate([80, 40, 80]);
-        h.toast(e.kind === 'roca' ? '¡Enrocada!' : '¡Enganchada en el alguero!', 'bad', 2000);
+        h.toast(e.kind === 'roca' ? tx('¡Enrocada!', 'Snagged on a rock!') : tx('¡Enganchada en el alguero!', 'Caught in the weed!'), 'bad', 2000);
         this.knowledge.revealFeature(e.x, e.kind);
         this.saveKnowledgeSoon(true);
         break;
       case 'unsnag':
         this.vibrate(30);
-        h.toast('¡Se ha soltado! Jibionera libre', 'good');
+        h.toast(tx('¡Se ha soltado! Jibionera libre', 'It came free! Jig saved'), 'good');
         break;
       case 'snagBreak':
         this.audio.snap();
-        h.toast(e.kind === 'roca' ? 'Rota. La jibionera se queda en las piedras' : 'Rota en el alguero', 'bad', 2600);
+        h.toast(e.kind === 'roca' ? tx('Rota. La jibionera se queda en las piedras', 'Broken. The jig stays on the rocks') : tx('Rota en el alguero', 'Broken in the weed'), 'bad', 2600);
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
       case 'weed':
-        h.toast('Sale con algas: así no pesca. Recoge y límpiala', 'warn', 2600);
+        h.toast(tx('Sale con algas: así no pesca. Recoge y límpiala', 'It comes up with weed: it will not fish like that. Reel in and clean it'), 'warn', 2600);
         this.knowledge.revealFeature(e.x, 'posidonia');
         this.saveKnowledgeSoon(true);
         break;
       case 'weedClean':
-        h.toast('Le quitas las algas a la jibionera', '', 1800);
+        h.toast(tx('Le quitas las algas a la jibionera', 'You clean the weed off the jig'), '', 1800);
         break;
       case 'bite':
         this.audio.bite();
@@ -538,10 +593,10 @@ export class Game {
         this.vibrate(120);
         this.player.setCatchModel(e.trash ?? 'squid', this.session.fight?.squid.weightG);
         if (e.trash) {
-          h.toast('Algo pesa... pero no tira. ¿Basura del fondo?', 'warn', 2600);
+          h.toast(tx('Algo pesa... pero no tira. ¿Basura del fondo?', 'Something heavy... but it does not pull. Rubbish from the bottom?'), 'warn', 2600);
           break;
         }
-        h.toast(e.auto ? '¡Se ha clavado solo!' : '¡Clavado!', 'good');
+        h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good');
         this.visor.ink(this.session.jig.x, this.session.jig.y);
         break;
       case 'missed':
@@ -549,25 +604,25 @@ export class Game {
         h.toast('Fallada...', 'bad');
         break;
       case 'dropped':
-        h.toast('La ha soltado', 'bad');
+        h.toast(tx('La ha soltado', 'It let go'), 'bad');
         break;
       case 'jet':
         this.vibrate(30);
         break;
       case 'trashLost':
-        h.toast('Se ha desprendido y vuelve al fondo', 'bad');
+        h.toast(tx('Se ha desprendido y vuelve al fondo', 'It came off and sinks back'), 'bad');
         break;
       case 'tear':
         this.audio.lost();
-        h.toast('Se ha soltado: recogías muy rápido y se le ha roto un brazo', 'bad', 3200);
+        h.toast(tx('Se ha soltado: recogías muy rápido y se le ha roto un brazo', 'Lost it: you reeled too fast and tore an arm'), 'bad', 3200);
         break;
       case 'unhooked':
         this.audio.lost();
-        h.toast('Se ha soltado: el hilo iba flojo y la jibionera no tiene muerte', 'bad', 3200);
+        h.toast(tx('Se ha soltado: el hilo iba flojo y la jibionera no tiene muerte', 'Lost it: the line went slack and a jig has no barb'), 'bad', 3200);
         break;
       case 'lineBreak':
         this.audio.snap();
-        h.toast('¡Se ha partido el bajo!', 'bad');
+        h.toast(tx('¡Se ha partido el bajo!', 'The leader snapped!'), 'bad');
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
@@ -580,7 +635,7 @@ export class Game {
         this.player.setNet(null);
         h.setLanding(false);
         this.audio.lost();
-        h.toast('Se ha soltado al sacarlo', 'bad');
+        h.toast(tx('Se ha soltado al sacarlo', 'It fell off while landing'), 'bad');
         break;
       case 'landed': {
         h.setLanding(false);
@@ -590,12 +645,12 @@ export class Game {
         const c = e.catch;
         if (c.trash) {
           const t = TRASH[c.trash];
-          h.toast(`Sale... ${t.name.toLowerCase()}`, '', 2000);
+          h.toast(tx(`Sale... ${t.name.toLowerCase()}`, `Up comes... ${t.name.toLowerCase()}`), '', 2000);
           setTimeout(() => {
             showTrashCard(c, () => {
               this.save.cleaned++;
-              this.applyRep({ delta: 1, reason: 'puerto más limpio' });
-              this.earn(t.reward, 'puerto más limpio');
+              this.applyRep({ delta: 1, reason: tx('puerto más limpio', 'cleaner harbour') });
+              this.earn(t.reward, tx('puerto más limpio', 'cleaner harbour'));
               this.session.finishCatch();
               this.netStart = -1;
               this.player.setNet(null);
@@ -603,7 +658,7 @@ export class Game {
           }, 1500);
           break;
         }
-        h.toast(`${SPECIES[c.species].common} de ${c.weightG} g`, 'good');
+        h.toast(tx(`${SPECIES[c.species].common} de ${c.weightG} g`, `${SPECIES[c.species].common}, ${c.weightG} g`), 'good');
         this.knowledge.addMark({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
         this.saveKnowledgeSoon(true);
         setTimeout(() => {
@@ -612,7 +667,7 @@ export class Game {
             this.applyRep(ch);
             const sp = SPECIES[c.species];
             const small = c.weightG < sp.goodPracticeMinG || (sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value);
-            this.earn(catchReward(c.weightG, keep, small), keep ? 'captura' : small ? 'buena práctica' : 'captura y suelta');
+            this.earn(catchReward(c.weightG, keep, small), keep ? tx('captura', 'catch') : small ? tx('buena práctica', 'good practice') : tx('captura y suelta', 'catch and release'));
             this.save.catches.push(c);
             writeSave(this.save);
             this.session.finishCatch();
@@ -628,7 +683,7 @@ export class Game {
         break;
       case 'knot':
         if (this.session.phase === 'idle') {
-          h.toast(e.outside ? 'Starlite fuera de la puntera' : 'Nudo dentro de las anillas', e.outside ? 'good' : 'bad', 1500);
+          h.toast(e.outside ? tx('Starlite fuera de la puntera', 'Starlite outside the tip') : tx('Nudo dentro de las anillas', 'Knot inside the guides'), e.outside ? 'good' : 'bad', 1500);
           this.vibrate(e.outside ? 10 : [20, 30, 20]);
         }
         break;
@@ -655,7 +710,7 @@ export class Game {
     const d = this.knowledge.depthAt(s.jig.x);
     if (!f || d === null || d - s.jig.y > 1.2 || s.time - this.lastDangerT < 8) return;
     this.lastDangerT = s.time;
-    this.hud.toast(f === 'roca' ? 'Cerca del fondo y hay piedras: ¡sube!' : 'Cerca del alguero: ¡sube!', 'warn', 2000);
+    this.hud.toast(f === 'roca' ? tx('Cerca del fondo y hay piedras: ¡sube!', 'Close to the bottom and there are rocks: lift!') : tx('Cerca del alguero: ¡sube!', 'Close to the weed bed: lift!'), 'warn', 2000);
     this.vibrate([15, 30, 15]);
   }
 
@@ -665,8 +720,8 @@ export class Game {
     this.save.reputation = this.rep.value;
     writeSave(this.save);
     this.hud.setReputation(this.rep.value, this.rep.title);
-    if (ch.delta !== 0) this.hud.toast(`${ch.delta > 0 ? '+' : ''}${ch.delta} reputación · ${ch.reason}`, ch.delta > 0 ? 'good' : 'bad', 3200);
-    if (this.rep.title !== before) this.hud.toast(`Ahora eres: ${this.rep.title}`, ch.delta > 0 ? 'good' : 'bad', 3500);
+    if (ch.delta !== 0) this.hud.toast(tx(`${ch.delta > 0 ? '+' : ''}${ch.delta} reputación · ${ch.reason}`, `${ch.delta > 0 ? '+' : ''}${ch.delta} reputation · ${ch.reason}`), ch.delta > 0 ? 'good' : 'bad', 3200);
+    if (this.rep.title !== before) this.hud.toast(tx(`Ahora eres: ${this.rep.title}`, `You are now: ${this.rep.title}`), ch.delta > 0 ? 'good' : 'bad', 3500);
   }
 
   // ---------------------------------------------------------------- vecinos
@@ -768,7 +823,7 @@ export class Game {
           else jigInAir = p;
           if (k >= 1) {
             if (n.state === 'land') {
-              this.hud.toast(`El vecino ${n.side} ha sacado un calamar`, '', 3000);
+              this.hud.toast(tx(`El vecino ${n.side} ha sacado un calamar`, `The angler ${n.side} has landed a squid`), '', 3000);
               next('show', 3.5);
             } else if (this.rng.chance(0.25)) next('rest', 12 + this.rng.next() * 20);
             else next('wait', 1.5 + this.rng.next() * 3);
@@ -793,11 +848,84 @@ export class Game {
 
   /** Donde chapotea la captura junto al muelle antes de sacarla. */
   private surfacePos(): Vector3 {
-    return new Vector3(LATERAL, 0.12 + Math.sin(performance.now() / 300) * 0.05, this.session.tip.x + 2.2);
+    return this.place(new Vector3(LATERAL, 0.12 + Math.sin(performance.now() / 300) * 0.05, this.session.tip.x + 2.2));
+  }
+
+  /** De la escena «canónica» (pescador en x=0 mirando a +z) a su posición y orientación reales. */
+  private place(v: Vector3): Vector3 {
+    const r = v.subtract(new Vector3(0, 0, STAND.z));
+    return Vector3.TransformCoordinates(r, Matrix.RotationY(this.aimView)).addInPlace(new Vector3(this.walkX, 0, STAND.z));
   }
 
   private simToWorld(x: number, depth: number): Vector3 {
-    return new Vector3(LATERAL, -depth, x);
+    return this.place(new Vector3(LATERAL, -depth, x));
+  }
+
+  /** Línea de un vecino en el agua (de su puntera a donde está su jibionera), si la tiene. */
+  private npcLine(n: Npc): [Vector3, Vector3] | null {
+    if (!['sink', 'retrieve', 'fight'].includes(n.state)) return null;
+    const bx = n.angler.root.position.x + LATERAL;
+    return [new Vector3(bx, 0, 0), new Vector3(bx + n.aim * n.z, 0, n.z)];
+  }
+
+  /** ¿Un lance a este punto cae en piedras o cruza la línea de un vecino? */
+  private landingProblem(p: Vector3): { kind: 'rocks' } | { kind: 'cross'; npc: Npc } | null {
+    if (this.world.rocksAt(p.x, p.z)) return { kind: 'rocks' };
+    const o = this.place(new Vector3(LATERAL, 0, 0));
+    for (const n of this.npcs) {
+      const l = this.npcLine(n);
+      if (!l) continue;
+      const near = Math.hypot(p.x - l[1].x, p.z - l[1].z) < 4;
+      if (near || segmentsCross(o.x, o.z, p.x, p.z, l[0].x, l[0].z, l[1].x, l[1].z)) return { kind: 'cross', npc: n };
+    }
+    return null;
+  }
+
+  private checkLanding(simX: number) {
+    const s = this.session;
+    if (!this.save.tutorialDone) return;
+    const prob = this.landingProblem(this.simToWorld(simX, 0));
+    if (!prob) return;
+    s.abortCast();
+    this.reelAll = false;
+    this.vibrate([30, 40, 30]);
+    if (prob.kind === 'rocks') {
+      this.hud.toast(tx('¡A las piedras! La sacas de milagro, sin perderla', 'Onto the rocks! You free it by a miracle'), 'bad', 3000);
+      this.applyRep({ delta: -3, reason: tx('lance a las piedras', 'cast onto the rocks') });
+    } else {
+      const n = prob.npc;
+      n.angler.wave(n.angler.root.position.x < this.walkX ? 1 : -1);
+      this.hud.toast(tx(`Vecino ${n.side}: «¡Eh, que me cruzas la línea!»`, `Neighbour: "Hey, you're crossing my line!"`), 'bad', 3200);
+      this.applyRep({ delta: -4, reason: tx('cruzar la línea de otro', "crossing someone's line") });
+    }
+  }
+
+  /** Andar por el muelle y apuntar (solo con la jibionera recogida). */
+  private updateMove(dt: number) {
+    const s = this.session;
+    const canMove = s.phase === 'idle' && !this.paused && !this.menu.isOpen && this.save.tutorialDone;
+    const dir = canMove ? this.walkDir : 0;
+    const prev = this.walkX;
+    this.walkX = clamp(this.walkX + dir * 1.5 * dt, WALK_MIN, WALK_MAX);
+    if (dir && this.walkX !== prev) this.idleT = 0;
+    this.player.walkSpeed = (this.walkX - prev) / Math.max(dt, 1e-3);
+    this.player.root.position.x = STAND.x + this.walkX;
+    const want = s.phase === 'idle' && this.aimPreview !== null ? this.aimPreview : this.aim;
+    this.aimView += (want - this.aimView) * Math.min(1, dt * 10);
+    this.player.yaw = this.aimView;
+    this.hud.walk.classList.toggle('hidden', !canMove);
+    // Marca de apuntar.
+    const show = this.aimPreview !== null && s.phase === 'idle';
+    this.aimMarker.setEnabled(show);
+    if (show) {
+      const p = this.simToWorld(AIM_PREVIEW_M, 0);
+      p.y = 0.08;
+      this.aimMarker.position.copyFrom(p);
+      const bad = !!this.landingProblem(p);
+      this.aimMat.emissiveColor.set(bad ? 1 : 1, bad ? 0.3 : 0.85, bad ? 0.25 : 0.4);
+      const k = 1 + Math.sin(performance.now() / 160) * 0.08;
+      this.aimMarker.scaling.set(k, 1, k);
+    }
   }
 
   private rigView(): RigView {
@@ -833,7 +961,7 @@ export class Game {
         const k = clamp((performance.now() - this.resultStart) / 1100, 0, 1);
         const e = k * k * (3 - 2 * k);
         if (this.landMethod === 'salabre' && k < 1) {
-          const quay = new Vector3(LATERAL - 0.4, 2.7, 0.5);
+          const quay = this.place(new Vector3(LATERAL - 0.4, 2.7, 0.5));
           const hoop = Vector3.Lerp(surf, quay, e).add(new Vector3(0, Math.sin(Math.PI * e) * 0.6, 0));
           this.player.setNet(hoop);
           squid = hoop.add(new Vector3(0, 0.05, 0));
@@ -906,6 +1034,8 @@ export class Game {
       const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.55, 9, 20) : 14;
       target = new Vector3(0.15, s.phase === 'landing' || s.phase === 'result' ? 1.2 : -3.2, look);
     }
+    pos = this.place(pos);
+    target = this.place(target);
     const breathe = Math.sin(performance.now() / 1800) * 0.03;
     const k = 1 - Math.exp(-3 * dt);
     this.camPos = Vector3.Lerp(this.camPos, pos.add(new Vector3(0, breathe, 0)), k);
@@ -920,22 +1050,22 @@ export class Game {
     switch (s.phase) {
       case 'idle': {
         const k = s.knotToTip;
-        if (k < 0) html = '<span class="bad">Nudo dentro de las anillas</span> · baja el carrete a «soltar»';
-        else if (k > 1) html = `<span class="warn">Starlite a ${k.toFixed(1)} m de la puntera</span> · recoge un poco`;
-        else html = `<span class="ok">Starlite a ${(k * 100).toFixed(0)} cm de la puntera</span> · ¡lanza!`;
+        if (k < 0) html = tx('<span class="bad">Nudo dentro de las anillas</span> · baja el carrete a «soltar»', '<span class="bad">Knot inside the guides</span> · pull the reel down to «let out»');
+        else if (k > 1) html = tx(`<span class="warn">Starlite a ${k.toFixed(1)} m de la puntera</span> · recoge un poco`, `<span class="warn">Starlite ${k.toFixed(1)} m from the tip</span> · reel in a little`);
+        else html = tx(`<span class="ok">Starlite a ${(k * 100).toFixed(0)} cm de la puntera</span> · ¡lanza!`, `<span class="ok">Starlite ${(k * 100).toFixed(0)} cm from the tip</span> · cast!`);
         break;
       }
       case 'casting':
-        html = 'Lanzando...';
+        html = tx('Lanzando...', 'Casting...');
         break;
       case 'fishing': {
         const parts: string[] = [];
-        if (s.snag) parts.push(`<span class="bad">${s.snag.kind === 'roca' ? 'Enrocada' : 'En el alguero'}</span> · tirones, soltar hilo (carrete abajo) o romper`);
-        else if (s.grabbed) parts.push('<span class="warn">¡La tiene! ¡Clava!</span>');
-        else if (s.onBottom) parts.push('En el fondo');
-        else if (s.reel > 0.05) parts.push(`Recogiendo ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(muy rápido)</span>' : ''}`);
-        else parts.push(`Cayendo · ${Math.floor(s.fallT)} s`);
-        if (s.slack > 1.2 && !s.snag) parts.push('<span class="warn">hilo flojo</span>');
+        if (s.snag) parts.push(`<span class="bad">${s.snag.kind === 'roca' ? tx('Enrocada', 'Snagged') : tx('En el alguero', 'In the weed')}</span> · ${tx('tirones, soltar hilo (carrete abajo) o romper', 'jerk, let out line (reel down) or break off')}`);
+        else if (s.grabbed) parts.push(tx('<span class="warn">¡La tiene! ¡Clava!</span>', '<span class="warn">It has it! Strike!</span>'));
+        else if (s.onBottom) parts.push(tx('En el fondo', 'On the bottom'));
+        else if (s.reel > 0.05) parts.push(tx(`Recogiendo ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(muy rápido)</span>' : ''}`, `Reeling ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(too fast)</span>' : ''}`));
+        else parts.push(tx(`Cayendo · ${Math.floor(s.fallT)} s`, `Sinking · ${Math.floor(s.fallT)} s`));
+        if (s.slack > 1.2 && !s.snag) parts.push(tx('<span class="warn">hilo flojo</span>', '<span class="warn">slack line</span>'));
         html = parts.join(' · ');
         break;
       }
@@ -945,17 +1075,17 @@ export class Game {
         const jet = !!s.fight && s.fight.uTarget > 0.3;
         html =
           z === 1 || n > 0.9
-            ? `<span class="bad">${jet ? '¡Estira! Para de recoger o abre el freno' : '¡Muy rápido, que se raja!'}</span>`
+            ? `<span class="bad">${jet ? tx('¡Estira! Para de recoger o abre el freno', 'It is running! Stop reeling or loosen the drag') : tx('¡Muy rápido, que se raja!', 'Too fast, it will tear!')}</span>`
             : z === -1
-              ? '<span class="bad">¡Hilo flojo! Recoge más</span>'
+              ? tx('<span class="bad">¡Hilo flojo! Recoge más</span>', '<span class="bad">Slack line! Reel faster</span>')
               : jet
-                ? '<span class="warn">Estira: deja que tire</span>'
-                : '<span class="ok">Tensión buena</span>';
+                ? tx('<span class="warn">Estira: deja que tire</span>', '<span class="warn">Running: let it pull</span>')
+                : tx('<span class="ok">Tensión buena</span>', '<span class="ok">Good tension</span>');
         html += ` · ${Math.max(0, s.L - s.spot.tipH).toFixed(0)} m`;
         break;
       }
       case 'landing':
-        html = 'En superficie';
+        html = tx('En superficie', 'At the surface');
         break;
       case 'result':
         html = '';
@@ -966,11 +1096,21 @@ export class Game {
     this.hud.setTension(s.snag ? s.snagTensionN : null);
     this.hud.btnBreak.classList.toggle('hidden', !s.snag);
     this.hud.btnReelAll.classList.toggle('hidden', s.phase !== 'fishing' || !!s.snag || s.grabbed || this.reelAll);
-    this.hud.setStrikeHint(s.phase === 'fishing' && s.grabbed ? (this.useMotion ? '¡Tirón con el móvil para clavar!' : '¡Toca para clavar!') : null);
+    this.hud.setStrikeHint(s.phase === 'fishing' && s.grabbed ? (this.useMotion ? tx('¡Tirón con el móvil para clavar!', 'Jerk the phone to strike!') : tx('¡Toca para clavar!', 'Tap to strike!')) : null);
     // Con los sensores el tirón se da con el móvil: el botón sobra.
     this.hud.btnJerk.classList.toggle('hidden', this.useMotion || (s.phase !== 'fishing' && s.phase !== 'fight'));
     this.reel.setBand(s.fightBand());
     // El freno patina: lo indicamos en el propio deslizador.
-    this.hud.dragWrap.classList.toggle('slipping', s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97);
+    this.reel.slipping = s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97;
   }
+}
+
+/** ¿Se cortan los segmentos AB y CD (en el plano)? */
+function segmentsCross(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): boolean {
+  const o = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+  const d1 = o(cx, cz, dx, dz, ax, az);
+  const d2 = o(cx, cz, dx, dz, bx, bz);
+  const d3 = o(ax, az, bx, bz, cx, cz);
+  const d4 = o(ax, az, bx, bz, dx, dz);
+  return d1 * d2 < 0 && d3 * d4 < 0;
 }
