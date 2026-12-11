@@ -6,6 +6,7 @@ import { PORT_SPOT } from './sim/spot';
 import { Rng, clamp } from './sim/rng';
 import { Reputation, judgeCatch, LOST_JIG } from './sim/reputation';
 import { getJig, LINES, LEADERS, type Tackle } from './data/tackle';
+import { CLOTH_HEX, BASE_HEX } from './ui/egiArt';
 import { SPECIES } from './data/species';
 import { World } from './render/world';
 import { Angler, type RigView } from './render/angler';
@@ -21,11 +22,21 @@ import { writeSave, type SaveData } from './save';
 
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
 
+type NpcState = 'wait' | 'cast' | 'sink' | 'retrieve' | 'lift' | 'fight' | 'land' | 'show' | 'rest';
+
+/** Vecino de pesquera: lanza, deja caer, recoge a tirones, a veces clava y saca un calamar, y a ratos se sienta. */
 interface Npc {
   angler: Angler;
-  endZ: number;
-  catchT: number; // > 0 mientras saca un calamar
   side: string;
+  state: NpcState;
+  t: number; // tiempo en el estado actual
+  dur: number; // duración prevista del estado
+  dist: number; // distancia del lance
+  aim: number; // desvío lateral (m por m de distancia)
+  z: number; // distancia actual de la jibionera
+  hookAt: number; // momento de la recogida en que pica (-1 = no pica en este lance)
+  nextJerk: number;
+  turns: number;
 }
 
 export class Game {
@@ -52,6 +63,8 @@ export class Game {
   private cond: Conditions;
   private condT = 0;
   private rng = new Rng(Date.now() & 0xffff);
+  /** Segundos sin tocar nada con la jibionera recogida (para sentarse en la caja). */
+  private idleT = 0;
   private paused = false;
   /** El jugador ya ha pulsado «Empezar» (antes, el puerto solo se ve de fondo). */
   private started = false;
@@ -74,11 +87,20 @@ export class Game {
     const scene = this.world.scene;
     this.player = new Angler(scene, this.world, new Vector3(0, 2.25, -0.6), save.look, 'jugador');
     this.player.starliteColor = save.tackle.starlite;
+    const c0 = this.session.tackle.color;
+    this.player.setJigColors(CLOTH_HEX[c0.cloth], BASE_HEX[c0.base]);
+    const npc = (a: Angler, side: string, aim: number, state: NpcState, t: number): Npc => ({ angler: a, side, state, t, dur: 3, dist: 25, aim, z: 0, hookAt: -1, nextJerk: 0, turns: 0 });
     this.npcs = [
-      { angler: new Angler(scene, this.world, new Vector3(-15, 2.25, -0.8), { skin: '#c68a64', jacket: '#556b2f', pants: '#2b2b33', cap: '#1d3557', boots: '#222', vest: '#3d4a52' }, 'vecinoIzq'), endZ: 24, catchT: 0, side: 'de la izquierda' },
-      { angler: new Angler(scene, this.world, new Vector3(19, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), endZ: 30, catchT: 0, side: 'de la derecha' },
+      npc(new Angler(scene, this.world, new Vector3(-6.5, 2.25, -0.8), { skin: '#c68a64', jacket: '#556b2f', pants: '#2b2b33', cap: '#1d3557', boots: '#222', vest: '#3d4a52' }, 'vecinoIzq'), 'de la izquierda', -0.12, 'sink', 0),
+      npc(new Angler(scene, this.world, new Vector3(8, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), 'de la derecha', 0.1, 'rest', 0),
     ];
+    this.npcs[0].z = this.npcs[0].dist = 26;
+    this.npcs[0].dur = 6;
+    this.npcs[1].dur = 14;
     this.npcs[1].angler.starliteColor = 'amarillo';
+    this.npcs[0].angler.setJigColors(CLOTH_HEX.rosa, BASE_HEX.dorado);
+    this.npcs[1].angler.setJigColors(CLOTH_HEX.oliva, BASE_HEX.plata);
+    document.addEventListener('pointerdown', () => (this.idleT = 0), true);
 
     this.visor = new VisorView(this.hud.visorCanvas);
     this.reel = new ReelSlider(this.hud.reel, this.hud.reelKnob, this.hud.reelFill, this.hud.reelSpeed);
@@ -145,9 +167,11 @@ export class Game {
   private buildTackle(): Tackle {
     const t = this.save.tackle;
     const jig = getJig(t.jigId);
+    const color = jig.colors[Math.min(t.colorIdx, jig.colors.length - 1)];
+    this.player?.setJigColors(CLOTH_HEX[color.cloth], BASE_HEX[color.base]);
     return {
       jig,
-      color: jig.colors[Math.min(t.colorIdx, jig.colors.length - 1)],
+      color,
       line: LINES.find((l) => l.id === t.lineId) ?? LINES[1],
       leader: LEADERS.find((l) => l.id === t.leaderId) ?? LEADERS[1],
       leaderLen: t.leaderLen,
@@ -368,6 +392,9 @@ export class Game {
     this.world.update(dt, this.cond);
     this.audio.update({ windKn: this.cond.windKn, night: this.cond.night, waveAmp: this.world.waveAmp });
     this.updateCamera(dt);
+    // Si no hace nada con la jibionera recogida, se sienta en la caja a rebuscar.
+    this.idleT = s.phase === 'idle' && Math.abs(this.reel.speed) < 0.01 ? this.idleT + dt : 0;
+    this.player.setIdle(this.idleT > 9);
     this.player.update(dt, this.rigView(), this.cond.night);
     this.visor.draw(dt, s, this.knowledge);
     this.updateStatus();
@@ -542,34 +569,118 @@ export class Game {
   private updateNpcs(dt: number) {
     const act = this.session.activity;
     for (const n of this.npcs) {
-      // De media, cada vecino saca ~0.4 calamares por hora de juego con buena actividad.
-      const perSec = (0.4 * act * TIME_SCALE) / 3600;
-      if (n.catchT <= 0 && this.rng.chance(perSec * dt)) {
-        n.catchT = 8;
-        this.hud.toast(`El vecino ${n.side} ha sacado un calamar`, '', 3000);
-      }
-      const t = (performance.now() / 1000) + n.endZ;
-      const tip = n.angler.tip();
-      let end = new Vector3(n.angler.root.position.x + LATERAL, 0, n.endZ + Math.sin(t * 0.2) * 0.5);
-      let bend = 0.05;
+      n.t += dt;
+      const a = n.angler;
+      const tip = a.tip();
+      const baseX = a.root.position.x + LATERAL;
+      const surf = (z: number) => new Vector3(baseX + n.aim * z, 0, z);
+      const next = (state: NpcState, dur: number) => {
+        n.state = state;
+        n.t = 0;
+        n.dur = dur;
+      };
+      let end = surf(n.z);
+      let jigInAir: Vector3 | null = null;
       let squid: Vector3 | null = null;
-      if (n.catchT > 0) {
-        n.catchT -= dt;
-        const k = clamp(1 - n.catchT / 8, 0, 1);
-        if (k < 0.7) {
-          end = Vector3.Lerp(end, new Vector3(end.x, 0, 1.6), k / 0.7);
-          bend = 0.5 + Math.sin(t * 6) * 0.15;
-        } else {
-          end = Vector3.Lerp(new Vector3(end.x, 0.1, 1.6), tip.add(new Vector3(0, -1, 0)), (k - 0.7) / 0.3);
-          bend = 0.3;
-          squid = end;
+      let bend = 0.05;
+      let slack = 0.15;
+      const hang = tip.add(new Vector3(0, -1.1, 0));
+      switch (n.state) {
+        case 'rest':
+          a.setIdle(true);
+          jigInAir = hang;
+          end = hang;
+          if (n.t > n.dur) {
+            a.setIdle(false);
+            next('wait', 2.5);
+          }
+          break;
+        case 'wait':
+          jigInAir = hang;
+          end = hang;
+          if (n.t > n.dur && !a.seated) {
+            n.dist = 18 + this.rng.next() * 18;
+            a.castAnim();
+            next('cast', 1.3);
+          }
+          break;
+        case 'cast': {
+          const k = clamp(n.t / n.dur, 0, 1);
+          // La jibionera sale cuando la caña ya va hacia delante.
+          const kk = clamp((k - 0.35) / 0.65, 0, 1);
+          const target = surf(n.dist);
+          end = Vector3.Lerp(hang, target, kk).add(new Vector3(0, Math.sin(kk * Math.PI) * 6, 0));
+          jigInAir = end;
+          if (k >= 1) {
+            n.z = n.dist;
+            next('sink', 5 + this.rng.next() * 4);
+          }
+          break;
         }
-        if (k < 0.7 && k > 0.6) squid = null;
+        case 'sink':
+          // Dejando caer: hilo con comba.
+          slack = 0.8 * (1 - n.t / n.dur);
+          if (n.t > n.dur) {
+            n.hookAt = this.rng.chance(0.18 + 0.4 * act) ? 2 + this.rng.next() * 12 : -1;
+            n.nextJerk = 0.5;
+            next('retrieve', 99);
+          }
+          break;
+        case 'retrieve':
+          // Recogida lenta con tirones de vez en cuando.
+          n.z -= 0.22 * dt;
+          n.turns += dt * 0.5;
+          if (n.t > n.nextJerk) {
+            a.jerkAnim(0.4 + this.rng.next() * 0.4);
+            n.z -= 0.7;
+            n.turns += 0.5;
+            n.nextJerk = n.t + 3 + this.rng.next() * 3;
+          }
+          slack = clamp(0.4 - (n.t - n.nextJerk + 3) * 0.1, 0, 0.4);
+          if (n.hookAt > 0 && n.t > n.hookAt) {
+            a.jerkAnim(1);
+            next('fight', 99);
+          } else if (n.z < 3) next('lift', 1.2);
+          break;
+        case 'fight':
+          // Calamar clavado: caña doblada y recogida a ritmo, con tirones del bicho.
+          n.z -= 0.9 * dt;
+          n.turns += dt * 1.6;
+          bend = 0.5 + Math.sin(n.t * 5.5) * 0.12 + Math.max(0, Math.sin(n.t * 1.3)) * 0.15;
+          end = surf(n.z).add(new Vector3(Math.sin(n.t * 2.1) * 0.6, 0, 0));
+          slack = 0;
+          if (n.z < 2.5) next('land', 1.6);
+          break;
+        case 'lift':
+        case 'land': {
+          // Saca la jibionera (o el calamar) del agua hasta la mano.
+          const k = clamp(n.t / n.dur, 0, 1);
+          const p = Vector3.Lerp(surf(Math.max(n.z, 2)), hang, k * k);
+          end = p;
+          bend = n.state === 'land' ? 0.35 : 0.1;
+          n.turns += dt;
+          if (n.state === 'land') squid = p;
+          else jigInAir = p;
+          if (k >= 1) {
+            if (n.state === 'land') {
+              this.hud.toast(`El vecino ${n.side} ha sacado un calamar`, '', 3000);
+              next('show', 3.5);
+            } else if (this.rng.chance(0.25)) next('rest', 12 + this.rng.next() * 20);
+            else next('wait', 1.5 + this.rng.next() * 3);
+          }
+          break;
+        }
+        case 'show':
+          squid = hang;
+          end = hang;
+          bend = 0.3;
+          if (n.t > n.dur) next(this.rng.chance(0.35) ? 'rest' : 'wait', this.rng.next() * 15 + 3);
+          break;
       }
-      const knotDist = 1.8;
-      const dir = tip.subtract(end).normalize();
-      const knot = end.add(dir.scale(knotDist));
-      n.angler.update(dt, { end, slack: 0.2, bend, knot, knotUnderwater: false, jigInAir: null, squidHanging: squid, reelTurns: n.catchT > 0 ? t * 1.5 : 0 }, this.cond.night);
+      const d = Vector3.Distance(tip, end);
+      const inAir = jigInAir !== null || squid !== null;
+      const knot = d > 1.8 && !inAir ? end.add(tip.subtract(end).normalize().scale(1.8)) : null;
+      a.update(dt, { end, slack, bend, knot, knotUnderwater: false, jigInAir, squidHanging: squid, reelTurns: n.turns, windSide: 0 }, this.cond.night);
     }
   }
 
@@ -660,7 +771,8 @@ export class Game {
     } else {
       // Tercera persona cerca, por encima del hombro: se ve el pescador y sobre todo el agua.
       const zurdo = this.save.settings.hand === 'izquierda';
-      pos = new Vector3(zurdo ? -1.25 : 1.25, 5.3, -3.3);
+      // Si se sienta en la caja (a su izquierda), la cámara le acompaña un poco.
+      pos = new Vector3((zurdo ? -1.25 : 1.25) - 0.45 * this.player.sitLevel, 5.3, -3.3);
       const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.55, 9, 20) : 14;
       target = new Vector3(0.15, s.phase === 'landing' || s.phase === 'result' ? 1.2 : -3.2, look);
     }

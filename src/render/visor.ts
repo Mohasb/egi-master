@@ -3,14 +3,8 @@ import type { Knowledge } from '../sim/knowledge';
 import { BIN } from '../sim/knowledge';
 import { lampLight } from '../sim/spot';
 import { Rng } from '../sim/rng';
-import type { Cloth, Base } from '../data/tackle';
+import { drawEgi } from '../ui/egiArt';
 
-const CLOTH: Record<Cloth, string> = {
-  naranja: '#ff7a1f', rosa: '#ff6fa8', oliva: '#7d8b3a', marron: '#8a5a2b', rojo: '#d92b2b', azul: '#2f7de1', morado: '#8a3fc9', blanco: '#f1efe8', verde: '#3fae5a',
-};
-const BASE: Record<Base, string> = {
-  dorado: '#ffd24a', plata: '#dfe6ee', rojo: '#ff3b3b', arcoiris: '#9ef0ff', marmol: '#e8d9ff', keimura: '#b6a6ff', fosforescente: '#c8ff9e',
-};
 
 interface Bait {
   x: number;
@@ -296,6 +290,16 @@ export class VisorView {
     if (s.weed && !s.snag) state += ' · algas';
     ctx.fillStyle = s.snag ? '#ff8fa3' : '#cfe';
     ctx.fillText(state, W - 8, fs * 1.05);
+    // Corriente: flecha según hacia dónde arrastra la jibionera (fuera / hacia el muelle).
+    const ckn = s.cond.currentKn;
+    if (ckn > 0.15) {
+      const along = s.currentAlong();
+      const fs2 = Math.round(fs * 0.8);
+      ctx.font = `700 ${fs2}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(220,240,255,0.85)';
+      const arrow = Math.abs(along) < 0.05 ? 'de lado' : along > 0 ? '→' : '←';
+      ctx.fillText(`corriente ${arrow} ${ckn.toFixed(1)} kn`, W - 8, H * 0.17 + fs2 * 1.2);
+    }
     ctx.textAlign = 'left';
     ctx.restore();
   }
@@ -397,34 +401,7 @@ export class VisorView {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(ang);
-    ctx.fillStyle = BASE[s.tackle.color.base];
-    ctx.beginPath();
-    ctx.ellipse(0, 0, len * 0.55, len * 0.17, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = CLOTH[s.tackle.color.cloth];
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    ctx.ellipse(len * 0.05, 0, len * 0.5, len * 0.15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#111';
-    ctx.beginPath();
-    ctx.arc(-len * 0.38, -len * 0.03, len * 0.05, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = CLOTH[s.tackle.color.cloth];
-    ctx.beginPath();
-    ctx.moveTo(-len * 0.1, len * 0.12);
-    ctx.lineTo(len * 0.15, len * 0.32);
-    ctx.lineTo(len * 0.2, len * 0.12);
-    ctx.fill();
-    ctx.strokeStyle = '#ddd';
-    ctx.lineWidth = Math.max(1, len * 0.02);
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(len * 0.55, i * len * 0.02);
-      ctx.lineTo(len * 0.7, i * len * 0.045);
-      ctx.stroke();
-    }
+    drawEgi(ctx, len * 1.3, s.tackle.color.cloth, s.tackle.color.base);
     // Algas enganchadas en la corona.
     if (s.weed) {
       ctx.strokeStyle = '#3fae5a';

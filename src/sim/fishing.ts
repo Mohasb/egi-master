@@ -222,6 +222,13 @@ export class FishingSession {
     if (this.phase === 'idle') this.tackle = t;
   }
 
+  /** Corriente en m/s a lo largo de la dirección de lance (+ = alejándose del muelle). */
+  currentAlong(): number {
+    const c = this.cond;
+    if (!c.currentKn) return 0;
+    return c.currentKn * 0.514 * Math.cos(((c.currentTo - this.spot.facing) * Math.PI) / 180);
+  }
+
   /** Lance con potencia 0..1. Devuelve false si no se puede lanzar ahora. */
   doCast(power: number): boolean {
     if (this.phase !== 'idle') return false;
@@ -492,7 +499,11 @@ export class FishingSession {
     this.vel.x *= Math.exp(-3 * dt);
     this.vel.y *= Math.exp(-3 * dt);
     // Peso aparente con rozamiento: la velocidad terminal es justo la de hundimiento del modelo.
-    if (!this.onBottom) this.vel.y += 3 * sink * dt;
+    if (!this.onBottom) {
+      this.vel.y += 3 * sink * dt;
+      // La corriente arrastra la jibionera (la componente hacia fuera/dentro del muelle).
+      this.vel.x += 3 * this.currentAlong() * 0.5 * dt;
+    }
     this.jig.x += this.vel.x * dt;
     this.jig.y += this.vel.y * dt;
 

@@ -22,7 +22,10 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 
 ## Qué hay en la fase 1 (prototipo)
 
-- Puerto de noche (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes con el viento, gaviotas de día, faros, barcas meciéndose y pescadores vecinos que de vez en cuando sacan alguno.
+- Puerto (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes de bolas suaves que van con el viento, faros con destello y halo, un barco de pesca que entra a puerto, amarra y vuelve a salir, barcas meciéndose, lisas que saltan y vecinos que pescan de verdad (lanzan, dejan caer, recogen a tirones, clavan, sacan el calamar y a ratos se sientan).
+- **Agua clara y variable**: de día se intuyen el fondo, las piedras y las matas de posidonia (según la claridad del agua); el color cambia por zonas.
+- **Corrientes** que cambian de fuerza y sentido a lo largo del día: arrastran la jibionera, se ven vetas y una línea de espuma en el agua y las gaviotas la siguen y se lanzan a por el pasto. El visor indica hacia dónde tira.
+- **Indicadores de viento**: bandera negra en una barca fondeada (con la proa al viento), banderín en una boya y manga de viento en la escollera.
 - Condiciones que **no se eligen**: viento típico del Mediterráneo (levante, poniente, tramontana...), nubes, claridad del agua (se enturbia tras un temporal), luna y temporada.
 - Egging completo: lance, cuenta de hundimiento según el modelo de jibionera, tirones (movimiento del móvil o deslizar), hilo suelto, caída libre o en tensión, recogida lineal (si es demasiado rápida el calamar no puede atacar).
 - Picada con vibración (Android) o aviso visual y sonoro, clavada y pelea: en el carrete sale una **franja verde de velocidad** que se mueve según lo que haga el calamar. Por debajo, el hilo se afloja y se suelta (la jibionera no tiene muerte); por encima, se raja. Cuando estira (arrancada) la franja baja: hay que parar o abrir el freno.
@@ -36,7 +39,8 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 - Pantalla de carga en línea en el HTML: nunca se ve la página sin estilos.
 - **Fondo por experiencia**: al llegar a un sitio no sabes nada. El visor solo dibuja la profundidad donde ya ha tocado tu jibionera, las piedras y algueros donde te has enganchado y las marcas de tus capturas. Se guarda por sitio.
 - **Enganches**: en fondos mixtos (piedra, posidonia) arrastrar por el fondo puede enrocar la jibionera o llenarla de algas. Aviso de peligro, tirones o soltar hilo para desengancharla y botón para romper si no sale (pierdes la jibionera y algo de reputación).
-- Pescador con articulaciones (brazos con IK a la empuñadura y a la manivela), chaleco con bolsillos, bolsa, gorra con frontal que se enciende de noche.
+- Pescador con articulaciones (brazos con IK a la empuñadura y a la manivela), chaleco con bolsillos, bolsa, gorra con frontal que se enciende de noche. Si no haces nada, **se sienta en su caja** y rebusca en la bolsa de jibioneras.
+- Jibioneras con forma de egi de verdad (tela, lomo, banda reflectante, ojo, plomo, aletas y corona de pinchos) en 3D, en el visor y en el menú.
 - Ficha de captura con nombre en latín, peso, manto y normativa; tú decides si te la quedas → **reputación**.
 - Caja de material con marcas reales (Yamashita, Shimano, Daiwa, DTD, Yo-Zuri, Duel, DUO, Tsuriken...), líneas, bajos, largo de bajo, freno y color de starlite.
 - Tutorial con el mentor y consejos según lo que haces. Música chill y sonido ambiente generados por código.

@@ -633,10 +633,14 @@ button.danger {
   border-color: var(--accent);
 }
 .jig .sw {
-  width: 34px;
-  height: 14px;
-  border-radius: 7px;
+  width: 64px;
   flex: none;
+}
+.egi-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
 }
 .jig .info {
   flex: 1;

@@ -3,13 +3,8 @@ import { SPECIES } from '../data/species';
 import type { SaveData } from '../save';
 import type { Catch } from '../sim/fishing';
 import { GAME } from '../config/game';
+import { egiSvg } from './egiArt';
 
-const CLOTH_CSS: Record<string, string> = {
-  naranja: '#ff7a1f', rosa: '#ff6fa8', oliva: '#7d8b3a', marron: '#8a5a2b', rojo: '#d92b2b', azul: '#2f7de1', morado: '#8a3fc9', blanco: '#f1efe8', verde: '#3fae5a',
-};
-const BASE_CSS: Record<string, string> = {
-  dorado: '#ffd24a', plata: '#dfe6ee', rojo: '#ff3b3b', arcoiris: '#9ef0ff', marmol: '#e8d9ff', keimura: '#b6a6ff', fosforescente: '#c8ff9e',
-};
 const TIER_LABEL: Record<Tier, string> = { inicio: 'INICIO', estandar: 'ESTÁNDAR', premium: 'PREMIUM' };
 const TYPE_LABEL: Record<Jig['type'], string> = { normal: 'Normal', shallow: 'Shallow', deep: 'Deep', tiprun: 'Tip run' };
 
@@ -85,7 +80,7 @@ export class Menu {
           .map((j) => {
             const c = j.colors[j.id === sel.jigId ? Math.min(sel.colorIdx, j.colors.length - 1) : 0];
             return `<div class="jig ${j.id === sel.jigId ? 'sel' : ''}" data-jig="${j.id}">
-              <div class="sw" style="background:linear-gradient(90deg, ${CLOTH_CSS[c.cloth]} 60%, ${BASE_CSS[c.base]} 60%)"></div>
+              <div class="sw">${egiSvg(c.cloth, c.base)}</div>
               <div class="info"><b>${brandName(j.brand)} ${j.model}</b> ${j.size.toFixed(1)}
                 <small>${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? ' · sonajero' : ''}</small>
                 ${j.id === sel.jigId ? `<div class="colors">${j.colors.map((cc, i) => `<button data-color="${i}" class="${i === sel.colorIdx ? 'on' : ''}">${cc.name}</button>`).join('')}</div>` : ''}

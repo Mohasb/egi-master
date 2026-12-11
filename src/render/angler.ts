@@ -12,6 +12,23 @@ import {
 } from '@babylonjs/core';
 import type { World } from './world';
 import type { StarliteColor } from '../data/tackle';
+import { Egi3D } from './egi';
+
+interface Leg {
+  thigh: Mesh;
+  knee: Mesh;
+  shin: Mesh;
+  foot: TransformNode;
+  stand: [Vector3, Vector3, Vector3];
+  sit: [Vector3, Vector3, Vector3];
+}
+
+/** Desplazamiento del tronco al sentarse en la caja (a la izquierda y algo detrás del pescador). */
+const SIT_OFFSET = new Vector3(-0.42, -0.49, -0.22);
+/** Bandeja de jibioneras abierta en el suelo, delante de la caja (coordenadas locales). */
+const TRAY = new Vector3(-0.78, 0.1, 0.22);
+/** Bolsa de jibioneras en la cadera izquierda (coordenadas del cuerpo). */
+const BAG = new Vector3(-0.3, 0.98, 0.06);
 
 export interface AnglerLook {
   skin: string;
@@ -57,6 +74,13 @@ function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, po
   const elbow = root.add(dir.scale(a)).add(perp.scale(h));
   const hand = elbow.add(target.subtract(elbow).normalize().scale(l2));
   return [elbow, hand];
+}
+
+/** 0..1: pulso suave que se repite cada `period` s y dura `len` s. */
+function smoothPulse(t: number, period: number, len: number): number {
+  const p = t % period;
+  if (p > len) return 0;
+  return Math.sin((p / len) * Math.PI) ** 0.5;
 }
 
 interface Arm {
@@ -108,8 +132,14 @@ export class Angler {
   private starMat: StandardMaterial;
   private halo: Mesh;
   private haloMat: StandardMaterial;
-  private jig: Mesh;
+  private jig: Egi3D;
   private squid: TransformNode;
+  private legs!: TransformNode;
+  private legList: Leg[] = [];
+  /** 0 = de pie, 1 = sentado en la caja. */
+  private sit = 0;
+  private wantSit = false;
+  private trayLid!: Mesh;
   private reel: Mesh;
   private reelHandle: Mesh;
   private body: TransformNode;
@@ -134,6 +164,8 @@ export class Angler {
     this.root.position = position;
     this.body = new TransformNode(name + '-body', scene);
     this.body.parent = this.root;
+    this.legs = new TransformNode(name + '-legs', scene);
+    this.legs.parent = this.root;
 
     const m = (n: string, hex: string) => {
       const mat = new StandardMaterial(name + n, scene);
@@ -216,11 +248,7 @@ export class Angler {
     this.halo.renderingGroupId = 1;
 
     // Jibionera (visible en el aire) y calamar colgando al sacarlo.
-    this.jig = MeshBuilder.CreateCapsule(name + 'jig', { radius: 0.03, height: 0.14, tessellation: 6 }, scene);
-    const jm = new StandardMaterial(name + 'jigm', scene);
-    jm.diffuseColor = new Color3(1, 0.45, 0.1);
-    jm.emissiveColor = new Color3(0.25, 0.1, 0.02);
-    this.jig.material = jm;
+    this.jig = new Egi3D(scene, name + 'egi');
     this.squid = this.buildSquid();
     this.squid.setEnabled(false);
   }
@@ -276,22 +304,81 @@ export class Angler {
     const sole = m('sole', '#d8d2c4');
 
     // Piernas: postura abierta, rodillas algo flexionadas, la derecha un poco adelantada.
+    // (Las piernas cuelgan de su propio nodo: al sentarse se doblan mientras el tronco baja.)
     for (const side of [-1, 1]) {
       const fz = side > 0 ? 0.07 : -0.02;
       const hip = new Vector3(side * 0.11, 0.93, 0);
       const knee = new Vector3(side * 0.13, 0.52, fz + 0.07);
       const ankle = new Vector3(side * 0.14, 0.13, fz);
-      placeBone(bone('thigh', 0.088, P.pants), hip, knee);
-      joint('knee', 0.08, P.pants, knee);
-      placeBone(bone('shin', 0.072, P.pants), knee, ankle);
-      // Bota: caña, pie y suela clara.
-      add(MeshBuilder.CreateCylinder('bootTop', { height: 0.2, diameterTop: 0.15, diameterBottom: 0.16, tessellation: 10 }, s), P.boots, ankle.x, 0.16, fz);
-      const foot = add(MeshBuilder.CreateCapsule('foot', { radius: 0.07, height: 0.3, tessellation: 8 }, s), P.boots, ankle.x, 0.07, fz + 0.06);
+      const leg = (n: string, r: number) => {
+        const b = bone(n, r, P.pants);
+        b.parent = this.legs;
+        return b;
+      };
+      const thigh = leg('thigh', 0.088);
+      const kneeM = joint('knee', 0.08, P.pants, knee);
+      kneeM.parent = this.legs;
+      const shin = leg('shin', 0.072);
+      // Bota: caña, pie y suela clara (colgando de un nodo en el tobillo).
+      const footN = new TransformNode('footN', s);
+      footN.parent = this.legs;
+      const bootTop = add(MeshBuilder.CreateCylinder('bootTop', { height: 0.2, diameterTop: 0.15, diameterBottom: 0.16, tessellation: 10 }, s), P.boots, 0, 0.16, 0);
+      const foot = add(MeshBuilder.CreateCapsule('foot', { radius: 0.07, height: 0.3, tessellation: 8 }, s), P.boots, 0, 0.07, 0.06);
       foot.rotation.x = Math.PI / 2;
       foot.scaling.set(1.05, 1, 0.75);
-      const so = add(MeshBuilder.CreateBox('sole', { width: 0.14, height: 0.025, depth: 0.3 }, s), sole, ankle.x, 0.012, fz + 0.06);
+      const so = add(MeshBuilder.CreateBox('sole', { width: 0.14, height: 0.025, depth: 0.3 }, s), sole, 0, 0.012, 0.06);
       so.rotation.y = side * 0.08;
+      for (const p of [bootTop, foot, so]) p.parent = footN;
+      const sitHip = hip.add(SIT_OFFSET);
+      const L: Leg = {
+        thigh,
+        knee: kneeM,
+        shin,
+        foot: footN,
+        stand: [hip, knee, ankle],
+        sit: [sitHip, new Vector3(side * 0.15 + SIT_OFFSET.x, 0.5, 0.2), new Vector3(side * 0.17 + SIT_OFFSET.x, 0.13, 0.26 + (side > 0 ? 0.04 : 0))],
+      };
+      this.legList.push(L);
     }
+    this.poseLegs();
+
+    // Caja-asiento detrás del pescador y bandeja de jibioneras abierta en el suelo.
+    const boxMat = m('seatBox', '#e9e4d8');
+    const boxLid = m('seatLid', '#2f6f9f');
+    const bx = SIT_OFFSET.x;
+    const bz = SIT_OFFSET.z - 0.06;
+    const seat = MeshBuilder.CreateBox('seat', { width: 0.4, height: 0.36, depth: 0.3 }, s);
+    seat.material = boxMat;
+    seat.parent = this.root;
+    seat.position.set(bx, 0.18, bz);
+    const lid = MeshBuilder.CreateBox('seatTop', { width: 0.42, height: 0.05, depth: 0.32 }, s);
+    lid.material = boxLid;
+    lid.parent = this.root;
+    lid.position.set(bx, 0.38, bz);
+    const strap = MeshBuilder.CreateBox('seatStrap', { width: 0.42, height: 0.37, depth: 0.04 }, s);
+    strap.material = dark;
+    strap.parent = this.root;
+    strap.position.set(bx, 0.19, bz);
+    const tray = MeshBuilder.CreateBox('tray', { width: 0.3, height: 0.06, depth: 0.2 }, s);
+    tray.material = m('tray', '#d9d4c8');
+    tray.parent = this.root;
+    tray.position.set(TRAY.x, 0.03, TRAY.z);
+    // Compartimentos con jibioneras de colores.
+    const cols = ['#ff7a1f', '#ff6fa8', '#7d8b3a', '#2f7de1', '#d92b2b', '#8a5a2b'];
+    cols.forEach((c, i) => {
+      const e = MeshBuilder.CreateCapsule('trayEgi', { radius: 0.012, height: 0.08, tessellation: 6 }, s);
+      e.rotation.x = Math.PI / 2;
+      e.material = m('te' + i, c);
+      e.parent = this.root;
+      e.position.set(TRAY.x - 0.1 + (i % 3) * 0.1, 0.07, TRAY.z - 0.05 + Math.floor(i / 3) * 0.1);
+    });
+    this.trayLid = MeshBuilder.CreateBox('trayLid', { width: 0.3, height: 0.01, depth: 0.2 }, s);
+    this.trayLid.material = m('trayLidM', '#9fc4d6');
+    this.trayLid.material.alpha = 0.7;
+    this.trayLid.parent = this.root;
+    this.trayLid.setPivotPoint(new Vector3(0, 0, -0.1));
+    this.trayLid.position.set(TRAY.x, 0.065, TRAY.z);
+    this.trayLid.rotation.x = -1.9;
     // Cadera y cinturón.
     const pelvis = add(MeshBuilder.CreateSphere('pelvis', { diameter: 0.38, segments: 10 }, s), P.pants, 0, 0.95, 0);
     pelvis.scaling.set(1, 0.6, 0.78);
@@ -381,6 +468,35 @@ export class Angler {
   /** En primera persona se oculta el cuerpo (solo se ven caña y línea). */
   setBodyVisible(v: boolean) {
     this.body.setEnabled(v);
+    this.legs.setEnabled(v);
+  }
+
+  /** Esperando sin hacer nada: se sienta en la caja y rebusca entre las jibioneras. */
+  setIdle(v: boolean) {
+    this.wantSit = v;
+  }
+
+  get sitLevel(): number {
+    return this.sit;
+  }
+
+  get seated(): boolean {
+    return this.sit > 0.5;
+  }
+
+  setJigColors(cloth: string, base: string) {
+    this.jig.setColors(cloth, base);
+  }
+
+  private poseLegs() {
+    const k = this.sit * this.sit * (3 - 2 * this.sit);
+    for (const L of this.legList) {
+      const [h, kn, an] = [0, 1, 2].map((i) => Vector3.Lerp(L.stand[i], L.sit[i], k));
+      placeBone(L.thigh, h, kn);
+      L.knee.position.copyFrom(kn);
+      placeBone(L.shin, kn, an);
+      L.foot.position.set(an.x, 0, an.z);
+    }
   }
 
   setLook(look: AnglerLook) {
@@ -391,12 +507,17 @@ export class Angler {
 
   /** Mano que sujeta la caña (empuñadura sobre el portacarretes), en el mundo. */
   private hand(): Vector3 {
-    return this.root.position.add(new Vector3(0.22, 1.12, 0.36));
+    return this.root.position.add(new Vector3(0.22, 1.12, 0.36)).add(this.bodyOffset());
+  }
+
+  private bodyOffset(): Vector3 {
+    const k = this.sit * this.sit * (3 - 2 * this.sit);
+    return SIT_OFFSET.scale(k).add(new Vector3(0, 0, 0.12 * k));
   }
 
   /** Coloca carrete, manivela y brazos según la caña en este fotograma. */
   private poseArms(reelTurns: number) {
-    const pitch = 0.87 + this.lift + this.castLift();
+    const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
     const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const below = new Vector3(0, -Math.cos(pitch), Math.sin(pitch));
     const hLocal = this.hand().subtract(this.root.position);
@@ -413,9 +534,22 @@ export class Angler {
 
     const [right, left] = this.arms;
     // Mano derecha en la empuñadura; izquierda en la manivela (o en el talón si se lanza).
-    const leftTarget = this.castT >= 0 ? hLocal.add(d.scale(-0.32)).add(new Vector3(-0.04, 0, 0)) : knob;
-    this.poseArm(right, hLocal);
-    this.poseArm(left, leftTarget);
+    let leftTarget = this.castT >= 0 ? hLocal.add(d.scale(-0.32)).add(new Vector3(-0.04, 0, 0)) : knob;
+    // Sentado, a ratos rebusca en la bandeja de jibioneras.
+    const rum = this.sit > 0.95 ? smoothPulse(this.t, 7, 3.2) : 0;
+    const ks = this.sit * this.sit * (3 - 2 * this.sit);
+    const O = SIT_OFFSET.scale(ks);
+    if (rum > 0) {
+      const bag = BAG.add(O).add(new Vector3(Math.sin(this.t * 3) * 0.04, 0.06 + Math.abs(Math.sin(this.t * 4.3)) * 0.05, Math.cos(this.t * 2.4) * 0.03));
+      leftTarget = Vector3.Lerp(leftTarget, bag, rum);
+    }
+    this.trayLid.rotation.x = -1.9 * (this.sit > 0.5 ? 1 : 0);
+    this.poseArm(right, hLocal.subtract(O));
+    this.poseArm(left, leftTarget.subtract(O));
+    // Al rebuscar baja la cabeza y gira el tronco hacia la caja.
+    this.body.position.copyFrom(O);
+    this.body.rotation.y = -0.2 * rum;
+    this.body.rotation.x = 0.1 * rum;
   }
 
   private poseArm(arm: Arm, target: Vector3) {
@@ -427,7 +561,7 @@ export class Angler {
   }
 
   private computeRodPath(bend: number, toward?: Vector3): Vector3[] {
-    const pitch = 0.87 + this.lift + this.castLift();
+    const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
     const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
     const h = this.hand();
     const butt = h.add(d.scale(-0.4));
@@ -475,6 +609,11 @@ export class Angler {
       this.castT += dt / 0.9;
       if (this.castT > 1) this.castT = -1;
     }
+    // Sentarse/levantarse (se levanta rápido si hay que lanzar o recoger).
+    const target = this.wantSit && this.castT < 0 ? 1 : 0;
+    this.sit += (target - this.sit) * Math.min(1, dt * (target ? 1.6 : 5));
+    if (Math.abs(target - this.sit) < 0.002) this.sit = target;
+    this.poseLegs();
     // Respiración.
     const br = Math.sin(this.t * 1.3);
     this.torso.scaling.x = 1 + br * 0.015;
@@ -521,7 +660,11 @@ export class Angler {
     }
 
     this.jig.setEnabled(v.jigInAir !== null && v.squidHanging === null);
-    if (v.jigInAir) this.jig.position.copyFrom(v.jigInAir);
+    if (v.jigInAir) {
+      // Cuelga con la cabeza hacia la puntera.
+      this.jig.node.position.copyFrom(v.jigInAir);
+      this.jig.node.lookAt(tip);
+    }
     this.squid.setEnabled(v.squidHanging !== null);
     if (v.squidHanging) {
       this.squid.position.copyFrom(v.squidHanging);

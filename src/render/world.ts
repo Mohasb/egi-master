@@ -26,6 +26,7 @@ import type { Conditions } from '../sim/conditions';
 import type { Spot } from '../sim/spot';
 import { onshoreWind } from '../sim/activity';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
+import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
 
 export type Quality = 'alta' | 'baja';
 
@@ -83,16 +84,25 @@ uniform vec3 deepColor;
 uniform vec3 skyColor;
 uniform vec3 fogColor;
 uniform float fogDensity;
-uniform vec4 lamps[4];
-uniform vec3 lampColor;
+uniform vec4 lamps[6];
+uniform vec3 lampCols[6];
+uniform float transp;
+uniform float dayI;
+uniform vec3 current;
+uniform vec2 seamPt;
+uniform vec3 shallowColor;
 
 void main() {
   vec3 n = normalize(vNormal);
   n = normalize(n + vec3(sin(vWorld.x * 2.3 + time * 1.7) * 0.035 + sin(vWorld.z * 5.1 - time * 2.3) * 0.02, 0.0,
                          cos(vWorld.z * 2.9 + time * 1.3) * 0.035 + cos(vWorld.x * 4.7 + time * 2.1) * 0.02));
   vec3 v = normalize(camPos - vWorld);
+  float dist = length(camPos - vWorld);
   float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec3 col = mix(deepColor, skyColor, clamp(fres * 0.9 + 0.05, 0.0, 1.0));
+  // Manchas: el agua no es de un solo color (zonas más verdes, más azules, más oscuras).
+  float mottle = sin(vWorld.x * 0.045 + time * 0.03) * sin(vWorld.z * 0.06 - 0.7) + 0.5 * sin(vWorld.x * 0.13 + vWorld.z * 0.09 + 1.3);
+  vec3 water = mix(deepColor, shallowColor, clamp(0.35 + mottle * 0.25, 0.0, 1.0) * transp * 1.4);
+  vec3 col = mix(water, skyColor, clamp(fres * 0.9 + 0.05, 0.0, 1.0));
   // Brillo del sol y camino de luz.
   vec3 hs = normalize(sunDir + v);
   float sunUp = smoothstep(-0.05, 0.05, sunDir.y);
@@ -100,20 +110,37 @@ void main() {
   // Reflejo de la luna.
   vec3 hm = normalize(moonDir + v);
   col += vec3(0.75, 0.82, 1.0) * pow(max(dot(n, hm), 0.0), 140.0) * moonI * 1.6;
-  // Farolas: halo sobre el agua y reflejo alargado.
-  for (int i = 0; i < 4; i++) {
+  // Farolas y faros: halo sobre el agua y reflejo alargado.
+  for (int i = 0; i < 6; i++) {
     vec3 lp = lamps[i].xyz;
     float I = lamps[i].w;
     vec3 L = lp - vWorld;
     float d = length(L.xz);
-    col += lampColor * I * 0.45 / (1.0 + d * d * 0.05);
+    col += lampCols[i] * I * 0.45 / (1.0 + d * d * 0.05);
     vec3 hl = normalize(normalize(L) + v);
-    col += lampColor * I * pow(max(dot(n, hl), 0.0), 70.0) * 1.4;
+    col += lampCols[i] * I * pow(max(dot(n, hl), 0.0), 70.0) * 1.4;
   }
-  float dist = length(camPos - vWorld);
-  float f = 1.0 - exp(-pow(dist * fogDensity, 2.0));
+  // Corriente: vetas que avanzan y una línea de espuma (la "costura" donde se junta el pasto).
+  float cs = current.z;
+  if (cs > 0.02) {
+    vec2 cd = current.xy;
+    vec2 cp = vec2(-cd.y, cd.x);
+    vec2 q = vWorld.xz - seamPt;
+    float along = dot(q, cd) - time * cs * 0.6;
+    float across = dot(q, cp);
+    float wob = sin(along * 0.11) * 2.2 + sin(along * 0.37 + 1.7) * 0.7;
+    float streak = smoothstep(0.93, 1.0, sin(across * 0.55 + wob)) * (0.5 + 0.5 * sin(along * 0.09 + across * 0.05));
+    float sd = (across - wob * 0.6) / 0.9;
+    float seam = exp(-sd * sd) * (0.55 + 0.45 * sin(along * 0.7));
+    float k = cs * (0.25 + 0.75 * dayI);
+    col += vec3(0.75, 0.8, 0.8) * (streak * 0.12 + seam * 0.3) * k;
+  }
+  float fd = dist * fogDensity;
+  float f = 1.0 - exp(-fd * fd);
   col = mix(col, fogColor, clamp(f, 0.0, 1.0));
-  gl_FragColor = vec4(col, 1.0);
+  // De día y con agua clara se intuye el fondo (más cerca, más transparente).
+  float a = 1.0 - transp * (1.0 - fres) * exp(-dist * 0.018);
+  gl_FragColor = vec4(col, clamp(a, 0.2, 1.0));
 }`;
 
 interface Gull {
@@ -126,7 +153,14 @@ interface Gull {
   h: number;
   speed: number;
   phase: number;
+  /** Las de la "costura" siguen la corriente cerca de la zona de pesca; las otras planean alto. */
+  seam: boolean;
+  dive: number; // > 0 mientras se lanza al agua
 }
+
+/** Recorrido del barco que entra a puerto: mar abierto → bocana → amarre. */
+const TRAFFIC_PATH = [new Vector3(260, 0, 480), new Vector3(60, 0, 220), new Vector3(10, 0, 132), new Vector3(16, 0, 80), new Vector3(30, 0, 42), new Vector3(36, 0, 30)];
+const SEAM_PT = new Vector2(2, 27);
 
 /** Dirección en la escena para un rumbo de brújula (el pescador mira a spot.facing = +z). */
 export function bearingDir(spot: Spot, bearing: number, elevationDeg = 0): Vector3 {
@@ -152,7 +186,26 @@ export class World {
   private lampPos: Vector3[] = [];
   private seaMat: ShaderMaterial;
   private clouds: { mesh: TransformNode; mats: StandardMaterial }[] = [];
-  private cloudMat: StandardMaterial;
+  private cloudMat!: StandardMaterial;
+  private cloudShade!: StandardMaterial;
+  private lhHalo: StandardMaterial[] = [];
+  private lhPos: Vector3[] = [];
+  private traffic!: BoatModel;
+  private trafficWake!: Mesh;
+  private trafficWakeMat!: StandardMaterial;
+  private trafficLen = 0;
+  private anchored!: BoatModel;
+  private flags: Flag[] = [];
+  private buoyFlagPole = new Vector3(9, 2.1, 32);
+  private buoy!: TransformNode;
+  private windsock!: Windsock;
+  private jumper!: Mesh;
+  private ripple!: Mesh;
+  private rippleMat!: StandardMaterial;
+  private jump = { t: -1, next: 4, x: 0, z: 0, yaw: 0 };
+  /** Dirección de la corriente en la escena (x, z) y su fuerza en nudos. */
+  currentDir = new Vector2(1, 0);
+  currentKn = 0;
   private gulls: Gull[] = [];
   private boats: { node: TransformNode; phase: number }[] = [];
   private lighthouse: { mat: StandardMaterial; period: number; offset: number; color: Color3 }[] = [];
@@ -203,6 +256,8 @@ export class World {
     this.nightMat.fogEnabled = false;
     dome.material = this.nightMat;
     dome.infiniteDistance = true;
+    // El cielo nocturno se dibuja antes que todo lo transparente (si no, tapa halos y nubes).
+    dome.alphaIndex = 0;
 
     this.starMat = this.makeStars();
     this.moonMat = new StandardMaterial('moonMat', scene);
@@ -221,10 +276,11 @@ export class World {
     this.buildLamps();
     this.buildBoats();
     this.buildCoast();
-    this.cloudMat = new StandardMaterial('cloud', scene);
-    this.cloudMat.disableLighting = true;
-    this.cloudMat.fogEnabled = false;
+    this.buildSeabed();
     this.buildClouds();
+    this.buildTraffic();
+    this.buildWindMarkers();
+    this.buildJumper();
     this.buildGulls();
     this.farBoat = this.buildFarBoat();
     this.coastLights = this.buildCoastLights();
@@ -298,7 +354,7 @@ export class World {
     m.alpha = 0;
     stars.material = m;
     stars.infiniteDistance = true;
-    stars.alphaIndex = 10;
+    stars.alphaIndex = 1;
     return m;
   }
 
@@ -311,10 +367,12 @@ export class World {
       { vertexSource: SEA_VS, fragmentSource: SEA_FS },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'time', 'waveAmp', 'windDir', 'camPos', 'sunDir', 'sunColor', 'moonDir', 'moonI', 'deepColor', 'skyColor', 'fogColor', 'fogDensity', 'lamps', 'lampColor'],
+        uniforms: ['world', 'viewProjection', 'time', 'waveAmp', 'windDir', 'camPos', 'sunDir', 'sunColor', 'moonDir', 'moonI', 'deepColor', 'skyColor', 'fogColor', 'fogDensity', 'lamps', 'lampCols', 'transp', 'dayI', 'current', 'seamPt', 'shallowColor'],
       },
     );
     m.backFaceCulling = false;
+    m.needAlphaBlending = () => true;
+    m.forceDepthWrite = true;
     sea.material = m;
     return m;
   }
@@ -368,7 +426,7 @@ export class World {
       const b = MeshBuilder.CreateCylinder('lhb', { height: 1.6, diameter: 1.85, tessellation: 12 }, s);
       b.position.set(x, 3.5, z);
       b.material = this.mat('lhb', band);
-      const lamp = MeshBuilder.CreateSphere('lhl', { diameter: 0.9, segments: 8 }, s);
+      const lamp = MeshBuilder.CreateSphere('lhl', { diameter: 1.3, segments: 8 }, s);
       lamp.position.set(x, 8.4, z);
       const m = new StandardMaterial('lhm', s);
       m.disableLighting = true;
@@ -376,7 +434,17 @@ export class World {
       lamp.material = m;
       this.glow.addIncludedOnlyMesh(lamp);
       this.lighthouse.push({ mat: m, period, offset, color });
+      // Halo grande que se ve desde lejos en cada destello.
+      const halo = MeshBuilder.CreatePlane('lhh', { size: 16 }, s);
+      halo.position.set(x, 8.4, z);
+      halo.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      const hm = softMaterial(s, 'lhhm', haloTex, color);
+      hm.alpha = 0;
+      halo.material = hm;
+      this.lhHalo.push(hm);
+      this.lhPos.push(new Vector3(x, 8.4, z));
     };
+    const haloTex = softTexture(s, 'lhTex', [[0, 1], [0.12, 0.6], [0.4, 0.15], [1, 0]]);
     mkLight(-12, 124, new Color3(0.2, 1, 0.3), new Color3(0.1, 0.55, 0.2), 4, 0);
     mkLight(32, 139, new Color3(1, 0.2, 0.15), new Color3(0.7, 0.12, 0.1), 5, 1.3);
   }
@@ -504,14 +572,22 @@ export class World {
   private buildClouds() {
     const s = this.scene;
     const rng = new Rng(21);
-    for (let i = 0; i < 16; i++) {
+    const tex = softTexture(s, 'cloudTex', [[0, 1], [0.35, 0.85], [0.7, 0.3], [1, 0]]);
+    this.cloudMat = softMaterial(s, 'cloud', tex, new Color3(1, 1, 1));
+    this.cloudShade = softMaterial(s, 'cloudShade', tex, new Color3(0.8, 0.8, 0.85));
+    for (let i = 0; i < 18; i++) {
       const node = new TransformNode('cloud' + i, s);
-      const n = 3 + Math.floor(rng.next() * 4);
+      const n = 6 + Math.floor(rng.next() * 8);
+      const w = rng.range(50, 130);
       for (let j = 0; j < n; j++) {
-        const p = MeshBuilder.CreateSphere('cp', { diameter: rng.range(25, 50), segments: 3 }, s);
-        p.scaling.y = 0.45;
-        p.position.set(j * rng.range(14, 22) - n * 8, rng.range(-3, 4), rng.range(-8, 8));
-        p.material = this.cloudMat;
+        const k = j / (n - 1) - 0.5;
+        const size = rng.range(28, 55) * (1 - Math.abs(k) * 0.7);
+        // Base plana y sombreada; las bolas de arriba, más claras.
+        const top = rng.chance(0.6);
+        const p = MeshBuilder.CreatePlane('cp', { size }, s);
+        p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+        p.position.set(k * w + rng.range(-6, 6), top ? rng.range(4, 14) * (1 - Math.abs(k)) : rng.range(-3, 2), rng.range(-10, 10));
+        p.material = top ? this.cloudMat : this.cloudShade;
         p.parent = node;
       }
       node.position.set(rng.range(-700, 700), rng.range(90, 170), rng.range(150, 750));
@@ -519,11 +595,192 @@ export class World {
     }
   }
 
+  /** Fondo bajo el agua del puerto: arena, piedras y manchas de posidonia que se intuyen de día. */
+  private buildSeabed() {
+    const s = this.scene;
+    const spot = this.spot;
+    const W = 200;
+    const D = 170;
+    const nx = 100;
+    const nz = 85;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const rng = new Rng(17);
+    const sand = new Color3(0.78, 0.71, 0.52);
+    const rock = new Color3(0.42, 0.39, 0.33);
+    const weed = new Color3(0.1, 0.24, 0.12);
+    const waterTint = new Color3(0.05, 0.3, 0.33);
+    const kindAt = (x: number, z: number) => spot.bottom(Math.max(0, z + 3 * Math.sin(x * 0.17) + 2 * Math.sin(x * 0.05 + 1)));
+    const depthAt = (x: number, z: number) => {
+      const zz = Math.max(0, z);
+      return spot.depth(Math.min(zz, 70)) + Math.max(0, zz - 70) * 0.05 + 0.35 * Math.sin(x * 0.23 + z * 0.1) + 0.2 * Math.sin(x * 0.7 - z * 0.4);
+    };
+    for (let j = 0; j <= nz; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const x = -W / 2 + (W * i) / nx;
+        const z = -1 + (D * j) / nz;
+        const d = depthAt(x, z);
+        positions.push(x, -d, z);
+        const k = kindAt(x, z);
+        let c = k === 'roca' ? rock : k === 'posidonia' ? weed : sand;
+        c = c.scale(0.85 + 0.3 * rng.next());
+        c = Color3.Lerp(c, waterTint, clamp(d / 13, 0, 0.85));
+        colors.push(c.r, c.g, c.b, 1);
+      }
+    }
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const a = j * (nx + 1) + i;
+        indices.push(a, a + nx + 1, a + 1, a + 1, a + nx + 1, a + nx + 2);
+      }
+    const bed = new Mesh('seabed', s);
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.indices = indices;
+    vd.colors = colors;
+    const normals: number[] = [];
+    VertexData.ComputeNormals(positions, indices, normals);
+    vd.normals = normals;
+    vd.applyToMesh(bed);
+    const bm = new StandardMaterial('seabedM', s);
+    bm.diffuseColor = Color3.White();
+    bm.specularColor = Color3.Black();
+    bm.emissiveColor = new Color3(0.05, 0.08, 0.08);
+    bed.material = bm;
+    bed.useVertexColors = true;
+
+    // Piedras sueltas y matas de posidonia.
+    const stoneMat = this.mat('stone', new Color3(0.27, 0.29, 0.27));
+    const stone = MeshBuilder.CreateIcoSphere('stone', { radius: 1, subdivisions: 1 }, s);
+    stone.material = stoneMat;
+    stone.isVisible = false;
+    const bladeMat = this.mat('blade', new Color3(0.08, 0.22, 0.12));
+    bladeMat.backFaceCulling = false;
+    const blade = MeshBuilder.CreatePlane('blade', { width: 0.12, height: 1 }, s);
+    blade.material = bladeMat;
+    blade.isVisible = false;
+    blade.setPivotPoint(new Vector3(0, -0.5, 0));
+    this.weedBlades = [];
+    for (let n = 0; n < 900; n++) {
+      const x = rng.range(-60, 60);
+      const z = rng.range(0, 75);
+      const k = kindAt(x, z);
+      const d = depthAt(x, z);
+      if (k === 'roca' && rng.chance(0.5)) {
+        const st = stone.createInstance('st' + n);
+        const sc = rng.range(0.2, 0.75);
+        st.position.set(x, -d + sc * 0.3, z);
+        st.scaling.set(sc * rng.range(0.8, 1.4), sc * rng.range(0.5, 0.9), sc * rng.range(0.8, 1.4));
+        st.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+      } else if (k === 'posidonia') {
+        for (let b = 0; b < 3; b++) {
+          const bl = blade.createInstance('bl' + n + b);
+          const h = rng.range(0.4, 0.9);
+          bl.position.set(x + rng.range(-0.3, 0.3), -d + h / 2, z + rng.range(-0.3, 0.3));
+          bl.scaling.set(1, h, 1);
+          bl.rotation.y = rng.range(0, 3);
+          this.weedBlades.push({ m: bl, ph: rng.range(0, 6) });
+        }
+      }
+    }
+  }
+  private weedBlades: { m: AbstractMesh; ph: number }[] = [];
+
+  /** Barco de pesca que entra a puerto, amarra un rato y vuelve a salir. */
+  private buildTraffic() {
+    const s = this.scene;
+    this.traffic = buildBoatModel(s, 'traffic', new Color3(0.2, 0.38, 0.62), 1);
+    s.meshes.filter((m) => m.name === 'trafficl').forEach((m) => this.glow.addIncludedOnlyMesh(m as Mesh));
+    let len = 0;
+    for (let i = 1; i < TRAFFIC_PATH.length; i++) len += Vector3.Distance(TRAFFIC_PATH[i - 1], TRAFFIC_PATH[i]);
+    this.trafficLen = len;
+    // Estela.
+    this.trafficWake = MeshBuilder.CreatePlane('wake', { width: 3, height: 16 }, s);
+    this.trafficWake.rotation.x = Math.PI / 2;
+    this.trafficWakeMat = softMaterial(s, 'wakeM', softTexture(s, 'wakeTex', [[0, 0.7], [0.5, 0.25], [1, 0]]), new Color3(0.9, 0.95, 0.95), true);
+    this.trafficWake.material = this.trafficWakeMat;
+  }
+
+  /** Bandera en una barca fondeada, banderín en una boya y manga de viento en la escollera. */
+  private buildWindMarkers() {
+    const s = this.scene;
+    this.anchored = buildBoatModel(s, 'anchored', new Color3(0.85, 0.85, 0.8), 0.7);
+    this.anchored.node.position.set(-14, 0, 60);
+    s.meshes.filter((m) => m.name === 'anchoredl').forEach((m) => this.glow.addIncludedOnlyMesh(m as Mesh));
+    this.flags.push(new Flag(s, 'boatFlag', Vector3.Zero(), new Color3(0.08, 0.08, 0.09), 1.1, 0.65));
+    // Boya de fondeo con banderín rojo.
+    this.buoy = new TransformNode('buoy', s);
+    const ball = MeshBuilder.CreateSphere('buoyB', { diameter: 0.9, segments: 10 }, s);
+    ball.scaling.y = 0.8;
+    ball.material = this.mat('buoyM', new Color3(0.95, 0.45, 0.1), 0.3);
+    ball.parent = this.buoy;
+    const pole = MeshBuilder.CreateCylinder('buoyP', { height: 2, diameter: 0.06, tessellation: 6 }, s);
+    pole.position.y = 1.05;
+    pole.material = this.mat('buoyPm', new Color3(0.2, 0.2, 0.2));
+    pole.parent = this.buoy;
+    this.buoy.position.set(this.buoyFlagPole.x, 0, this.buoyFlagPole.z);
+    this.flags.push(new Flag(s, 'buoyFlag', Vector3.Zero(), new Color3(0.85, 0.12, 0.1), 0.7, 0.4, 6));
+    // Manga de viento sobre un mástil al final de la escollera izquierda.
+    const mast = MeshBuilder.CreateCylinder('wsMast', { height: 7, diameter: 0.15, tessellation: 8 }, s);
+    mast.position.set(-37, 4, 104);
+    mast.material = this.mat('wsMastM', new Color3(0.85, 0.85, 0.85));
+    this.windsock = new Windsock(s, 'windsock', new Vector3(-37, 7.3, 104), 2.6);
+  }
+
+  /** Lisa que salta de vez en cuando y deja una onda en el agua. */
+  private buildJumper() {
+    const s = this.scene;
+    this.jumper = MeshBuilder.CreateCapsule('lisa', { radius: 0.06, height: 0.45, tessellation: 8 }, s);
+    this.jumper.material = this.mat('lisaM', new Color3(0.75, 0.8, 0.85), 0.9);
+    this.jumper.scaling.set(0.8, 1, 1);
+    this.jumper.setEnabled(false);
+    this.ripple = MeshBuilder.CreateDisc('ripple', { radius: 1, tessellation: 32 }, s);
+    this.ripple.rotation.x = Math.PI / 2;
+    this.rippleMat = softMaterial(s, 'rippleM', softTexture(s, 'rippleTex', [[0, 0], [0.6, 0], [0.8, 0.8], [0.9, 0.3], [1, 0]]), new Color3(0.85, 0.9, 0.95), true);
+    this.ripple.material = this.rippleMat;
+    this.ripple.setEnabled(false);
+  }
+
+  private updateJumper(dt: number, day: number) {
+    const j = this.jump;
+    if (j.t < 0) {
+      j.next -= dt;
+      if (j.next <= 0) {
+        j.t = 0;
+        j.x = (Math.random() - 0.5) * 30;
+        j.z = 8 + Math.random() * 45;
+        j.yaw = Math.random() * 6.28;
+      }
+      return;
+    }
+    j.t += dt;
+    const air = 0.7;
+    const k = j.t / air;
+    this.jumper.setEnabled(k < 1);
+    if (k < 1) {
+      const dx = Math.sin(j.yaw) * 1.2;
+      const dz = Math.cos(j.yaw) * 1.2;
+      this.jumper.position.set(j.x + dx * k, Math.sin(k * Math.PI) * 0.7 - 0.05, j.z + dz * k);
+      this.jumper.rotation.set(Math.PI / 2 - (k - 0.5) * 2.2, j.yaw, 0);
+    }
+    // Onda: una al salir y otra al caer.
+    const rk = j.t / 2.6;
+    this.ripple.setEnabled(rk < 1);
+    this.ripple.position.set(j.x + Math.sin(j.yaw) * 1.2 * Math.min(1, k), 0.06, j.z + Math.cos(j.yaw) * 1.2 * Math.min(1, k));
+    this.ripple.scaling.setAll(0.2 + rk * 1.8);
+    this.rippleMat.alpha = (1 - rk) * (0.35 + 0.5 * day);
+    if (rk >= 1) {
+      j.t = -1;
+      j.next = 5 + Math.random() * 14;
+    }
+  }
+
   private buildGulls() {
     const s = this.scene;
     const rng = new Rng(9);
     const m = this.mat('gull', new Color3(0.95, 0.95, 0.95));
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const node = new TransformNode('gull' + i, s);
       const body = MeshBuilder.CreateCapsule('gb', { radius: 0.12, height: 0.7, tessellation: 6 }, s);
       body.rotation.x = Math.PI / 2;
@@ -539,7 +796,8 @@ export class World {
       wr.position.x = 0.4;
       wr.material = m;
       wr.parent = node;
-      this.gulls.push({ node, wl, wr, cx: rng.range(-30, 30), cz: rng.range(20, 60), r: rng.range(10, 25), h: rng.range(10, 22), speed: rng.range(0.25, 0.45), phase: rng.range(0, 6) });
+      const seam = i < 4;
+      this.gulls.push({ node, wl, wr, cx: rng.range(-30, 30), cz: rng.range(20, 60), r: seam ? rng.range(2.5, 5) : rng.range(10, 25), h: seam ? rng.range(3.5, 7) : rng.range(10, 22), speed: rng.range(0.25, 0.45), phase: rng.range(0, 6), seam, dive: 0 });
     }
   }
 
@@ -601,11 +859,18 @@ export class World {
     for (const p of this.lampPos) lampArr.push(p.x, p.y, p.z, lampsOn);
     this.coastLights.alpha = lampsOn;
 
-    for (const l of this.lighthouse) {
+    const lampCols: number[] = [];
+    for (let i = 0; i < 4; i++) lampCols.push(1, 0.68, 0.35);
+    this.lighthouse.forEach((l, i) => {
       const ph = ((t + l.offset) % l.period) / l.period;
-      const on = ph < 0.15 ? 1 : 0.05;
-      l.mat.emissiveColor = l.color.scale(on * (0.3 + 0.7 * lampsOn));
-    }
+      // Destello con subida y bajada suaves, mucho más visible de noche.
+      const on = smoothstep(0, 0.03, ph) * (1 - smoothstep(0.16, 0.24, ph));
+      l.mat.emissiveColor = l.color.scale(0.08 + on * (0.5 + 1.3 * lampsOn));
+      this.lhHalo[i].alpha = on * (0.15 + 0.85 * lampsOn);
+      const p = this.lhPos[i];
+      lampArr.push(p.x, p.y, p.z, on * lampsOn * 0.4);
+      lampCols.push(l.color.r, l.color.g, l.color.b);
+    });
 
     // Mar.
     this.waveAmp = clamp(0.05 + onshoreWind(c, spot) * 0.012 + c.windKn * 0.004, 0.04, 0.45);
@@ -625,14 +890,26 @@ export class World {
     sm.setColor3('fogColor', horizon);
     sm.setFloat('fogDensity', this.scene.fogDensity);
     sm.setArray4('lamps', lampArr);
-    sm.setColor3('lampColor', new Color3(1, 0.68, 0.35));
+    sm.setArray3('lampCols', lampCols);
+    // Agua más clara de día: se intuye el fondo, sobre todo con buena visibilidad.
+    const transp = day * (0.12 + 0.3 * c.clarity) * (1 - c.cloud * 0.35);
+    sm.setFloat('transp', transp);
+    sm.setFloat('dayI', day);
+    sm.setColor3('shallowColor', Color3.Lerp(new Color3(0.05, 0.3, 0.32), new Color3(0.12, 0.48, 0.46), c.clarity).scale(0.6 + 0.4 * sinEl));
+    const cur = bearingDir(spot, c.currentTo);
+    this.currentDir.set(cur.x, cur.z);
+    this.currentKn = c.currentKn;
+    sm.setVector3('current', new Vector3(cur.x, cur.z, c.currentKn));
+    sm.setVector2('seamPt', SEAM_PT);
 
     // Nubes.
     const cloudCol = Color3.Lerp(new Color3(0.08, 0.09, 0.13), new Color3(0.97, 0.97, 0.97), day);
     this.cloudMat.emissiveColor = Color3.Lerp(cloudCol, new Color3(1, 0.62, 0.48), tw * 0.6);
-    this.cloudMat.alpha = 0.35 + 0.6 * c.cloud;
+    this.cloudShade.emissiveColor = Color3.Lerp(cloudCol.scale(0.72), new Color3(0.6, 0.38, 0.4), tw * 0.5).add(new Color3(0.02, 0.02, 0.05));
+    this.cloudMat.alpha = 0.55 + 0.4 * c.cloud;
+    this.cloudShade.alpha = 0.5 + 0.45 * c.cloud;
     const cloudSpeed = 0.6 + c.windKn * 0.25;
-    const visibleClouds = Math.round(4 + c.cloud * 12);
+    const visibleClouds = Math.round(5 + c.cloud * 13);
     this.clouds.forEach((cl, i) => {
       cl.mesh.setEnabled(i < visibleClouds);
       cl.mesh.position.x += windTo.x * cloudSpeed * dt;
@@ -643,19 +920,80 @@ export class World {
       if (cl.mesh.position.z < 120) cl.mesh.position.z = 800;
     });
 
-    // Gaviotas (de día).
+    // Gaviotas (de día). Unas planean alto; otras siguen la línea de corriente cerca de la pesca y se lanzan al agua.
     const gullsOn = day > 0.35;
+    const cs = c.currentKn;
+    const cd = this.currentDir;
     for (const g of this.gulls) {
       g.node.setEnabled(gullsOn);
       if (!gullsOn) continue;
       const a = t * g.speed + g.phase;
-      g.node.position.set(g.cx + Math.cos(a) * g.r, g.h + Math.sin(a * 0.7) * 2, g.cz + Math.sin(a) * g.r);
-      g.node.rotation.y = -a;
-      g.node.rotation.z = 0.25;
-      const flap = Math.sin(t * 7 + g.phase) * 0.5 * (Math.sin(t * 0.5 + g.phase) > 0 ? 1 : 0.15);
+      let x: number;
+      let y: number;
+      let z: number;
+      if (g.seam && cs > 0.15) {
+        // Van a la deriva a lo largo de la costura de la corriente (y vuelven a empezar).
+        const span = 50;
+        const u = ((((t * (0.6 + cs) + g.phase * 9) % span) + span) % span) - span / 2;
+        const cx = SEAM_PT.x + cd.x * u;
+        const cz = SEAM_PT.y + cd.y * u;
+        x = cx + Math.cos(a * 1.6) * g.r;
+        z = cz + Math.sin(a * 1.6) * g.r;
+        y = g.h + Math.sin(a * 1.1) * 0.8;
+        if (g.dive <= 0 && Math.random() < dt * 0.06 * cs) g.dive = 1.6;
+        g.node.rotation.y = -a * 1.6;
+      } else if (g.seam) {
+        x = 1 + Math.cos(a) * (g.r + 8);
+        z = 30 + Math.sin(a) * (g.r + 8);
+        y = g.h + 3 + Math.sin(a * 0.7) * 1.5;
+        g.node.rotation.y = -a;
+      } else {
+        x = g.cx + Math.cos(a) * g.r;
+        z = g.cz + Math.sin(a) * g.r;
+        y = g.h + Math.sin(a * 0.7) * 2;
+        g.node.rotation.y = -a;
+      }
+      if (g.dive > 0) {
+        // Picado: baja casi hasta el agua y remonta.
+        g.dive -= dt;
+        const k = 1 - g.dive / 1.6;
+        y = lerp(y, 0.25, Math.sin(Math.PI * clamp(k, 0, 1)));
+      }
+      g.node.position.set(x, y, z);
+      g.node.rotation.z = g.dive > 0 ? 0 : 0.25;
+      g.node.rotation.x = g.dive > 0 ? (g.dive > 0.8 ? 0.7 : -0.5) : 0;
+      const flap = g.dive > 0 ? -0.9 : Math.sin(t * 7 + g.phase) * 0.5 * (Math.sin(t * 0.5 + g.phase) > 0 ? 1 : 0.15);
       g.wl.rotation.z = flap;
       g.wr.rotation.z = -flap;
     }
+
+    // Posidonia meciéndose con el mar de fondo y la corriente.
+    if (transp > 0.05) {
+      const sway = 0.12 + this.waveAmp * 0.6 + cs * 0.15;
+      for (const b of this.weedBlades) b.m.rotation.x = Math.sin(t * 1.2 + b.ph) * sway;
+    }
+
+    // Indicadores de viento: banderas y manga.
+    const anc = this.anchored.node;
+    // Fondeada con la proa al viento, borneando un poco.
+    anc.rotation.y = Math.atan2(-windTo.x, -windTo.z) + Math.sin(t * 0.13) * 0.25;
+    anc.position.y = Math.sin(t * 1.0 + 2) * this.waveAmp * 0.7;
+    anc.rotation.z = Math.sin(t * 0.8) * 0.05;
+    const fa = Vector3.TransformCoordinates(this.anchored.flagAnchor, anc.computeWorldMatrix(true));
+    this.flags[0].setAnchor(fa);
+    this.buoy.position.y = Math.sin(t * 1.4) * this.waveAmp * 0.8;
+    this.buoy.rotation.z = Math.sin(t * 1.1) * 0.12;
+    this.flags[1].setAnchor(this.buoy.position.add(new Vector3(0, 2.05, 0)));
+    for (const fl of this.flags) fl.update(t, windTo, c.windKn);
+    this.windsock.update(t, windTo, c.windKn);
+    const navOn = 0.1 + 0.9 * lampsOn;
+    this.anchored.lights.forEach((m, i) => (m.alpha = i === 2 ? lampsOn : 0));
+    this.anchored.lights[2].emissiveColor = new Color3(1, 0.97, 0.85).scale(navOn);
+    this.traffic.lights.forEach((m) => (m.alpha = lampsOn));
+    this.traffic.lights.forEach((m, i) => (m.emissiveColor = (i === 0 ? new Color3(1, 0.15, 0.1) : i === 1 ? new Color3(0.15, 1, 0.3) : new Color3(1, 0.97, 0.85)).scale(navOn)));
+
+    this.updateTraffic(t);
+    this.updateJumper(dt, day);
 
     // Barcas amarradas meciéndose.
     for (const b of this.boats) {
@@ -667,6 +1005,61 @@ export class World {
     this.farBoat.position.x += dt * 1.5;
     if (this.farBoat.position.x > 260) this.farBoat.position.x = -260;
     this.farBoat.position.y = 0.4 + Math.sin(t) * 0.2;
+  }
+
+  /** Ciclo del barco: entra (110 s), amarra (60 s), sale (110 s) y desaparece un rato (60 s). */
+  private updateTraffic(t: number) {
+    const cycle = 340;
+    const ph = (t + 40) % cycle;
+    let k: number;
+    let moving = true;
+    let reverse = false;
+    if (ph < 110) k = ph / 110;
+    else if (ph < 170) {
+      k = 1;
+      moving = false;
+    } else if (ph < 280) {
+      k = 1 - (ph - 170) / 110;
+      reverse = true;
+    } else {
+      k = 0;
+      moving = false;
+    }
+    // Frena al acercarse al amarre.
+    const e = 1 - (1 - k) * (1 - k);
+    const target = e * this.trafficLen;
+    let acc = 0;
+    let pos = TRAFFIC_PATH[0].clone();
+    let dir = TRAFFIC_PATH[1].subtract(TRAFFIC_PATH[0]).normalize();
+    for (let i = 1; i < TRAFFIC_PATH.length; i++) {
+      const a = TRAFFIC_PATH[i - 1];
+      const b = TRAFFIC_PATH[i];
+      const l = Vector3.Distance(a, b);
+      if (acc + l >= target || i === TRAFFIC_PATH.length - 1) {
+        const u = clamp((target - acc) / l, 0, 1);
+        pos = Vector3.Lerp(a, b, u);
+        // Giro suave cerca de cada vértice.
+        const next = TRAFFIC_PATH[Math.min(i + 1, TRAFFIC_PATH.length - 1)];
+        const d1 = b.subtract(a).normalize();
+        const d2 = next.subtract(b).normalize();
+        dir = Vector3.Lerp(d1, d2.lengthSquared() > 0 ? d2 : d1, smoothstep(0.75, 1, u) * 0.5).normalize();
+        break;
+      }
+      acc += l;
+    }
+    if (reverse) dir = dir.scale(-1);
+    const node = this.traffic.node;
+    node.setEnabled(ph < 280);
+    node.position.copyFrom(pos);
+    node.position.y = Math.sin(t * 1.2) * this.waveAmp * 0.6;
+    const yaw = Math.atan2(dir.x, dir.z);
+    node.rotation.y = yaw;
+    node.rotation.z = Math.sin(t * 0.9) * 0.04;
+    const speed = moving ? 2 * (1 - k) + 0.2 : 0;
+    this.trafficWake.setEnabled(ph < 280 && moving && speed > 0.25);
+    this.trafficWake.position.set(pos.x - dir.x * 11, 0.08, pos.z - dir.z * 11);
+    this.trafficWake.rotation.y = yaw;
+    this.trafficWakeMat.alpha = clamp(speed * 0.4, 0, 0.7);
   }
 
   render() {

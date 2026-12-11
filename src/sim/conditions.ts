@@ -22,6 +22,9 @@ export interface Conditions {
   /** Claridad del agua 0 (muy turbia) .. 1 (cristalina). */
   clarity: number;
   waterTempC: number;
+  /** Corriente superficial: hacia dónde va (grados) y fuerza en nudos. */
+  currentTo: number;
+  currentKn: number;
 }
 
 const LAT = 39.4; // costa mediterránea ficticia a la latitud de Valencia
@@ -61,6 +64,8 @@ interface DayWeather {
   windFrom: number;
   windKn: number;
   cloud: number;
+  currentTo: number;
+  currentAmp: number;
 }
 
 /** Vientos típicos del Mediterráneo español con su probabilidad. */
@@ -105,6 +110,9 @@ function dayWeather(dayIndex: number, worldSeed: number): DayWeather {
     windFrom: (w.from + rng.range(-15, 15) + 360) % 360,
     windKn: calm ? rng.range(1, 6) : rng.range(6, 24),
     cloud: clamp(rng.next() * rng.next() * 1.4, 0, 1),
+    // Corriente paralela a la costa (unos días casi nada, otros se nota).
+    currentTo: rng.chance(0.5) ? 20 + rng.range(-25, 25) : 200 + rng.range(-25, 25),
+    currentAmp: rng.chance(0.35) ? rng.range(0, 0.15) : rng.range(0.2, 1.1),
   };
 }
 
@@ -131,8 +139,18 @@ export function computeConditions(t: Date, worldSeed = 1): Conditions {
   const phase = moonPhase(t);
   const month = t.getMonth();
   const waterTempC = 14 + 10 * Math.max(0, Math.sin(((month - 4) / 12) * 2 * Math.PI)) * 0.9 + (month >= 6 && month <= 9 ? 2 : 0);
+  // La corriente va y viene en ciclos de unas 6 h (marea pequeña del Mediterráneo) y el viento la refuerza.
+  const tide = Math.sin(((t.getTime() / 3600000) / 6.2) * Math.PI + dayIndex * 1.7);
+  const amp = lerp(a.currentAmp, b.currentAmp, k);
+  const cDiff = ((b.currentTo - a.currentTo + 540) % 360) - 180;
+  const cBase = (a.currentTo + cDiff * k + 360) % 360;
+  const strength = amp * (0.35 + 0.65 * Math.abs(tide)) + windKn * 0.012;
+  const currentTo = (tide >= 0 ? cBase : cBase + 180) % 360;
+  const currentKn = clamp(strength, 0, 1.5);
   return {
     time: t,
+    currentTo,
+    currentKn,
     hour,
     month,
     sunElevation: elevation,
