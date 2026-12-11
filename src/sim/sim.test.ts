@@ -14,6 +14,8 @@ const NOON = new Date(2026, 11, 10, 13, 0);
 function session(t = NIGHT, seed = 1, assist = 0) {
   const s = new FishingSession(PORT_SPOT, defaultTackle(), computeConditions(t), new Rng(seed));
   s.assist = assist;
+  // Sin corriente: depende de la hora absoluta y el resultado cambiaría según la zona horaria de la máquina.
+  s.cond = { ...s.cond, currentKn: 0 };
   return s;
 }
 

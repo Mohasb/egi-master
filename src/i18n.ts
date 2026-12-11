@@ -7,6 +7,8 @@ import { SAVE_KEY } from './config/game';
 export type Lang = 'es' | 'en';
 
 function detect(): Lang {
+  // Fuera del navegador (tests), siempre en español para que el resultado no dependa de la máquina.
+  if (typeof document === 'undefined') return 'es';
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     const l = raw ? (JSON.parse(raw) as { settings?: { lang?: Lang } }).settings?.lang : undefined;
