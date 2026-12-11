@@ -1,4 +1,5 @@
 import { GAME } from '../config/game';
+import { ICON, CAPTAIN, moonIcon } from './icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -21,6 +22,11 @@ export class Hud {
   readonly btnJerk = $<HTMLButtonElement>('btnJerk');
   readonly btnMenu = $<HTMLButtonElement>('btnMenu');
   readonly btnCam = $<HTMLButtonElement>('btnCam');
+  readonly btnTime = $<HTMLButtonElement>('btnTime');
+  readonly btnReelAll = $<HTMLButtonElement>('btnReelAll');
+  private timePop = $('timePop');
+  onSkipHour: (() => void) | null = null;
+  private moonKey = -1;
   readonly btnPulso = $<HTMLButtonElement>('btnPulso');
   readonly btnSalabre = $<HTMLButtonElement>('btnSalabre');
   private status = $('status');
@@ -38,6 +44,17 @@ export class Hud {
 
   constructor() {
     $('mentorName').textContent = GAME.mentorName;
+    $('mentorAvatar').innerHTML = CAPTAIN;
+    this.btnMenu.innerHTML = ICON.menu;
+    this.btnCam.innerHTML = ICON.camera;
+    this.btnTime.innerHTML = ICON.clock + '<span class="badge-plus">+1h</span>';
+    // Pasar el tiempo: primero explica qué hace, luego confirma.
+    this.btnTime.addEventListener('click', () => this.timePop.classList.toggle('hidden'));
+    $('timeCancel').addEventListener('click', () => this.timePop.classList.add('hidden'));
+    $('timeOk').addEventListener('click', () => {
+      this.timePop.classList.add('hidden');
+      this.onSkipHour?.();
+    });
     this.visor.addEventListener('click', () => this.visor.classList.toggle('big'));
     this.mentorNext.addEventListener('click', () => {
       const cb = this.mentorCb;
@@ -73,8 +90,10 @@ export class Hud {
   }
 
   setMoon(phase: number) {
-    const icons = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
-    $('moon').textContent = icons[Math.round(phase * 8) % 8];
+    const key = Math.round(phase * 16);
+    if (key === this.moonKey) return;
+    this.moonKey = key;
+    $('moon').innerHTML = moonIcon(phase);
   }
 
   setReputation(value: number, title: string) {
@@ -108,6 +127,12 @@ export class Hud {
   setLanding(on: boolean) {
     this.btnPulso.classList.toggle('hidden', !on);
     this.btnSalabre.classList.toggle('hidden', !on);
+  }
+
+  setStrikeHint(text: string | null) {
+    const el = $('strikeHint');
+    el.classList.toggle('hidden', text === null);
+    if (text !== null && el.textContent !== text) el.textContent = text;
   }
 
   flashBite() {

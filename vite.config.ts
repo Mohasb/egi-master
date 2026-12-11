@@ -22,7 +22,7 @@ const manifest = JSON.stringify(
 
 const gameName = (): Plugin => ({
   name: 'nombre-del-juego',
-  transformIndexHtml: (html) => html.replaceAll('%GAME_NAME%', game.name).replaceAll('%GAME_TAGLINE%', game.tagline).replaceAll('%GAME_MENTOR%', game.mentorName).replaceAll('%GAME_MENTOR_AVATAR%', game.mentorAvatar).replaceAll('%GAME_TIPS%', JSON.stringify(tips)),
+  transformIndexHtml: (html) => html.replaceAll('%GAME_NAME%', game.name).replaceAll('%GAME_TAGLINE%', game.tagline).replaceAll('%GAME_MENTOR%', game.mentorName).replaceAll('%GAME_TIPS%', JSON.stringify(tips)),
   configureServer(server) {
     server.middlewares.use('/manifest.webmanifest', (_req, res) => {
       res.setHeader('Content-Type', 'application/manifest+json');

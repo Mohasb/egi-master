@@ -134,6 +134,9 @@ export class FishingSession {
   assist = 1;
   /** Hilo que está soltando el freno ahora mismo (m/s), para el sonido de la chicharra. */
   dragSlip = 0;
+  /** Modo Arcade: en cada lance aparece un calamar con ganas y, si no clavas a tiempo, se clava solo. */
+  arcade = false;
+  private arcadeSpawned = false;
   /** Tutorial: cuando no es null, la pelea no puede rajar ni soltar al calamar. */
   forgiving = false;
 
@@ -441,6 +444,7 @@ export class FishingSession {
       this.touchedBottom = false;
       this.trail = [];
       this.cast = null;
+      this.arcadeSpawned = false;
       this.emit({ type: 'splash', x: this.jig.x });
     }
   }
@@ -456,8 +460,8 @@ export class FishingSession {
       sq.y = this.jig.y + 0.1;
       if (this.time > this.grab.until) {
         this.grab = null;
-        // Con el hilo tenso, a veces se clava solo contra la corona de la jibionera.
-        if (this.slack < 0.3 && this.rng.chance(0.12 + 0.33 * this.assist)) {
+        // Con el hilo tenso, a veces se clava solo contra la corona de la jibionera (en Arcade, siempre).
+        if (this.arcade || (this.slack < 0.3 && this.rng.chance(0.12 + 0.33 * this.assist))) {
           this.startFight(sq, true);
           return;
         }
@@ -473,6 +477,12 @@ export class FishingSession {
     if (this.snag) {
       this.updateSnag(dt);
       return;
+    }
+    // Arcade: un calamar decidido aparece en cuanto la jibionera lleva un poco cayendo.
+    if (this.arcade && !this.arcadeSpawned && !this.forgiving && this.fallT > 1.5) {
+      this.arcadeSpawned = true;
+      const w = Math.round(clamp(170 * Math.exp(0.6 * this.rng.gauss()), 60, 1400));
+      this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', w, false);
     }
     if (this.reel > 0) this.L = Math.max(this.spot.tipH, this.L - this.reel * dt);
     else if (this.reel < 0) this.L = Math.min(this.spot.maxCast + 30, this.L - this.reel * dt);
@@ -668,7 +678,13 @@ export class FishingSession {
 
   /** Tutorial: coloca un calamar decidido junto a la jibionera. */
   spawnTutorialSquid() {
-    this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', 260);
+    const w = Math.round(clamp(230 * Math.exp(0.35 * this.rng.gauss()), 140, 520));
+    this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', w);
+  }
+
+  /** Al acabar el tutorial se van los calamares de prácticas (eran más agresivos de lo normal). */
+  clearTutorialSquids() {
+    this.pop.squids = this.pop.squids.filter((q) => !q.tutorial || q.state === 'hooked');
   }
 
   private updateFight(dt: number) {

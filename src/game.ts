@@ -40,6 +40,8 @@ export class Game {
   /** Lo que el pescador sabe del fondo de este sitio. */
   readonly knowledge: Knowledge;
   private lastClickTurn = 0;
+  /** «Recoger todo»: recogida rápida automática hasta tener la jibionera en la puntera. */
+  private reelAll = false;
   private dragClicks = 0;
   private warnedMixed = false;
   private lastDangerT = -99;
@@ -154,6 +156,11 @@ export class Game {
     };
   }
 
+  /** Tras cambiar ajustes desde fuera (bienvenida). */
+  refreshSettings() {
+    this.applySettings();
+  }
+
   private applySettings() {
     const st = this.save.settings;
     this.audio.musicOn = st.music;
@@ -162,7 +169,10 @@ export class Game {
     if (this.session.phase === 'idle') this.session.setTackle(this.buildTackle());
     else this.session.tackle = { ...this.session.tackle, drag: this.save.tackle.drag };
     this.player.starliteColor = this.save.tackle.starlite;
-    this.session.assist = st.level === 'realista' ? 0 : 1;
+    // Arcade: todas las ayudas y una captura por lance. Realista: alguna ayuda leve, sin garantías.
+    this.session.assist = st.mode === 'arcade' ? 1 : 0.35;
+    this.session.arcade = st.mode === 'arcade';
+    document.body.classList.toggle('zurdo', st.hand === 'izquierda');
     this.hud.setMotionMode(this.useMotion);
     writeSave(this.save);
   }
@@ -193,6 +203,24 @@ export class Game {
 
     this.hud.btnJerk.addEventListener('click', () => this.doJerk(0.65));
     this.hud.btnBreak.addEventListener('click', () => s.breakOff());
+    this.hud.btnReelAll.addEventListener('click', () => {
+      if (s.phase === 'fishing' && !s.snag && this.tutorial.allows('reel')) this.reelAll = true;
+    });
+    this.hud.onSkipHour = () => {
+      this.gameTime = new Date(this.gameTime.getTime() + 3600_000);
+      this.refreshConditions();
+      this.hud.toast(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`);
+    };
+    // Con la picada, tocar en CUALQUIER sitio clava (el dedo suele estar ya encima del carrete).
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!s.grabbed || s.phase !== 'fishing' || this.paused || this.menu.isOpen) return;
+        if ((e.target as HTMLElement).closest('#topbar, .modal, #mentor .mentor-actions, #btnJerk')) return;
+        this.doJerk(0.7);
+      },
+      true,
+    );
     this.hud.btnMenu.addEventListener('click', () => this.menu.open());
     this.hud.btnCam.addEventListener('click', () => {
       this.save.settings.camera = this.save.settings.camera === 'tercera' ? 'primera' : 'tercera';
@@ -295,7 +323,15 @@ export class Game {
         this.refreshConditions();
       }
 
-      const speed = this.reel.update(dt);
+      let speed = this.reel.update(dt);
+      // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
+      if (this.reelAll) {
+        if (s.phase !== 'fishing' || s.snag || s.grabbed || this.reel.value !== 0) this.reelAll = false;
+        else {
+          speed = 6;
+          this.reel.turns += (speed / 0.75) * dt;
+        }
+      }
       s.setReel(this.menu.isOpen || !this.tutorial.allows('reel') ? 0 : speed);
       this.drag.render();
       // Clic del carrete al ritmo de la manivela.
@@ -415,11 +451,11 @@ export class Game {
         break;
       case 'tear':
         this.audio.lost();
-        h.toast('Se ha rajado y se ha ido', 'bad');
+        h.toast('Se ha soltado: recogías muy rápido y se le ha roto un brazo', 'bad', 3200);
         break;
       case 'unhooked':
         this.audio.lost();
-        h.toast('Se ha soltado', 'bad');
+        h.toast('Se ha soltado: el hilo iba flojo y la jibionera no tiene muerte', 'bad', 3200);
         break;
       case 'lineBreak':
         this.audio.snap();
@@ -604,11 +640,12 @@ export class Game {
         else bend = 0.04 + (slack < 0.05 ? 0.06 : 0);
       }
     }
-    return { end, slack, bend, knot, knotUnderwater: knotUnder, jigInAir, squidHanging: squid, reelTurns: this.reel.turns };
+    const cross = Math.sin(((this.cond.windFrom - s.spot.facing) * Math.PI) / 180) * this.cond.windKn;
+    return { end, slack, bend, knot, knotUnderwater: knotUnder, jigInAir, squidHanging: squid, reelTurns: this.reel.turns, windSide: -cross * 0.05 };
   }
 
-  private camPos = new Vector3(1.6, 4.3, -4.6);
-  private camTarget = new Vector3(0, 1.5, 16);
+  private camPos = new Vector3(1.0, 4.0, -2.7);
+  private camTarget = new Vector3(0.15, -0.2, 14);
 
   private updateCamera(dt: number) {
     const s = this.session;
@@ -621,9 +658,11 @@ export class Game {
       const look = s.phase === 'fishing' || s.phase === 'fight' ? Math.max(8, s.jig.x) : 18;
       target = new Vector3(0.1, s.phase === 'landing' || s.phase === 'result' ? 1.0 : -0.6, look);
     } else {
-      pos = new Vector3(1.7, 4.4, -4.8);
-      const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.5, 10, 22) : 16;
-      target = new Vector3(0, s.phase === 'landing' || s.phase === 'result' ? 2.2 : 1.2, look);
+      // Tercera persona cerca, por encima del hombro: se ve el pescador y sobre todo el agua.
+      const zurdo = this.save.settings.hand === 'izquierda';
+      pos = new Vector3(zurdo ? -1.25 : 1.25, 5.3, -3.3);
+      const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.55, 9, 20) : 14;
+      target = new Vector3(0.15, s.phase === 'landing' || s.phase === 'result' ? 1.2 : -3.2, look);
     }
     const breathe = Math.sin(performance.now() / 1800) * 0.03;
     const k = 1 - Math.exp(-3 * dt);
@@ -684,6 +723,8 @@ export class Game {
     // En la pelea manda la franja verde del carrete; la barra solo sale enganchado (cuánto falta para que rompa).
     this.hud.setTension(s.snag ? s.snagTensionN : null);
     this.hud.btnBreak.classList.toggle('hidden', !s.snag);
+    this.hud.btnReelAll.classList.toggle('hidden', s.phase !== 'fishing' || !!s.snag || s.grabbed || this.reelAll);
+    this.hud.setStrikeHint(s.phase === 'fishing' && s.grabbed ? (this.useMotion ? '¡Tirón con el móvil para clavar!' : '¡Toca para clavar!') : null);
     // Con los sensores el tirón se da con el móvil: el botón sobra.
     this.hud.btnJerk.classList.toggle('hidden', this.useMotion || (s.phase !== 'fishing' && s.phase !== 'fight'));
     this.reel.setBand(s.fightBand());

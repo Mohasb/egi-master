@@ -1,4 +1,5 @@
 import type { Hud } from './hud';
+import { ICON } from './icons';
 import type { FishingSession, SimEvent } from '../sim/fishing';
 
 /**
@@ -119,8 +120,8 @@ const STEPS: Step[] = [
   },
   {
     id: 'strike',
-    text: (k) => `<b style="font-size:1.25em">¡AL ABORDAJE! ¡Clava!</b><br>${k.c.motion ? 'Un tirón seco con el móvil' : 'Toca <b>Tirón</b>'} ahora, ¡que la tiene agarrada!`,
-    focus: (k) => (k.c.motion ? null : { ids: ['btnJerk'], hand: 'tap' }),
+    text: (k) => `<b style="font-size:1.25em">¡AL ABORDAJE! ¡Clava!</b><br>${k.c.motion ? 'Un tirón seco con el móvil' : '<b>Toca en cualquier sitio</b> de la pantalla'} ahora, ¡que la tiene agarrada!`,
+    focus: (k) => (k.c.motion ? null : { ids: ['scene'], hand: 'tap' }),
     allow: ['jerk'],
     timeScale: 0,
     check: (k) => (k.s.phase === 'fight' ? 'fight' : has(k, 'missed') || (!k.s.grabbed && k.s.phase === 'fishing') ? 'missed' : null),
@@ -199,7 +200,7 @@ export class Tutorial {
     hud.onSkipTutorial = () => this.finish();
     this.hand = document.createElement('div');
     this.hand.id = 'tutHand';
-    this.hand.textContent = '👆';
+    this.hand.innerHTML = ICON.hand;
     this.hand.className = 'hidden';
     document.getElementById('hud')!.appendChild(this.hand);
   }
@@ -226,6 +227,7 @@ export class Tutorial {
 
   private finish() {
     this.active = false;
+    this.lastS?.clearTutorialSquids();
     this.clearFocus();
     this.hud.hideMentor();
     this.hud.root.classList.remove('tut-lock');
@@ -300,7 +302,7 @@ export class Tutorial {
       this.focused = els;
       els.forEach((e) => e.classList.add('tut-focus'));
     }
-    const target = els.find((e) => e.id !== 'tension' && e.offsetParent !== null);
+    const target = els.find((e) => e.id !== 'tension' && e.getClientRects().length > 0);
     if (!f?.hand || !target) {
       this.hand.classList.add('hidden');
       return;

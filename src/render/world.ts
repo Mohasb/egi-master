@@ -256,7 +256,7 @@ export class World {
     const aspect = this.engine.getRenderWidth() / Math.max(1, this.engine.getRenderHeight());
     if (aspect < 1) {
       this.camera.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
-      this.camera.fov = 1.2;
+      this.camera.fov = 1.0;
     } else {
       this.camera.fovMode = Camera.FOVMODE_VERTICAL_FIXED;
       // En horizontal la pantalla es baja: algo más de campo para no tener al pescador encima.

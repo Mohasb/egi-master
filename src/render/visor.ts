@@ -232,21 +232,38 @@ export class VisorView {
     if (inWater || s.phase === 'landing') {
       const jx = sx(s.jig.x);
       const jy = sy(s.jig.y);
-      const ang = Math.atan2(s.tip.y - s.jig.y, s.tip.x - s.jig.x);
       const lead = s.tackle.leaderLen;
-      const kx = s.jig.x + Math.cos(ang) * lead;
-      const ky = s.jig.y + Math.sin(ang) * lead;
-      ctx.strokeStyle = 'rgba(220,240,255,0.25)';
-      ctx.lineWidth = 1;
+      // La línea cuelga según el hilo que sobre: con mucha comba se ve claramente (y en ámbar).
+      const total = Math.hypot(s.tip.x - s.jig.x, s.tip.y - s.jig.y) || 1;
+      const slack = s.phase === 'fight' || s.phase === 'landing' ? 0 : s.slack;
+      const sag = Math.min(4, slack * 0.7);
+      const pt = (t: number) => ({
+        x: s.jig.x + (s.tip.x - s.jig.x) * t,
+        y: s.jig.y + (s.tip.y - s.jig.y) * t + sag * 4 * t * (1 - t),
+      });
+      const tk = Math.min(1, lead / total);
+      const k0 = pt(tk);
+      const kx = k0.x;
+      const ky = k0.y;
+      const loose = slack > 1;
+      ctx.lineWidth = loose ? 1.6 : 1;
+      ctx.strokeStyle = 'rgba(220,240,255,0.3)';
       ctx.beginPath();
       ctx.moveTo(jx, jy);
-      ctx.lineTo(sx(kx), sy(ky));
+      for (let i = 1; i <= 8; i++) {
+        const p = pt((tk * i) / 8);
+        ctx.lineTo(sx(p.x), sy(Math.max(0, p.y)));
+      }
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(200,255,150,0.6)';
+      ctx.strokeStyle = loose ? 'rgba(255,196,90,0.85)' : 'rgba(200,255,150,0.6)';
       ctx.beginPath();
       ctx.moveTo(sx(kx), sy(ky));
-      ctx.lineTo(sx(kx + Math.cos(ang) * 30), sy(ky + Math.sin(ang) * 30));
+      for (let i = 1; i <= 24; i++) {
+        const p = pt(tk + ((1 - tk) * i) / 24);
+        ctx.lineTo(sx(p.x), sy(Math.max(0, p.y)));
+      }
       ctx.stroke();
+      ctx.lineWidth = 1;
       if (ky > 0) {
         const gl = ctx.createRadialGradient(sx(kx), sy(ky), 0, sx(kx), sy(ky), scale * 0.25);
         gl.addColorStop(0, `rgba(140,255,140,${0.4 + 0.5 * c.night})`);

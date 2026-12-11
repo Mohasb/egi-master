@@ -5,6 +5,7 @@ import { MotionInput } from './input/motion';
 import { loadSave, writeSave } from './save';
 import { Game } from './game';
 import tipsData from './data/tips.json';
+import { CAPTAIN } from './ui/icons';
 
 document.title = `${GAME.name} · ${GAME.tagline}`;
 
@@ -93,5 +94,34 @@ if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown
   });
 }
 
-document.getElementById('btnStartMotion')!.addEventListener('click', () => void begin(true));
-document.getElementById('btnStartTouch')!.addEventListener('click', () => void begin(false));
+/** Bienvenida (solo la primera vez): mano y modo de juego. Se puede cambiar luego en Ajustes. */
+function onboard(then: () => void) {
+  if (save.onboarded) return then();
+  const scr = document.getElementById('onboard')!;
+  const go = document.getElementById('onboardGo') as HTMLButtonElement;
+  document.getElementById('onboardCaptain')!.innerHTML = CAPTAIN;
+  const picked: { hand?: string; mode?: string } = {};
+  scr.querySelectorAll<HTMLElement>('[data-choice]').forEach((row) =>
+    row.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
+      b.addEventListener('click', () => {
+        row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        picked[row.dataset.choice as 'hand' | 'mode'] = b.dataset.v;
+        go.disabled = !(picked.hand && picked.mode);
+      }),
+    ),
+  );
+  go.onclick = () => {
+    save.settings.hand = picked.hand as 'izquierda' | 'derecha';
+    save.settings.mode = picked.mode as 'arcade' | 'realista';
+    save.onboarded = true;
+    writeSave(save);
+    game?.refreshSettings();
+    scr.classList.add('hidden');
+    then();
+  };
+  document.getElementById('start')!.classList.add('hidden');
+  scr.classList.remove('hidden');
+}
+
+document.getElementById('btnStartMotion')!.addEventListener('click', () => onboard(() => void begin(true)));
+document.getElementById('btnStartTouch')!.addEventListener('click', () => onboard(() => void begin(false)));

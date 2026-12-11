@@ -83,6 +83,8 @@ export interface RigView {
   /** Punto donde termina la línea visible (entrada al agua o la jibionera si está en el aire). */
   end: Vector3;
   slack: number;
+  /** Empuje lateral del viento sobre la línea (m por metro de comba; + derecha). */
+  windSide?: number;
   bend: number; // 0..1
   /** Posición del nudo/starlite; null si está dentro de las anillas. */
   knot: Vector3 | null;
@@ -485,8 +487,11 @@ export class Angler {
     const tip = this.tip();
 
     // Línea con comba si hay hilo suelto.
-    const sag = Math.min(3, 0.05 + v.slack * 0.45) * (1 - v.bend);
-    const mid = Vector3.Lerp(tip, v.end, 0.5).add(new Vector3(0, -sag, 0));
+    // Comba bien visible: hilo flojo o jibionera en el fondo; el viento de costado la embolsa.
+    const sag = Math.min(6, 0.12 + v.slack * 0.9) * (1 - v.bend * 0.85);
+    const side = (v.windSide ?? 0) * Math.min(4, 0.3 + v.slack) * (1 - v.bend);
+    const mid = Vector3.Lerp(tip, v.end, 0.5).add(new Vector3(side, -sag, 0));
+    this.line.color = v.slack > 1 ? new Color3(1, 0.85, 0.5) : new Color3(0.85, 0.95, 0.75);
     for (let i = 0; i <= SEGS; i++) {
       const k = i / SEGS;
       const a = tip.scale((1 - k) * (1 - k));

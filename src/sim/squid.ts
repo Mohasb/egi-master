@@ -25,6 +25,8 @@ export interface Squid {
   /** 0..1 para el color (cromatóforos): se oscurece al excitarse. */
   excite: number;
   tooFastT: number;
+  /** Calamar "de prácticas" del tutorial: desaparece al acabarlo. */
+  tutorial?: boolean;
 }
 
 /** Lo que el cefalópodo percibe de la jibionera. */
@@ -125,8 +127,12 @@ export class SquidPopulation {
   }
 
   /** Tutorial: un calamar ya interesado justo detrás de la jibionera. */
-  spawnNear(x: number, y: number, species: SpeciesId, weightG: number): Squid {
+  spawnNear(x: number, y: number, species: SpeciesId, weightG: number, tutorial = true): Squid {
+    // Solo uno a la vez: si ya hay uno de prácticas, se recoloca.
+    const old = tutorial ? this.squids.find((q) => q.tutorial && q.state !== 'hooked') : undefined;
+    if (old) this.remove(old);
     const s: Squid = {
+      tutorial,
       id: this.nextId++, species, x: x + 1.2, y: y + 0.6, vx: 0, vy: 0, homeX: x, homeY: y, wx: x, wy: y, wt: 5,
       weightG, state: 'follow', interest: 1.2, stateT: 0, aggression: 1.4, cooldown: 0, excite: 0.6, tooFastT: 0,
     };

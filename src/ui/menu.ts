@@ -142,35 +142,60 @@ export class Menu {
 
   private renderOptions(body: HTMLElement) {
     const st = this.a.save.settings;
-    const toggle = (id: string, label: string, on: boolean) =>
-      `<div class="opt">${label}<button data-toggle="${id}" class="${on ? '' : 'ghost'} small">${on ? 'Sí' : 'No'}</button></div>`;
+    /** Selector segmentado: varias opciones, una marcada. */
+    const seg = (id: string, cur: string, opts: [string, string][]) =>
+      `<div class="seg" data-seg="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const sw = (id: string, label: string, on: boolean) =>
+      `<label class="sw-row"><span>${label}</span><button class="switch ${on ? 'on' : ''}" data-switch="${id}" aria-pressed="${on}"><i></i></button></label>`;
+    const modeHelp =
+      st.mode === 'arcade'
+        ? 'Acción: en cada lance hay calamar, se clava solo si llegas tarde y habrá minijuegos.'
+        : 'Como en el muelle de verdad: hay que saber dónde, cuándo y cómo. Sin capturas garantizadas.';
     body.innerHTML = `
-      <div class="opt">Dificultad <select id="selLevel"><option value="iniciado" ${st.level === 'iniciado' ? 'selected' : ''}>Iniciado (más picadas, más margen)</option><option value="realista" ${st.level === 'realista' ? 'selected' : ''}>Realista</option></select></div>
-      ${toggle('music', 'Música chill', st.music)}
-      ${toggle('ambient', 'Sonido ambiente (olas, gaviotas...)', st.ambient)}
-      ${toggle('vibration', 'Vibración en las picadas', st.vibration)}
-      <div class="opt">Cámara <select id="selCam"><option value="tercera" ${st.camera === 'tercera' ? 'selected' : ''}>Tercera persona</option><option value="primera" ${st.camera === 'primera' ? 'selected' : ''}>Primera persona</option></select></div>
-      <div class="opt">Controles <select id="selCtl"><option value="movimiento" ${st.controls === 'movimiento' ? 'selected' : ''}>Movimiento del móvil</option><option value="tactil" ${st.controls === 'tactil' ? 'selected' : ''}>Táctiles</option></select></div>
-      <div class="opt">Calidad gráfica <select id="selQ"><option value="alta" ${st.quality === 'alta' ? 'selected' : ''}>Alta</option><option value="baja" ${st.quality === 'baja' ? 'selected' : ''}>Baja (móviles modestos)</option></select></div>
-      <div class="opt">Calibrar la caña <button id="btnCalib" class="small">Calibrar</button></div>
-      <div class="opt">Tutorial <button id="btnTut" class="small ghost">Repetir</button></div>
-      <div class="opt">Pasar el tiempo <button id="btnHour" class="small ghost">+1 hora</button></div>
-      <p class="legal">${GAME.name} v${GAME.version}. La calidad gráfica se aplica al recargar la página.</p>`;
-    body.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const k = b.dataset.toggle as 'music' | 'ambient' | 'vibration';
+      <section class="opt-card">
+        <h3>Cómo juegas</h3>
+        <div class="opt-row"><span>Modo</span>${seg('mode', st.mode, [['arcade', 'Arcade'], ['realista', 'Realista']])}</div>
+        <p class="opt-help">${modeHelp}</p>
+        <div class="opt-row"><span>Mano</span>${seg('hand', st.hand, [['izquierda', 'Izquierda'], ['derecha', 'Derecha']])}</div>
+        <p class="opt-help">Los controles se colocan en el lado de esa mano.</p>
+        <div class="opt-row"><span>Controles</span>${seg('controls', st.controls, [['movimiento', 'Móvil'], ['tactil', 'Táctil']])}</div>
+        <p class="opt-help">${st.controls === 'movimiento' ? 'Lanzas y das los tirones moviendo el móvil como una caña.' : 'Lanzas y das los tirones deslizando el dedo hacia arriba.'}</p>
+        ${st.controls === 'movimiento' ? '<button id="btnCalib" class="small ghost wide">Calibrar la caña</button>' : ''}
+      </section>
+      <section class="opt-card">
+        <h3>Pantalla y sonido</h3>
+        <div class="opt-row"><span>Cámara</span>${seg('camera', st.camera, [['tercera', '3ª persona'], ['primera', '1ª persona']])}</div>
+        <div class="opt-row"><span>Gráficos</span>${seg('quality', st.quality, [['alta', 'Altos'], ['baja', 'Ligeros']])}</div>
+        <p class="opt-help">Los gráficos se aplican al recargar la página.</p>
+        ${sw('music', 'Música', st.music)}
+        ${sw('ambient', 'Sonido del puerto (olas, gaviotas...)', st.ambient)}
+        ${sw('vibration', 'Vibración en las picadas', st.vibration)}
+      </section>
+      <section class="opt-card">
+        <h3>Ayuda</h3>
+        <button id="btnTut" class="small ghost wide">Repetir el tutorial</button>
+      </section>
+      <p class="legal">${GAME.name} v${GAME.version}</p>`;
+
+    body.querySelectorAll<HTMLElement>('[data-seg]').forEach((g) =>
+      g.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          const k = g.dataset.seg as 'mode' | 'hand' | 'controls' | 'camera' | 'quality';
+          (st as unknown as Record<string, string>)[k] = b.dataset.v!;
+          this.changed();
+        }),
+      ),
+    );
+    body.querySelectorAll<HTMLButtonElement>('[data-switch]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        const k = b.dataset.switch as 'music' | 'ambient' | 'vibration';
         st[k] = !st[k];
         this.changed();
       }),
     );
-    const sel = (id: string, fn: (v: string) => void) => body.querySelector<HTMLSelectElement>(`#${id}`)!.addEventListener('change', (e) => fn((e.target as HTMLSelectElement).value));
-    sel('selCam', (v) => ((st.camera = v as 'tercera' | 'primera'), this.changed()));
-    sel('selCtl', (v) => ((st.controls = v as 'movimiento' | 'tactil'), this.changed()));
-    sel('selLevel', (v) => ((st.level = v as 'iniciado' | 'realista'), this.changed()));
-    sel('selQ', (v) => ((st.quality = v as 'alta' | 'baja'), this.changed()));
-    body.querySelector('#btnCalib')!.addEventListener('click', () => (this.close(), this.a.onRecalibrate()));
+    body.querySelector('#btnCalib')?.addEventListener('click', () => (this.close(), this.a.onRecalibrate()));
     body.querySelector('#btnTut')!.addEventListener('click', () => (this.close(), this.a.onRestartTutorial()));
-    body.querySelector('#btnHour')!.addEventListener('click', () => this.a.onSkipHour());
   }
 
   private renderLog(body: HTMLElement) {

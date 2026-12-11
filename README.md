@@ -1,4 +1,4 @@
-# Tintazo 🦑
+# Squid Master
 
 Juego de pesca de cefalópodos del Mediterráneo (egging) para móvil. Web primero, con la puerta abierta a Android/iOS (Capacitor).
 
