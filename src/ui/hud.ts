@@ -1,5 +1,5 @@
 import { GAME } from '../config/game';
-import { ICON, CAPTAIN, moonIcon } from './icons';
+import { ICON, CAPTAIN, COIN, moonIcon } from './icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -46,6 +46,8 @@ export class Hud {
     $('mentorName').textContent = GAME.mentorName;
     $('mentorAvatar').innerHTML = CAPTAIN;
     this.btnMenu.innerHTML = ICON.menu;
+    $('windArrow').innerHTML = ICON.arrow;
+    $('coinIcon').innerHTML = COIN;
     this.btnCam.innerHTML = ICON.camera;
     this.btnTime.innerHTML = ICON.clock + '<span class="badge-plus">+1h</span>';
     // Pasar el tiempo: primero explica qué hace, luego confirma.
@@ -85,7 +87,6 @@ export class Hud {
     // La flecha apunta hacia donde va el viento, relativo a la vista (arriba = mar adentro).
     const rel = (windFrom + 180 - facing + 360) % 360;
     $('windArrow').style.transform = `rotate(${rel}deg)`;
-    $('windArrow').textContent = '↑';
     $('windTxt').textContent = `${Math.round(kn)} kn ${name}`;
   }
 
@@ -94,6 +95,20 @@ export class Hud {
     if (key === this.moonKey) return;
     this.moonKey = key;
     $('moon').innerHTML = moonIcon(phase);
+  }
+
+  private coinShown = -1;
+  setCoins(n: number) {
+    if (n === this.coinShown) return;
+    const up = this.coinShown >= 0 && n > this.coinShown;
+    this.coinShown = n;
+    $('coinVal').textContent = n.toLocaleString('es-ES');
+    if (up) {
+      const el = $('coins');
+      el.classList.remove('gain');
+      void el.offsetWidth;
+      el.classList.add('gain');
+    }
   }
 
   setReputation(value: number, title: string) {

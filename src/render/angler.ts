@@ -13,6 +13,7 @@ import {
 import type { World } from './world';
 import type { StarliteColor } from '../data/tackle';
 import { Egi3D } from './egi';
+import type { TrashId } from '../data/economy';
 
 interface Leg {
   thigh: Mesh;
@@ -140,6 +141,11 @@ export class Angler {
   private sit = 0;
   private wantSit = false;
   private trayLid!: Mesh;
+  private squidModel!: TransformNode;
+  private catchModels: Partial<Record<TrashId | 'squid', TransformNode>> = {};
+  private net!: TransformNode;
+  private netPole!: Mesh;
+  private netHoop!: TransformNode;
   private reel: Mesh;
   private reelHandle: Mesh;
   private body: TransformNode;
@@ -249,8 +255,96 @@ export class Angler {
 
     // Jibionera (visible en el aire) y calamar colgando al sacarlo.
     this.jig = new Egi3D(scene, name + 'egi');
-    this.squid = this.buildSquid();
+    this.squid = new TransformNode(name + 'catch', scene);
+    this.squidModel = this.buildSquid();
+    this.squidModel.parent = this.squid;
+    this.catchModels.squid = this.squidModel;
+    this.buildTrash();
+    this.setCatchModel('squid');
     this.squid.setEnabled(false);
+    this.buildNet();
+  }
+
+  /** Basura que puede salir enganchada: cuelga por debajo del punto de la línea. */
+  private buildTrash() {
+    const s = this.scene;
+    const mat = (n: string, hex: string, alpha = 1) => {
+      const m = new StandardMaterial(this.name + n, s);
+      m.diffuseColor = Color3.FromHexString(hex);
+      m.specularColor = new Color3(0.2, 0.2, 0.2);
+      m.alpha = alpha;
+      return m;
+    };
+    const node = (id: TrashId) => {
+      const n = new TransformNode(this.name + id, s);
+      n.parent = this.squid;
+      this.catchModels[id] = n;
+      return n;
+    };
+    const put = (m: Mesh, parent: TransformNode, mt: StandardMaterial, x: number, y: number, z: number) => {
+      m.parent = parent;
+      m.material = mt;
+      m.position.set(x, y, z);
+      return m;
+    };
+    const green = mat('tBoot', '#2f5d3a');
+    const boot = node('bota');
+    put(MeshBuilder.CreateBox('bootLeg', { width: 0.11, height: 0.3, depth: 0.12 }, s), boot, green, 0, -0.17, 0);
+    put(MeshBuilder.CreateBox('bootFoot', { width: 0.11, height: 0.09, depth: 0.25 }, s), boot, green, 0, -0.28, 0.07);
+    const can = node('lata');
+    put(MeshBuilder.CreateCylinder('can', { height: 0.12, diameter: 0.065, tessellation: 12 }, s), can, mat('tCan', '#c8402f'), 0, -0.07, 0).rotation.z = 0.4;
+    const bottle = node('botella');
+    put(MeshBuilder.CreateCylinder('bot', { height: 0.26, diameter: 0.075, tessellation: 12 }, s), bottle, mat('tBot', '#bfe3ec', 0.75), 0, -0.16, 0);
+    put(MeshBuilder.CreateCylinder('cap', { height: 0.03, diameter: 0.035, tessellation: 8 }, s), bottle, mat('tCap', '#2f7de1'), 0, -0.01, 0);
+    const bag = node('bolsa');
+    const b = put(MeshBuilder.CreateSphere('bag', { diameter: 0.3, segments: 8 }, s), bag, mat('tBag', '#eef2f4', 0.85), 0, -0.18, 0);
+    b.scaling.set(1, 1.2, 0.35);
+    const tire = node('neumatico');
+    const t = put(MeshBuilder.CreateTorus('tire', { diameter: 0.45, thickness: 0.16, tessellation: 18 }, s), tire, mat('tTire', '#222226'), 0, -0.3, 0);
+    t.rotation.x = Math.PI / 2;
+  }
+
+  /** Muestra lo que ha salido enganchado (calamar o basura). */
+  setCatchModel(kind: TrashId | 'squid', weightG = 200) {
+    for (const [k, n] of Object.entries(this.catchModels)) n!.setEnabled(k === kind);
+    if (kind === 'squid') this.squidModel.scaling.setAll(Math.max(0.6, Math.min(2.2, Math.cbrt(weightG / 200))));
+  }
+
+  /** Salabre: aro con su red al final de un mango. */
+  private buildNet() {
+    const s = this.scene;
+    this.net = new TransformNode(this.name + 'net', s);
+    const pm = new StandardMaterial(this.name + 'netPm', s);
+    pm.diffuseColor = new Color3(0.75, 0.75, 0.78);
+    pm.specularColor = new Color3(0.6, 0.6, 0.6);
+    this.netPole = MeshBuilder.CreateCylinder(this.name + 'netPole', { height: 1, diameter: 0.035, tessellation: 6 }, s);
+    this.netPole.material = pm;
+    this.netPole.parent = this.net;
+    this.netHoop = new TransformNode(this.name + 'hoop', s);
+    this.netHoop.parent = this.net;
+    const hoop = MeshBuilder.CreateTorus(this.name + 'hoopM', { diameter: 0.6, thickness: 0.025, tessellation: 20 }, s);
+    hoop.material = pm;
+    hoop.parent = this.netHoop;
+    const mesh = MeshBuilder.CreateCylinder(this.name + 'mesh', { height: 0.45, diameterTop: 0.6, diameterBottom: 0.12, tessellation: 14, cap: Mesh.NO_CAP, sideOrientation: Mesh.DOUBLESIDE }, s);
+    const mm = new StandardMaterial(this.name + 'meshM', s);
+    mm.diffuseColor = new Color3(0.2, 0.5, 0.35);
+    mm.alpha = 0.55;
+    mm.backFaceCulling = false;
+    mm.wireframe = true;
+    mesh.material = mm;
+    mesh.position.y = -0.22;
+    mesh.parent = this.netHoop;
+    this.net.setEnabled(false);
+  }
+
+  /** Coloca el salabre con el aro en `hoop` (mundo) o lo esconde con null. */
+  setNet(hoop: Vector3 | null) {
+    this.net.setEnabled(hoop !== null);
+    if (!hoop) return;
+    this.netHoop.position.copyFrom(hoop);
+    const grip = this.root.position.add(new Vector3(-0.3, 1.15, 0.25));
+    const a = hoop.add(new Vector3(0, 0, -0.3));
+    placeBone(this.netPole, grip, a);
   }
 
   private buildSquid(): TransformNode {

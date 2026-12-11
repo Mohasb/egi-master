@@ -1,4 +1,5 @@
 import { Rng, clamp } from './rng';
+import { TRASH, pickTrash, type TrashId } from '../data/economy';
 import type { Conditions } from './conditions';
 import type { Spot, BottomType } from './spot';
 import { SquidPopulation, type JigSense, type Squid, MAX_ATTACK_SPEED } from './squid';
@@ -17,6 +18,8 @@ export type LandMethod = 'pulso' | 'salabre';
 
 export interface Catch {
   species: SpeciesId;
+  /** Si no es un cefalópodo sino basura del fondo (bota, lata...). */
+  trash?: TrashId;
   weightG: number;
   mantleCm: number;
   x: number;
@@ -39,7 +42,8 @@ export type SimEvent =
   | { type: 'jerk'; strength: number; effective: number }
   | { type: 'slackJerk' }
   | { type: 'bite'; weightG: number }
-  | { type: 'hooked'; auto: boolean }
+  | { type: 'hooked'; auto: boolean; trash?: TrashId }
+  | { type: 'trashLost' }
   | { type: 'missed' }
   | { type: 'dropped' }
   | { type: 'tooFast' }
@@ -88,6 +92,8 @@ interface Fight {
   overT: number;
   tearLimit: number;
   landT: number;
+  /** Basura enganchada: peso muerto, ni corre ni se raja. */
+  trash?: TrashId;
 }
 
 const BASE_CAST = 42;
@@ -312,10 +318,12 @@ export class FishingSession {
     const W = this.fight.W;
     const p = method === 'salabre' ? 0.96 : W <= 0.25 ? 0.97 : clamp(0.97 - (W - 0.25) * 0.9, 0.15, 0.97);
     const sq = this.fight.squid;
+    const trash = this.fight.trash;
     this.pop.remove(sq);
     this.fight = null;
     if (this.rng.chance(p)) {
       const c: Catch = {
+        trash,
         species: sq.species,
         weightG: sq.weightG,
         mantleCm: mantleCmFromWeight(sq.species, sq.weightG),
@@ -324,7 +332,7 @@ export class FishingSession {
         time: new Date(this.cond.time),
       };
       this.pendingCatch = c;
-      this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
+      if (!trash) this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
       this.phase = 'result';
       this.emit({ type: 'landed', catch: c });
     } else {
@@ -352,6 +360,23 @@ export class FishingSession {
     this.fight = { squid: sq, W, u: 0, uTarget: 0.5 + 0.9 * W, uT: this.rng.range(0.6, 1), T: 0.2, slackT: 0, overT: 0, tearLimit: (0.35 + 0.9 * W) * (1 + 0.1 * this.assist), landT: 0 };
     this.phase = 'fight';
     this.emit({ type: 'hooked', auto });
+  }
+
+  private hookTrash() {
+    const id = pickTrash(this.rng.next());
+    const t = TRASH[id];
+    const W = t.weightG / 1000;
+    const dummy: Squid = {
+      id: -1, species: 'loligo', x: this.jig.x, y: this.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0,
+      weightG: t.weightG, state: 'hooked', interest: 0, stateT: 0, aggression: 0, cooldown: 0, excite: 0, tooFastT: 0,
+    };
+    this.lastHookX = Math.round(this.jig.x * 10) / 10;
+    this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
+    const lineBreak = Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg);
+    // Peso muerto que se arrastra un poco: no estira, pero si tiras de más se desprende o rompe.
+    this.fight = { squid: dummy, W, u: 0.05, uTarget: 0.05, uT: 1e9, T: 0.2, slackT: 0, overT: 0, tearLimit: Math.max(0.6, lineBreak * 0.5), landT: 0, trash: id };
+    this.phase = 'fight';
+    this.emit({ type: 'hooked', auto: true, trash: id });
   }
 
   private toIdle() {
@@ -541,6 +566,11 @@ export class FishingSession {
     }
 
     this.checkSnag(dt);
+    // Arrastrando por el fondo a veces sube basura (bota, lata, bolsa...).
+    if (!this.snag && this.onBottom && this.reel > 0.05 && !this.forgiving && this.rng.chance(0.02 * (1 + 0.5 * this.assist) * dt)) {
+      this.hookTrash();
+      return;
+    }
 
     this.trail.push({ x: this.jig.x, y: this.jig.y });
     if (this.trail.length > 900) this.trail.shift();
@@ -774,7 +804,7 @@ export class FishingSession {
     } else f.overT = Math.max(0, f.overT - dt);
 
     // Hilo flojo: la jibionera no tiene muerte (sin arponcillo) y el calamar se suelta.
-    if (f.T < this.looseT(W)) {
+    if (f.T < this.looseT(W) && !f.trash) {
       f.slackT += dt;
       if (f.slackT > 0.5 + 0.4 * this.assist && this.rng.chance((2 - this.assist) * dt)) {
         this.loseSquid('unhooked');
@@ -800,7 +830,7 @@ export class FishingSession {
     this.pop.flee(f.squid);
     f.squid.state = 'flee';
     this.fight = null;
-    this.emit({ type: kind });
+    this.emit(f.trash ? { type: 'trashLost' } : { type: kind });
     // La jibionera queda libre donde estaba: se sigue pescando.
     this.phase = 'fishing';
     this.vel = { x: 0, y: 0 };

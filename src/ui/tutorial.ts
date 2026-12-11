@@ -57,7 +57,7 @@ const STEPS: Step[] = [
     text: (k) =>
       k.s.knotToTip < 0
         ? '¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Baja el carrete a la zona de <b>soltar</b>, debajo del cero, hasta que asome la starlite.'
-        : 'Primero, a preparar el abordaje. <b>Sube el carrete y mantenlo</b>: recoges cabo. Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.',
+        : 'Primero, a preparar el abordaje. <b>Arrastra el carrete hacia arriba y mantenlo</b>: recoges cabo. Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.',
     focus: (k) => ({ ids: ['reel'], hand: k.s.knotToTip < 0 ? 'down' : 'hold' }),
     allow: ['reel'],
     check: (k) => (k.s.knotToTip > 0.03 && k.s.knotToTip < 0.8 ? 'next' : null),
@@ -108,7 +108,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'pause',
-    text: () => '¡Y ahora <b>quieto</b>, por mis barbas! Suelta todo y deja que planee. El calamar casi siempre ataca mientras cae... ¡Arrr, mira, ya se acerca uno!',
+    text: () => '¡Y ahora <b>quieto</b>, por mis barbas! Para el carrete (un toque encima lo para) y deja que planee. El calamar casi siempre ataca mientras cae... ¡Arrr, mira, ya se acerca uno!',
     allow: [],
     enter: (k) => k.s.spawnTutorialSquid(),
     check: (k) => {

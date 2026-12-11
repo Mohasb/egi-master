@@ -33,7 +33,7 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 - Pantalla de carga con pasos ("Preparando jibioneras...") y consejos de pesca del mentor.
 - Starlite en el nudo trenzado-fluoro: si lanzas con el nudo dentro de las anillas puedes perder la jibionera.
 - Juego a pantalla completa con todo superpuesto: datos arriba, **un solo visor** (vista submarina + perfil de fondo tipo sonda) abajo a la izquierda (tócalo para ampliarlo) y controles abajo a la derecha.
-- **Se juega con una mano** (pulgar abajo a la derecha): carrete con **deslizador vertical** (cuanto más arriba, más rápido; al soltarlo vuelve a cero), **freno** en un deslizador pequeño al lado (se ve cuando patina), Tirón, Soltar hilo, Salabre/A pulso. La ficha de captura sale abajo.
+- **Se juega con una mano** (pulgar abajo a la derecha): carrete con **deslizador vertical relativo** (arrastras desde donde pongas el dedo; cuanto más arriba, más rápido). Pescando o peleando **mantiene la velocidad al soltar** (la línea sigue tensa mientras tocas el freno); un toque corto lo para. **Freno** en un deslizador pequeño al lado, también relativo y suave. En la pelea, un **medidor encima de los controles** (que el pulgar no tapa) marca la franja buena y tu velocidad.
 - **Tutorial guiado**: el mentor señala con una mano el control que toca usar y apaga el resto; corrige al momento (nudo en las anillas, hilo flojo...), al picar **para el tiempo** hasta que claves y el primer calamar está garantizado.
 - **Dificultad** (Opciones): Iniciado por defecto (más picadas, más tiempo para clavar, se clava solo más a menudo con el hilo tenso, menos enganches, peleas más cortas) o Realista.
 - Pantalla de carga en línea en el HTML: nunca se ve la página sin estilos.
@@ -42,7 +42,11 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 - Pescador con articulaciones (brazos con IK a la empuñadura y a la manivela), chaleco con bolsillos, bolsa, gorra con frontal que se enciende de noche. Si no haces nada, **se sienta en su caja** y rebusca en la bolsa de jibioneras.
 - Jibioneras con forma de egi de verdad (tela, lomo, banda reflectante, ojo, plomo, aletas y corona de pinchos) en 3D, en el visor y en el menú.
 - Ficha de captura con nombre en latín, peso, manto y normativa; tú decides si te la quedas → **reputación**.
-- Caja de material con marcas reales (Yamashita, Shimano, Daiwa, DTD, Yo-Zuri, Duel, DUO, Tsuriken...), líneas, bajos, largo de bajo, freno y color de starlite.
+- **Doblones** de pirata: se ganan con cada captura (más si es grande; soltar las pequeñas también paga) y sacando basura. **Caja de jibioneras** con unidades: si la pierdes (enrocada, bajo roto, nudo en las anillas) se gasta una. **Tienda** del puerto: inicio 40, estándar 180 y premium 1.500 doblones. Si te quedas sin nada, el capitán te presta una.
+- **Basura del fondo**: arrastrando por el fondo puede salir una bota, una lata, una botella, una bolsa o una defensa de barca. Pesa pero no tira; al contenedor, con doblones y reputación.
+- **La captura se ve al sacarla**: chapotea junto al muelle, sube colgando de la caña a pulso o dentro del salabre.
+- **Cuaderno con láminas** dibujadas de cada especie que has sacado (y de la basura en su ficha).
+- Marcas reales de jibioneras (Yamashita, Shimano, Daiwa, DTD, Yo-Zuri, Duel, DUO, Tsuriken...), líneas, bajos, largo de bajo y color de starlite.
 - Tutorial con el mentor y consejos según lo que haces. Música chill y sonido ambiente generados por código.
 - Cámara en tercera o primera persona. Guardado local.
 

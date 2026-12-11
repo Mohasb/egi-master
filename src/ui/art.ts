@@ -1,0 +1,95 @@
+/**
+ * Láminas dibujadas (SVG) de las especies y de la basura que puede salir del fondo.
+ * Estilo plano con contorno suave, como el resto de dibujos del juego. Caja 120×60.
+ */
+import type { SpeciesId } from '../data/species';
+import type { TrashId } from '../data/economy';
+
+const wrap = (body: string, cls = 'art') => `<svg class="${cls}" viewBox="0 0 120 60" aria-hidden="true">${body}</svg>`;
+const OUT = 'stroke="#2a1c1c" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round"';
+
+/** Calamar de perfil: manto hacia la derecha, brazos a la izquierda. */
+function squid(o: { body: string; spots: string; len: number; fin: 'rombo' | 'largo' | 'flecha'; tail?: number }) {
+  const L = o.len; // largo del manto
+  const x0 = 42;
+  const x1 = x0 + L;
+  const tail = o.tail ?? 0;
+  const mantle = `M${x0} 24 C${x0 + L * 0.3} 20 ${x1 - 8} 25 ${x1 + tail} 30 C${x1 - 8} 35 ${x0 + L * 0.3} 40 ${x0} 36 Z`;
+  let fin = '';
+  if (o.fin === 'rombo') fin = `M${x1 - L * 0.42} 30 L${x1 - L * 0.18} 15 L${x1 + tail} 30 L${x1 - L * 0.18} 45 Z`;
+  if (o.fin === 'largo') fin = `M${x1 - L * 0.25} 30 L${x1 - L * 0.08} 21 L${x1 + tail} 30 L${x1 - L * 0.08} 39 Z`;
+  if (o.fin === 'flecha') fin = `M${x1 - L * 0.3} 30 L${x1 - L * 0.12} 13 L${x1 + tail} 30 L${x1 - L * 0.12} 47 Z`;
+  const arms = [-6, -3, 0, 3, 6]
+    .map((dy, i) => `<path d="M${x0} ${30 + dy * 0.6} C${x0 - 10} ${30 + dy} ${x0 - 18} ${30 + dy * 1.4} ${x0 - 26 + (i % 2) * 4} ${30 + dy * 1.8}" stroke="${o.body}" stroke-width="${2.6 - Math.abs(dy) * 0.12}" fill="none" stroke-linecap="round"/>`)
+    .join('');
+  // Dos tentáculos largos con maza.
+  const tent = `<path d="M${x0} 31 C${x0 - 16} 34 ${x0 - 28} 40 ${x0 - 36} 41" stroke="${o.body}" stroke-width="1.3" fill="none"/><ellipse cx="${x0 - 37}" cy="41" rx="3.2" ry="1.6" fill="${o.body}"/>`;
+  const dots = Array.from({ length: 14 }, (_, i) => `<circle cx="${x0 + 6 + ((i * 37) % Math.round(L - 10))}" cy="${25 + ((i * 13) % 10)}" r="${0.8 + (i % 3) * 0.4}" fill="${o.spots}" opacity="0.7"/>`).join('');
+  return wrap(`${tent}${arms}<path d="${fin}" fill="${o.body}" opacity="0.85" ${OUT}/><path d="${mantle}" fill="${o.body}" ${OUT}/>${dots}
+    <ellipse cx="${x0 - 2}" cy="30" rx="6" ry="5.4" fill="${o.body}" ${OUT}/><circle cx="${x0 - 3}" cy="28.6" r="2.8" fill="#f4f1e6"/><circle cx="${x0 - 3.4}" cy="28.6" r="1.7" fill="#111"/>`);
+}
+
+function sepia(body: string, stripes: string) {
+  const zebra = Array.from({ length: 7 }, (_, i) => `<path d="M${52 + i * 6} 20 q2 10 0 20" stroke="${stripes}" stroke-width="1.6" fill="none" opacity="0.6"/>`).join('');
+  const arms = [-4, -2, 0, 2, 4].map((dy) => `<path d="M38 ${30 + dy} C30 ${30 + dy * 1.4} 24 ${30 + dy * 1.8} 18 ${31 + dy * 2.2}" stroke="${body}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`).join('');
+  return wrap(`${arms}<ellipse cx="66" cy="30" rx="31" ry="14" fill="${body}" opacity="0.7" ${OUT}/><ellipse cx="66" cy="30" rx="28" ry="11.5" fill="${body}" ${OUT}/>${zebra}
+    <ellipse cx="38" cy="30" rx="6.5" ry="6" fill="${body}" ${OUT}/><circle cx="37" cy="28.4" r="3" fill="#f4f1e6"/><path d="M35.4 28.6 q1.6 1.4 3.2 0" stroke="#111" stroke-width="1.4" fill="none"/>`);
+}
+
+function octopus(body: string, spot: string, suckers: string) {
+  const arms = Array.from({ length: 6 }, (_, i) => {
+    const a = -0.2 + i * 0.5;
+    const ex = 60 + Math.cos(a) * 44;
+    const ey = 44 + Math.sin(a) * 8;
+    return `<path d="M60 36 C${60 + Math.cos(a) * 18} ${46 + i} ${ex - 6} ${ey + 8} ${ex} ${ey} q3 -4 -1 -6" stroke="${body}" stroke-width="${4 - i * 0.2}" fill="none" stroke-linecap="round"/>`;
+  }).join('');
+  const sk = Array.from({ length: 10 }, (_, i) => `<circle cx="${30 + i * 6.5}" cy="${49 + Math.sin(i) * 2}" r="1" fill="${suckers}"/>`).join('');
+  const spots = Array.from({ length: 8 }, (_, i) => `<circle cx="${50 + ((i * 7) % 22)}" cy="${12 + ((i * 5) % 14)}" r="1.6" fill="${spot}" opacity="0.6"/>`).join('');
+  return wrap(`${arms}${sk}<path d="M46 34 C40 20 48 6 62 6 C76 6 82 20 74 34 Z" fill="${body}" ${OUT}/>${spots}
+    <circle cx="54" cy="31" r="3" fill="#f4f1e6"/><rect x="52.4" y="30.4" width="3.2" height="1.2" fill="#111"/><circle cx="66" cy="31" r="3" fill="#f4f1e6"/><rect x="64.4" y="30.4" width="3.2" height="1.2" fill="#111"/>`);
+}
+
+function sepiola() {
+  return wrap(`<path d="M44 31 C36 32 30 35 24 37" stroke="#d9a7a0" stroke-width="2" fill="none"/><path d="M44 29 C36 28 30 26 25 23" stroke="#d9a7a0" stroke-width="2" fill="none"/>
+    <ellipse cx="62" cy="21" rx="7" ry="5" fill="#e9b7ae" ${OUT}/><ellipse cx="62" cy="39" rx="7" ry="5" fill="#e9b7ae" ${OUT}/>
+    <ellipse cx="60" cy="30" rx="16" ry="11" fill="#f0c4ba" ${OUT}/>${Array.from({ length: 9 }, (_, i) => `<circle cx="${52 + (i * 5) % 18}" cy="${24 + (i * 7) % 12}" r="1.1" fill="#8a3b33" opacity="0.6"/>`).join('')}
+    <circle cx="46" cy="28" r="3.4" fill="#f4f1e6"/><circle cx="45.6" cy="28" r="2" fill="#111"/>`);
+}
+
+export function speciesArt(id: SpeciesId): string {
+  switch (id) {
+    case 'loligo':
+      return squid({ body: '#e8b8ac', spots: '#9a3b34', len: 52, fin: 'rombo' });
+    case 'alloteuthis':
+      return squid({ body: '#efc8bd', spots: '#a2493f', len: 42, fin: 'largo', tail: 12 });
+    case 'todarodes':
+      return squid({ body: '#c9756a', spots: '#6e231d', len: 50, fin: 'flecha' });
+    case 'illex':
+      return squid({ body: '#d48b7e', spots: '#7a2c24', len: 46, fin: 'flecha' });
+    case 'sepia':
+      return sepia('#b9a58a', '#5a4630');
+    case 'octopus':
+      return octopus('#b0766a', '#6d3a32', '#f0d7cf');
+    case 'eledoneCirrhosa':
+      return octopus('#d4936f', '#9a4b2c', '#f6e2d4');
+    case 'eledoneMoschata':
+      return octopus('#a89f8c', '#3c3528', '#eee6d6');
+    case 'sepiola':
+      return sepiola();
+  }
+}
+
+export function trashArt(id: TrashId): string {
+  switch (id) {
+    case 'bota':
+      return wrap(`<path d="M44 8 h18 v30 c0 4 4 6 10 7 l10 2 c4 1 6 4 6 8 v2 H40 c-2 0-3-1-3-3 V12 c0-2 3-4 7-4z" fill="#2f5d3a" ${OUT}/><path d="M38 52 H88" stroke="#1d2b20" stroke-width="3"/><path d="M44 14h18" stroke="#3f7a4d" stroke-width="2"/><path d="M50 30 q6 4 2 9" stroke="#6b8f4a" stroke-width="2" fill="none"/>`);
+    case 'lata':
+      return wrap(`<g transform="rotate(-14 60 30)"><rect x="40" y="18" width="40" height="24" rx="4" fill="#c8402f" ${OUT}/><rect x="40" y="18" width="4" height="24" fill="#d9d9d9"/><rect x="76" y="18" width="4" height="24" fill="#d9d9d9"/><path d="M48 26 h20" stroke="#f3e3c8" stroke-width="3"/><circle cx="62" cy="35" r="3" fill="#8a5a2b" opacity="0.6"/></g>`);
+    case 'botella':
+      return wrap(`<g transform="rotate(-8 60 30)"><path d="M30 22 h44 c6 0 10 3 14 6 h8 v4 h-8 c-4 3-8 6-14 6 H30 c-3 0-5-2-5-5 v-6 c0-3 2-5 5-5z" fill="#bfe3ec" opacity="0.85" ${OUT}/><rect x="96" y="26" width="6" height="8" rx="1" fill="#2f7de1"/><path d="M36 24 h30" stroke="#fff" stroke-width="2" opacity="0.7"/><path d="M40 34 q8 6 4 12" stroke="#3f7a4d" stroke-width="2" fill="none"/></g>`);
+    case 'bolsa':
+      return wrap(`<path d="M42 16 c6-6 10 4 8 8 c8-2 16-2 22 0 c-2-4 2-14 8-8 c4 6 2 30 -2 36 c-10 4-26 4-36 0 c-4-6-6-30 0-36z" fill="#eef2f4" opacity="0.9" ${OUT}/><path d="M50 30 q10 6 20 0" stroke="#9fb3bf" stroke-width="1.6" fill="none"/><path d="M48 40 q12 4 24 0" stroke="#9fb3bf" stroke-width="1.4" fill="none"/>`);
+    case 'neumatico':
+      return wrap(`<circle cx="60" cy="30" r="24" fill="#2a2a2e" ${OUT}/><circle cx="60" cy="30" r="11" fill="#0d1a22"/><circle cx="60" cy="30" r="17" fill="none" stroke="#45454b" stroke-width="2" stroke-dasharray="4 4"/><path d="M40 16 q8 -6 14 -2" stroke="#3f7a4d" stroke-width="3" fill="none"/>`);
+  }
+}

@@ -217,8 +217,58 @@ button.icon {
   margin: 0 3px;
 }
 #windArrow {
-  display: inline-block;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
   transition: transform 1s;
+}
+#windArrow svg {
+  width: 100%;
+  height: 100%;
+}
+.info-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.info-row .rep,
+.info-row .coins {
+  align-self: auto;
+}
+.coins {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px 3px 4px;
+  min-height: 0;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #ffd76a;
+  box-shadow: none;
+}
+.coins #coinIcon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+}
+.coins #coinIcon svg {
+  width: 100%;
+  height: 100%;
+}
+.coins.gain {
+  animation: coinGain 0.7s ease-out;
+}
+@keyframes coinGain {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.25); color: #fff; }
+  100% { transform: scale(1); }
 }
 .rep {
   align-self: flex-start;
@@ -1244,4 +1294,154 @@ button.wide {
 }
 #onboardGo:disabled {
   opacity: 0.45;
+}
+
+/* ------------------------------------------------ medidor de la pelea (encima del carrete, fuera del pulgar) */
+#reelGauge {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(190px, 46vw);
+  padding: 6px 8px 5px;
+  border-radius: 12px;
+  background: rgba(8, 20, 30, 0.7);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+#reelGauge .g-track {
+  position: relative;
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 209, 102, 0.35), rgba(255, 77, 109, 0.45));
+  overflow: hidden;
+}
+#reelGauge .g-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(79, 209, 120, 0.9);
+  border-radius: 6px;
+  transition: none;
+}
+#reelGauge .g-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 33.3%;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+#reelGauge .g-needle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
+}
+#reelGauge .g-txt {
+  display: block;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 900;
+  margin-top: 3px;
+}
+#reelGauge[data-zone='good'] .g-txt { color: #7ef0a0; }
+#reelGauge[data-zone='under'] .g-txt { color: #ffd166; }
+#reelGauge[data-zone='over'] .g-txt { color: #ff6b81; }
+#reelGauge[data-zone='over'] { border-color: #ff6b81; }
+body.zurdo #reelGauge { right: auto; left: 0; }
+#reelKnob.held {
+  box-shadow: 0 0 0 3px #fff, 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* ------------------------------------------------ caja, tienda y cuaderno */
+.price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 900;
+  color: #ffd76a;
+  vertical-align: middle;
+}
+.price svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+.box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 800;
+  margin: 4px 0 8px;
+}
+.jig .count {
+  font-weight: 900;
+  font-size: 0.95rem;
+  color: #ffe6a6;
+  flex: none;
+}
+.jig.shop {
+  cursor: default;
+}
+.jig .buy {
+  flex: none;
+  min-height: 36px;
+}
+.jig .buy:disabled {
+  opacity: 0.4;
+}
+.plates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px;
+  border-radius: 12px;
+  background: #f3ead6;
+  color: #3a2c1e;
+  box-shadow: inset 0 0 0 2px rgba(120, 90, 50, 0.25);
+}
+.plate .art {
+  width: 100%;
+  height: auto;
+}
+.plate b {
+  font-size: 0.85rem;
+}
+.plate i,
+.plate small {
+  font-size: 0.68rem;
+  opacity: 0.8;
+}
+.card-art {
+  margin: -4px auto 4px;
+  max-width: 220px;
+  background: #f3ead6;
+  border-radius: 14px;
+  padding: 6px 10px;
+}
+.card-art .art {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+#catchPanel button .price {
+  margin-left: 4px;
+}
+@media (max-width: 480px) {
+  #repTitle {
+    display: none;
+  }
+  .rep-bar {
+    width: 48px;
+  }
 }

@@ -13,9 +13,14 @@ export const ICON = {
   forward: svg('<path d="M5 6l6 6-6 6M13 6l6 6-6 6"/>'),
   reelIn: svg('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 4.5V2M19.5 12H22"/><path d="M16 4.8l1.6-1.6"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  arrow: svg('<path d="M12 20V5M6 10.5L12 4.5l6 6"/>'),
+  box: svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M9 8V5.5h6V8M10 12v2h4v-2"/>'),
   /** Mano que señala (tutorial), rellena. */
   hand: `<svg viewBox="0 0 40 48" aria-hidden="true"><path d="M14 4c2.2 0 4 1.8 4 4v13l1.2-.4c2-.6 4 .4 4.6 2.3l.2.7 1-.3c2-.5 4 .6 4.5 2.6l.2.8.6-.1c2.1-.3 4 1.2 4.3 3.3.5 4.2.2 8-1 11.2C35.8 45 31.5 47 26 47h-4.5c-4.6 0-8.2-2.4-10.4-6.3L4.5 29.4c-1-1.8-.4-4.1 1.4-5.1 1.6-.9 3.6-.5 4.7.9l-.6-.8V8c0-2.2 1.8-4 4-4z" fill="#fff6dc" stroke="#2a2420" stroke-width="2.4" stroke-linejoin="round"/><path d="M18 21v6M23.5 23.5V29M29.3 26.4v4" stroke="#2a2420" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
+
+/** Doblón de oro (moneda pirata). */
+export const COIN = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#f2b632" stroke="#8a5a12" stroke-width="1.6"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#b8801c" stroke-width="1.4"/><path d="M12 7.6v8.8M7.6 12h8.8" stroke="#8a5a12" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="#ffe08a"/><path d="M6 7.5a8 8 0 0 1 3-2.4" stroke="#fff3c4" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>`;
 
 /** Luna dibujada según la fase (0 nueva, 0.5 llena): un disco de sombra que se desliza. */
 let moonId = 0;

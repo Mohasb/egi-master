@@ -70,14 +70,17 @@
           <div class="chip" id="infoChip">
             <span id="clock">--:--</span>
             <span class="sep"></span>
-            <span id="windArrow">↑</span><span id="windTxt"></span>
+            <span id="windArrow"></span><span id="windTxt"></span>
             <span class="sep"></span>
             <span id="moon"></span>
           </div>
+          <div class="info-row">
           <div class="rep" id="rep">
             <span id="repTitle"></span>
             <div class="rep-bar"><div id="repFill"></div></div>
             <span id="repVal"></span>
+          </div>
+          <button class="coins" id="coins" title="Doblones (toca para ir a la tienda)"><span id="coinIcon"></span><b id="coinVal">0</b></button>
           </div>
         </div>
         <div id="topButtons">
@@ -128,6 +131,7 @@
           <span class="reel-label">Freno</span>
         </div>
         <div id="reelWrap">
+          <div id="reelGauge" class="hidden" data-zone="good"><div class="g-track"><div class="g-band"></div><div class="g-zero"></div><div class="g-needle"></div></div><span class="g-txt">Bien</span></div>
           <div id="tension" class="hidden"><div id="tensionFill"></div></div>
           <div id="reel">
             <div id="reelOut"><span>soltar</span></div>

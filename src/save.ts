@@ -4,6 +4,7 @@ import type { StarliteColor } from './data/tackle';
 import { DEFAULT_LOOK, type AnglerLook } from './render/angler';
 import type { Quality } from './render/world';
 import type { KnowledgeData } from './sim/knowledge';
+import { START_DOBLONES, jigKey, starterBox } from './data/economy';
 
 export interface Settings {
   music: boolean;
@@ -32,6 +33,12 @@ export interface SaveData {
   look: AnglerLook;
   /** Lo que sabes de cada sitio (fondo, piedras, algueros, marcas). */
   knowledge: Record<string, KnowledgeData>;
+  /** Doblones de pirata. */
+  doblones: number;
+  /** Caja de jibioneras: "modelo#color" → unidades. */
+  box: Record<string, number>;
+  /** Basura sacada del agua (para la limpieza del puerto). */
+  cleaned: number;
 }
 
 function defaults(): SaveData {
@@ -46,6 +53,9 @@ function defaults(): SaveData {
     calibThreshold: null,
     look: { ...DEFAULT_LOOK },
     knowledge: {},
+    doblones: START_DOBLONES,
+    box: starterBox(),
+    cleaned: 0,
   };
 }
 
@@ -62,6 +72,8 @@ export function loadSave(): SaveData {
       tackle: { ...d.tackle, ...(s.tackle ?? {}) },
       look: { ...d.look, ...(s.look ?? {}) },
       knowledge: s.knowledge ?? {},
+      // Partidas de antes de la caja: la inicial más la jibionera que llevaba montada.
+      box: s.box ?? { ...d.box, ...(s.tackle ? { [jigKey(s.tackle.jigId, s.tackle.colorIdx)]: 2 } : {}) },
       catches: (s.catches ?? []).map((c) => ({ ...c, time: new Date(c.time) })),
     };
   } catch {

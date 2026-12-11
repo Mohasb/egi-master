@@ -17,7 +17,9 @@ import { MotionInput } from './input/motion';
 import { ReelSlider, DragSlider, SwipeInput } from './input/touch';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
-import { Menu, showCatchCard } from './ui/menu';
+import { Menu, showCatchCard, showTrashCard } from './ui/menu';
+import { TRASH, catchReward, jigKey, ownedKeys, parseKey } from './data/economy';
+import { brandName } from './data/tackle';
 import { writeSave, type SaveData } from './save';
 
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
@@ -63,6 +65,10 @@ export class Game {
   private cond: Conditions;
   private condT = 0;
   private rng = new Rng(Date.now() & 0xffff);
+  /** Animación de sacar la captura: cómo se saca y cuándo empezó cada parte. */
+  private landMethod: 'pulso' | 'salabre' = 'pulso';
+  private netStart = -1;
+  private resultStart = -1;
   /** Segundos sin tocar nada con la jibionera recogida (para sentarse en la caja). */
   private idleT = 0;
   private paused = false;
@@ -136,13 +142,53 @@ export class Game {
         this.hud.toast(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`);
       },
       canChangeTackle: () => this.session.phase === 'idle',
+      onBuy: (j, price) => {
+        this.hud.toast(`Compras ${brandName(j.brand)} ${j.model} por ${price} doblones`, 'good', 2200);
+        writeSave(this.save);
+      },
     });
+    document.getElementById('coins')!.addEventListener('click', () => this.menu.open('tienda'));
 
     this.useMotion = useMotion;
     this.bindInputs();
     this.applySettings();
     this.hud.setReputation(this.rep.value, this.rep.title);
+    this.hud.setCoins(this.save.doblones);
     this.refreshConditions();
+  }
+
+  /** Doblones: suma, guarda y avisa. */
+  private earn(n: number, why: string) {
+    if (n <= 0) return;
+    this.save.doblones += n;
+    this.hud.setCoins(this.save.doblones);
+    this.hud.toast(`+${n} doblones · ${why}`, 'good', 2200);
+    writeSave(this.save);
+  }
+
+  /** Se pierde la jibionera montada: una menos en la caja; si se acaban, se monta otra. */
+  private loseJig() {
+    const t = this.save.tackle;
+    const k = jigKey(t.jigId, t.colorIdx);
+    const box = this.save.box;
+    box[k] = Math.max(0, (box[k] ?? 1) - 1);
+    if (box[k] === 0) {
+      delete box[k];
+      const next = ownedKeys(box)[0];
+      if (next) {
+        const { jigId, colorIdx } = parseKey(next);
+        t.jigId = jigId;
+        t.colorIdx = colorIdx;
+        this.session.setTackle(this.buildTackle());
+        this.hud.toast('No te quedan de esas: montas otra de la caja', 'warn', 2600);
+      } else this.hud.toast('¡La caja está vacía! Compra jibioneras en la tienda', 'bad', 3200);
+    }
+    writeSave(this.save);
+  }
+
+  private hasJig(): boolean {
+    const t = this.save.tackle;
+    return (this.save.box[jigKey(t.jigId, t.colorIdx)] ?? 0) > 0;
   }
 
   /** Empieza la partida de verdad (tras la pantalla de inicio). */
@@ -250,11 +296,17 @@ export class Game {
       this.save.settings.camera = this.save.settings.camera === 'tercera' ? 'primera' : 'tercera';
       writeSave(this.save);
     });
-    this.hud.btnPulso.addEventListener('click', () => this.tutorial.allows('land') && s.land('pulso'));
+    this.hud.btnPulso.addEventListener('click', () => {
+      if (!this.tutorial.allows('land')) return;
+      this.landMethod = 'pulso';
+      s.land('pulso');
+    });
     this.hud.btnSalabre.addEventListener('click', () => {
       if (!this.tutorial.allows('land')) return;
       this.hud.setLanding(false);
       this.hud.toast('Bajando el salabre...');
+      this.landMethod = 'salabre';
+      this.netStart = performance.now();
       setTimeout(() => s.land('salabre'), 1600);
     });
 
@@ -266,6 +318,22 @@ export class Game {
 
   private doCast(power: number) {
     if (!this.tutorial.allows('cast')) return;
+    if (!this.hasJig() && this.save.tutorialDone) {
+      // Sin jibioneras: si no hay ni para la más barata, el capitán presta una.
+      if (!ownedKeys(this.save.box).length && this.save.doblones < 40) {
+        this.save.box[jigKey('caperlan-ebi-s-30', 0)] = 1;
+        this.save.tackle.jigId = 'caperlan-ebi-s-30';
+        this.save.tackle.colorIdx = 0;
+        this.session.setTackle(this.buildTackle());
+        this.hud.mentor('¡Arrr, grumete sin blanca! Toma, te presto una jibionera. No la pierdas en las piedras...');
+        setTimeout(() => this.hud.hideMentor(), 5000);
+        writeSave(this.save);
+      } else {
+        this.hud.toast('No te quedan jibioneras de esas: elige otra en la caja o compra', 'warn', 2600);
+        this.menu.open(ownedKeys(this.save.box).length ? 'caja' : 'tienda');
+        return;
+      }
+    }
     if (this.session.doCast(power)) {
       this.player.castAnim();
       this.audio.cast();
@@ -347,6 +415,9 @@ export class Game {
         this.refreshConditions();
       }
 
+      // Pescando o peleando, el carrete mantiene la velocidad al soltar el dedo (línea tensa).
+      this.reel.hold = (s.phase === 'fishing' || s.phase === 'fight') && !s.snag;
+      if (!this.tutorial.allows('reel') && this.reel.value > 0) this.reel.value = 0;
       let speed = this.reel.update(dt);
       // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
       if (this.reelAll) {
@@ -413,6 +484,7 @@ export class Game {
         this.audio.snap();
         h.toast('¡Crack! Jibionera perdida', 'bad');
         this.applyRep(LOST_JIG);
+        this.loseJig();
         break;
       case 'splash':
         this.audio.splash();
@@ -445,6 +517,7 @@ export class Game {
         this.audio.snap();
         h.toast(e.kind === 'roca' ? 'Rota. La jibionera se queda en las piedras' : 'Rota en el alguero', 'bad', 2600);
         this.applyRep(LOST_JIG);
+        this.loseJig();
         break;
       case 'weed':
         h.toast('Sale con algas: así no pesca. Recoge y límpiala', 'warn', 2600);
@@ -463,6 +536,11 @@ export class Game {
       case 'hooked':
         this.audio.hook();
         this.vibrate(120);
+        this.player.setCatchModel(e.trash ?? 'squid', this.session.fight?.squid.weightG);
+        if (e.trash) {
+          h.toast('Algo pesa... pero no tira. ¿Basura del fondo?', 'warn', 2600);
+          break;
+        }
         h.toast(e.auto ? '¡Se ha clavado solo!' : '¡Clavado!', 'good');
         this.visor.ink(this.session.jig.x, this.session.jig.y);
         break;
@@ -476,6 +554,9 @@ export class Game {
       case 'jet':
         this.vibrate(30);
         break;
+      case 'trashLost':
+        h.toast('Se ha desprendido y vuelve al fondo', 'bad');
+        break;
       case 'tear':
         this.audio.lost();
         h.toast('Se ha soltado: recogías muy rápido y se le ha roto un brazo', 'bad', 3200);
@@ -488,21 +569,40 @@ export class Game {
         this.audio.snap();
         h.toast('¡Se ha partido el bajo!', 'bad');
         this.applyRep(LOST_JIG);
+        this.loseJig();
         break;
       case 'surface':
         h.setLanding(true);
         this.vibrate(40);
         break;
       case 'landFail':
+        this.netStart = -1;
+        this.player.setNet(null);
         h.setLanding(false);
         this.audio.lost();
         h.toast('Se ha soltado al sacarlo', 'bad');
         break;
       case 'landed': {
         h.setLanding(false);
+        this.resultStart = performance.now();
         this.audio.landed();
         this.vibrate([30, 30, 80]);
         const c = e.catch;
+        if (c.trash) {
+          const t = TRASH[c.trash];
+          h.toast(`Sale... ${t.name.toLowerCase()}`, '', 2000);
+          setTimeout(() => {
+            showTrashCard(c, () => {
+              this.save.cleaned++;
+              this.applyRep({ delta: 1, reason: 'puerto más limpio' });
+              this.earn(t.reward, 'puerto más limpio');
+              this.session.finishCatch();
+              this.netStart = -1;
+              this.player.setNet(null);
+            });
+          }, 1500);
+          break;
+        }
         h.toast(`${SPECIES[c.species].common} de ${c.weightG} g`, 'good');
         this.knowledge.addMark({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
         this.saveKnowledgeSoon(true);
@@ -510,12 +610,17 @@ export class Game {
           showCatchCard(c, (keep) => {
             const ch = judgeCatch(c, keep);
             this.applyRep(ch);
+            const sp = SPECIES[c.species];
+            const small = c.weightG < sp.goodPracticeMinG || (sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value);
+            this.earn(catchReward(c.weightG, keep, small), keep ? 'captura' : small ? 'buena práctica' : 'captura y suelta');
             this.save.catches.push(c);
             writeSave(this.save);
             this.session.finishCatch();
+            this.netStart = -1;
+            this.player.setNet(null);
             if (!keep) this.audio.splash();
           });
-        }, 700);
+        }, 1500);
         break;
       }
       case 'retrieved':
@@ -686,6 +791,11 @@ export class Game {
 
   // ---------------------------------------------------------------- vista
 
+  /** Donde chapotea la captura junto al muelle antes de sacarla. */
+  private surfacePos(): Vector3 {
+    return new Vector3(LATERAL, 0.12 + Math.sin(performance.now() / 300) * 0.05, this.session.tip.x + 2.2);
+  }
+
   private simToWorld(x: number, depth: number): Vector3 {
     return new Vector3(LATERAL, -depth, x);
   }
@@ -717,15 +827,35 @@ export class Game {
         break;
       }
       case 'result': {
-        squid = tip.add(new Vector3(0, -1.2, 0));
+        // Sube la captura: a pulso, colgando de la caña con un arco; con salabre, dentro de la red.
+        const hang = tip.add(new Vector3(0, -1.2, 0));
+        const surf = this.surfacePos();
+        const k = clamp((performance.now() - this.resultStart) / 1100, 0, 1);
+        const e = k * k * (3 - 2 * k);
+        if (this.landMethod === 'salabre' && k < 1) {
+          const quay = new Vector3(LATERAL - 0.4, 2.7, 0.5);
+          const hoop = Vector3.Lerp(surf, quay, e).add(new Vector3(0, Math.sin(Math.PI * e) * 0.6, 0));
+          this.player.setNet(hoop);
+          squid = hoop.add(new Vector3(0, 0.05, 0));
+          bend = 0.15;
+        } else {
+          this.player.setNet(null);
+          squid = Vector3.Lerp(surf, hang, e).add(new Vector3(0, Math.sin(Math.PI * e) * 0.7, 0));
+          bend = 0.25 + (1 - e) * 0.45;
+        }
         end = squid;
-        bend = 0.25;
         break;
       }
       case 'landing': {
-        squid = new Vector3(LATERAL, 0.15 + Math.sin(performance.now() / 300) * 0.05, s.tip.x + 0.3);
+        squid = this.surfacePos();
         end = squid;
         bend = 0.45;
+        // Salabre bajando hasta meterse debajo de la captura.
+        if (this.netStart >= 0) {
+          const k = clamp((performance.now() - this.netStart) / 1400, 0, 1);
+          const e = k * k * (3 - 2 * k);
+          this.player.setNet(Vector3.Lerp(squid.add(new Vector3(-0.6, 2.4, -1)), squid.add(new Vector3(0, -0.12, 0)), e));
+        }
         const d = Vector3.Distance(tip, end);
         if (d > lead) knot = Vector3.Lerp(end, tip, lead / d);
         break;
