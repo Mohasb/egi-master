@@ -25,6 +25,8 @@ export interface Catch {
   x: number;
   depth: number;
   time: Date;
+  /** Calamar gigante (jefe). */
+  boss?: boolean;
 }
 
 export interface Mark {
@@ -42,7 +44,8 @@ export type SimEvent =
   | { type: 'jerk'; strength: number; effective: number }
   | { type: 'slackJerk' }
   | { type: 'bite'; weightG: number }
-  | { type: 'hooked'; auto: boolean; trash?: TrashId }
+  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean }
+  | { type: 'bossInk' }
   | { type: 'trashLost' }
   | { type: 'missed' }
   | { type: 'dropped' }
@@ -94,6 +97,14 @@ interface Fight {
   landT: number;
   /** Basura enganchada: peso muerto, ni corre ni se raja. */
   trash?: TrashId;
+  /** Lo bien clavado que está (1 = firme, 0 = se suelta). Baja fuera de la franja buena y se recupera dentro. */
+  hold: number;
+  lastBad: 'tear' | 'unhooked';
+  /** Calamar gigante (jefe): pelea más larga y dura. */
+  boss?: boolean;
+  /** Distancia al clavar (para las fases del jefe). */
+  startL: number;
+  inks: number;
 }
 
 const BASE_CAST = 42;
@@ -142,6 +153,10 @@ export class FishingSession {
   dragSlip = 0;
   /** Modo Arcade: en cada lance aparece un calamar con ganas y, si no clavas a tiempo, se clava solo. */
   arcade = false;
+  /** Lo bueno que es el sitio elegido en el muelle ahora mismo (≈0.7..1.4): más calamares y más grandes. */
+  spotBonus = 1;
+  /** Probabilidad de que lo que se clave sea un calamar gigante (jefe). */
+  bossChance = 0.035;
   private arcadeSpawned = false;
   /** Tutorial: cuando no es null, la pelea no puede rajar ni soltar al calamar. */
   forgiving = false;
@@ -330,6 +345,7 @@ export class FishingSession {
     const p = method === 'salabre' ? 0.96 : W <= 0.25 ? 0.97 : clamp(0.97 - (W - 0.25) * 0.9, 0.15, 0.97);
     const sq = this.fight.squid;
     const trash = this.fight.trash;
+    const boss = this.fight.boss;
     this.pop.remove(sq);
     this.fight = null;
     if (this.rng.chance(p)) {
@@ -341,6 +357,7 @@ export class FishingSession {
         x: this.lastHookX,
         depth: this.lastHookDepth,
         time: new Date(this.cond.time),
+        boss,
       };
       this.pendingCatch = c;
       if (!trash) this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
@@ -363,14 +380,38 @@ export class FishingSession {
 
   private startFight(sq: Squid, auto: boolean) {
     sq.state = 'hooked';
-    const W = sq.weightG / 1000;
     this.lastHookX = Math.round(this.jig.x * 10) / 10;
     this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
     // La carne del calamar aguanta poco: si tiras de más, le arrancas un brazo o el manto.
     // Al notar el anzuelo, lo primero que hace es una arrancada: canta el freno.
-    this.fight = { squid: sq, W, u: 0, uTarget: 0.5 + 0.9 * W, uT: this.rng.range(0.6, 1), T: 0.2, slackT: 0, overT: 0, tearLimit: (0.35 + 0.9 * W) * (1 + 0.1 * this.assist), landT: 0 };
+    // De vez en cuando, lo que se clava es un calamar gigante: el jefe del puerto.
+    const boss = !this.forgiving && !sq.tutorial && sq.species === 'loligo' && this.rng.chance(this.bossChance * this.spotBonus);
+    let W = sq.weightG / 1000;
+    if (boss) {
+      sq.weightG = Math.round(this.rng.range(2600, 3900));
+      W = sq.weightG / 1000;
+    }
+    this.fight = {
+      squid: sq,
+      W,
+      u: 0,
+      uTarget: 0.5 + 0.9 * Math.min(W, 1.6),
+      uT: this.rng.range(0.6, 1),
+      T: 0.2,
+      slackT: 0,
+      overT: 0,
+      tearLimit: (0.35 + 0.9 * W) * (1 + 0.1 * this.assist),
+      landT: 0,
+      hold: 1,
+      lastBad: 'unhooked',
+      boss,
+      startL: this.L,
+      inks: 0,
+    };
     this.phase = 'fight';
-    this.emit({ type: 'hooked', auto });
+    // En Arcade no hay que tocar el freno: se ajusta solo a lo que aguanta este calamar.
+    if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(this.fight.tearLimit * 0.8, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
+    this.emit({ type: 'hooked', auto, boss });
   }
 
   private hookTrash() {
@@ -385,7 +426,7 @@ export class FishingSession {
     this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
     const lineBreak = Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg);
     // Peso muerto que se arrastra un poco: no estira, pero si tiras de más se desprende o rompe.
-    this.fight = { squid: dummy, W, u: 0.05, uTarget: 0.05, uT: 1e9, T: 0.2, slackT: 0, overT: 0, tearLimit: Math.max(0.6, lineBreak * 0.5), landT: 0, trash: id };
+    this.fight = { squid: dummy, W, u: 0.05, uTarget: 0.05, uT: 1e9, T: 0.2, slackT: 0, overT: 0, tearLimit: Math.max(0.6, lineBreak * 0.5), landT: 0, trash: id, hold: 1, lastBad: 'unhooked', startL: this.L, inks: 0 };
     this.phase = 'fight';
     this.emit({ type: 'hooked', auto: true, trash: id });
   }
@@ -411,8 +452,8 @@ export class FishingSession {
     const env = {
       spot: this.spot,
       activity: {
-        loligo: speciesActivity(SPECIES.loligo, this.cond, this.spot),
-        alloteuthis: speciesActivity(SPECIES.alloteuthis, this.cond, this.spot) * this.cond.night,
+        loligo: speciesActivity(SPECIES.loligo, this.cond, this.spot) * this.spotBonus,
+        alloteuthis: speciesActivity(SPECIES.alloteuthis, this.cond, this.spot) * this.cond.night * this.spotBonus,
       },
       night: this.cond.night,
       clarity: this.cond.clarity,
@@ -524,7 +565,7 @@ export class FishingSession {
     // Arcade: un calamar decidido aparece en cuanto la jibionera lleva un poco cayendo.
     if (this.arcade && !this.arcadeSpawned && !this.forgiving && this.fallT > 1.5) {
       this.arcadeSpawned = true;
-      const w = Math.round(clamp(170 * Math.exp(0.6 * this.rng.gauss()), 60, 1400));
+      const w = Math.round(clamp(170 * this.spotBonus * Math.exp(0.6 * this.rng.gauss()), 60, 1400));
       this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', w, false);
     }
     if (this.reel > 0) this.L = Math.max(this.spot.tipH, this.L - this.reel * dt);
@@ -747,9 +788,9 @@ export class FishingSession {
     f.uT -= dt;
     if (f.uT <= 0) {
       const r = this.rng.next();
-      if (r < 0.3) {
+      if (r < (f.boss ? 0.38 : 0.3)) {
         // Arrancada (chorro de agua): estira y saca hilo si el freno cede.
-        f.uTarget = 0.5 + 0.9 * W;
+        f.uTarget = f.boss ? this.rng.range(1.2, 1.9) : 0.5 + 0.9 * W;
         f.uT = this.rng.range(0.7, 1.3);
         this.emit({ type: 'jet' });
       } else if (r < 0.55) {
@@ -779,7 +820,17 @@ export class FishingSession {
 
     if (this.phase === 'fight') {
       // En modo iniciado cada vuelta de manivela gana algo más de hilo: peleas más cortas en el móvil.
-      this.L = Math.max(this.spot.tipH + 0.5, this.L + (-R * (1 + 0.6 * this.assist) + slip) * dt);
+      // El jefe cuesta mucho más de acercar.
+      const gain = (1 + 0.6 * this.assist) * (f.boss ? 0.75 : 1);
+      this.L = Math.max(this.spot.tipH + 0.5, this.L + (-R * gain + slip) * dt);
+      // Jefe: al ir acercándolo suelta tinta y pega una arrancada brutal (dos veces).
+      if (f.boss && f.inks < 2 && this.L < f.startL * (f.inks === 0 ? 0.66 : 0.33)) {
+        f.inks++;
+        f.uTarget = 2.4;
+        f.uT = 1.6;
+        this.emit({ type: 'bossInk' });
+        this.emit({ type: 'jet' });
+      }
       const d = this.dist() || 1;
       const rx = (this.jig.x - this.tip.x) / d;
       const ry = (this.jig.y - this.tip.y) / d;
@@ -798,6 +849,7 @@ export class FishingSession {
       f.T = Math.min(f.T, f.tearLimit * 0.98);
       f.overT = 0;
       f.slackT = 0;
+      f.hold = 1;
     }
     if (f.T > lineBreak) {
       this.pop.remove(f.squid);
@@ -806,22 +858,23 @@ export class FishingSession {
       this.toIdle();
       return;
     }
-    if (f.T > f.tearLimit) {
-      f.overT += dt;
-      if (f.overT > 0.2 + 0.15 * this.assist) {
-        this.loseSquid('tear');
+    // Fuera de la franja buena se va soltando poco a poco (barra de agarre); dentro se recupera.
+    // Demasiada tensión le raja un brazo; hilo flojo y la jibionera (sin muerte) se sale.
+    const over = f.T > f.tearLimit;
+    const under = f.T < this.looseT(W) && !f.trash;
+    f.overT = over ? f.overT + dt : 0;
+    f.slackT = under ? f.slackT + dt : 0;
+    if (over || under) {
+      // Unas décimas de margen antes de empezar a perder agarre.
+      const grace = over ? f.overT > 0.15 : f.slackT > 0.25;
+      const drain = (this.arcade ? 0.2 : 0.38) * (1 - 0.3 * this.assist + 0.3) * (f.boss ? 1.15 : 1);
+      if (grace) f.hold -= drain * dt;
+      f.lastBad = over ? 'tear' : 'unhooked';
+      if (f.hold <= 0) {
+        this.loseSquid(f.lastBad);
         return;
       }
-    } else f.overT = Math.max(0, f.overT - dt);
-
-    // Hilo flojo: la jibionera no tiene muerte (sin arponcillo) y el calamar se suelta.
-    if (f.T < this.looseT(W) && !f.trash) {
-      f.slackT += dt;
-      if (f.slackT > 0.5 + 0.4 * this.assist && this.rng.chance((2 - this.assist) * dt)) {
-        this.loseSquid('unhooked');
-        return;
-      }
-    } else f.slackT = Math.max(0, f.slackT - dt * 2);
+    } else f.hold = Math.min(1, f.hold + (f.boss ? 0.08 : 0.14) * dt);
 
     if (this.phase === 'landing' && f.landT > 12 && this.rng.chance(dt * 0.3)) {
       this.loseSquid('unhooked');
@@ -875,6 +928,23 @@ export class FishingSession {
     const hi = (tgt - base) / k - u;
     // Puede bajar de cero: en una arrancada fuerte, lo bueno es soltar hilo.
     return { lo: Math.max(-MAX_LET_OUT, lo), hi: Math.max(-MAX_LET_OUT, hi) };
+  }
+
+  /** Agarre del calamar en la pelea (1 firme, 0 se suelta). */
+  get hookHold(): number {
+    return this.fight ? this.fight.hold : 1;
+  }
+
+  /** Progreso de la pelea (0 recién clavado, 1 en la superficie). */
+  get fightProgress(): number {
+    const f = this.fight;
+    if (!f) return 0;
+    const end = this.spot.tipH + 0.9;
+    return clamp(1 - (this.L - end) / Math.max(1, f.startL - end), 0, 1);
+  }
+
+  get isBoss(): boolean {
+    return !!this.fight?.boss;
   }
 
   /** Tensión normalizada 0..1+ respecto a lo que aguanta el calamar (para la barra). */

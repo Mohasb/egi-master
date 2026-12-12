@@ -27,7 +27,9 @@ export function starterBox(): Record<string, number> {
 }
 
 /** Doblones por una captura: más si es grande; soltar uno pequeño también se premia. */
-export function catchReward(weightG: number, keep: boolean, small: boolean): number {
+export function catchReward(weightG: number, keep: boolean, small: boolean, boss = false): number {
+  // El calamar gigante paga una fortuna (más aún si se suelta).
+  if (boss) return keep ? 220 : 280;
   const base = Math.round(6 + Math.min(60, weightG / 12));
   if (small) return keep ? 0 : 8;
   return keep ? base : base + 4;

@@ -57,8 +57,8 @@ const STEPS: Step[] = [
     id: 'knot',
     text: (k) =>
       k.s.knotToTip < 0
-        ? tx('¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Baja el carrete a la zona de <b>soltar</b>, debajo del cero, hasta que asome la starlite.', 'Blistering barnacles, too far! The knot is <b>inside the guides</b>. Drag the reel down into the <b>let out</b> zone, below zero, until the starlite shows.')
-        : tx('Primero, a preparar el abordaje. <b>Arrastra el carrete hacia arriba y mantén el dedo</b>: recoges cabo (al soltar vuelve a cero). Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera. Si te pasas, por debajo del cero se <b>suelta</b> hilo.', 'First, prepare for boarding. <b>Drag the reel up and keep your finger there</b>: you wind in line (let go and it returns to zero). Stop when the little green light (the <b>starlite</b>) is a hand span from the rod tip. If you overdo it, below zero you <b>let out</b> line.'),
+        ? tx('¡Rayos y centellas, te has pasado! El nudo está <b>dentro de las anillas</b>. Pulsa el carrete y <b>desliza hacia abajo</b> hasta que gire al revés (<b>soltar</b>), hasta que asome la starlite.', 'Blistering barnacles, too far! The knot is <b>inside the guides</b>. Hold the reel and <b>slide down</b> until it turns backwards (<b>let out</b>), until the starlite shows.')
+        : tx('Primero, a preparar el abordaje. <b>Mantén pulsado el carrete</b>: la manivela gira y recoges cabo; al soltar se para. Si deslizas arriba o abajo sin soltar, cambias la velocidad. Para cuando la lucecita verde (la <b>starlite</b>) quede a un palmo de la puntera.', 'First, prepare for boarding. <b>Hold the reel down</b>: the handle turns and you wind in line; let go and it stops. Slide up or down without letting go to change the speed. Stop when the little green light (the <b>starlite</b>) is a hand span from the rod tip.'),
     focus: (k) => ({ ids: ['reel'], hand: k.s.knotToTip < 0 ? 'down' : 'hold' }),
     allow: ['reel'],
     check: (k) => (k.s.knotToTip > 0.03 && k.s.knotToTip < 0.8 ? 'next' : null),
@@ -86,7 +86,7 @@ const STEPS: Step[] = [
   },
   {
     id: 'slack',
-    text: () => tx('¡Ese cabo cuelga como la vela de un barco fantasma! Sube un poco el carrete para <b>tensarlo</b>, sin pasarte.', 'That line hangs like the sail of a ghost ship! Push the reel up a little to <b>tighten it</b>, not too much.'),
+    text: () => tx('¡Ese cabo cuelga como la vela de un barco fantasma! Pulsa un momento el carrete para <b>tensarlo</b>, sin pasarte.', 'That line hangs like the sail of a ghost ship! Hold the reel for a moment to <b>tighten it</b>, not too much.'),
     focus: () => ({ ids: ['reel'], hand: 'hold' }),
     allow: ['reel'],
     enter: (k) => {
@@ -137,8 +137,8 @@ const STEPS: Step[] = [
   {
     id: 'fight',
     text: () =>
-      tx('¡Clavado, arrr! Mantén el dedo en el carrete dentro de la <b>franja verde</b>, que se mueve según lo que haga la bestia. Por debajo el cabo se afloja y se suelta (la jibionera no tiene muerte). Por encima le arrancas un brazo. Cuando <b>estire</b>, la franja baja: para, <b>suelta</b> hilo o abre el <b>freno</b> moviendo el dedo <b>a los lados</b>.', 'Hooked, arrr! Keep your finger on the reel inside the <b>green band</b>, which moves with what the beast does. Below it the line goes slack and it falls off (a jig has no barb). Above it you tear off an arm. When it <b>runs</b>, the band drops: stop, <b>let out</b> line or loosen the <b>drag</b> by moving your finger <b>sideways</b>.'),
-    focus: () => ({ ids: ['reel'], hand: 'hold' }),
+      tx('¡Clavado, arrr! Arriba tienes la barra de pelea: <b>mantén pulsado el carrete</b> y desliza arriba o abajo para que la rayita blanca quede en la <b>zona verde</b>, que se mueve según tire la bestia. A la izquierda el cabo se afloja y se suelta; a la derecha le arrancas un brazo. Si la zona se va a <b>soltar</b>, desliza abajo o deja de recoger.', 'Hooked, arrr! Up top is the fight bar: <b>hold the reel</b> and slide up or down to keep the white marker in the <b>green zone</b>, which moves as the beast pulls. To the left the line goes slack and it falls off; to the right you tear off an arm. If the zone moves to <b>let out</b>, slide down or stop reeling.'),
+    focus: () => ({ ids: ['reel', 'fightBar'], hand: 'hold' }),
     allow: ['reel', 'drag'],
     check: (k) => (k.s.phase === 'landing' ? 'next' : null),
   },

@@ -102,6 +102,14 @@
         <div class="row"><button id="timeCancel" class="small ghost" data-en="Cancel">Cancelar</button><button id="timeOk" class="small" data-en="Skip 1 h">Pasar 1 h</button></div>
       </div>
       <div id="status"></div>
+      <div id="fightBar" class="hidden" data-zone="good">
+        <div class="fb-head"><b id="fbName">Calamar</b><span class="fb-hold-l" data-en="grip">agarre</span><div class="fb-hold"><i id="fbHold"></i></div><span id="fbDist">0 m</span></div>
+        <div class="fb-track"><div class="fb-band"></div><div class="fb-zero"></div><div class="fb-needle"></div></div>
+        <div class="fb-foot"><span data-en="let out">soltar</span><b id="fbTxt">Bien</b><span data-en="fast">rápido</span></div>
+        <div class="fb-prog"><i id="fbProg"></i></div>
+      </div>
+      <div id="bossBanner" class="hidden"><small data-en="Legendary catch">Captura legendaria</small><b data-en="GIANT SQUID!">¡CALAMAR GIGANTE!</b></div>
+      <div id="inkFx"></div>
       <div id="toasts"></div>
 
       <div id="mentor" class="hidden">
@@ -120,11 +128,7 @@
         <canvas id="visorCanvas"></canvas>
       </div>
 
-      <div id="walk" class="hidden">
-        <button id="walkL" aria-label="Andar a la izquierda" data-en-title="Walk left"></button>
-        <span data-en="move">moverse</span>
-        <button id="walkR" aria-label="Andar a la derecha" data-en-title="Walk right"></button>
-      </div>
+      <button id="btnSpot" class="hidden" data-en="<span class='sp-ic'></span>Change spot"><span class="sp-ic"></span>Cambiar sitio</button>
       <div id="controls">
         <div id="actions">
           <button id="btnBreak" class="small danger hidden" data-en="Break off">Romper</button>
@@ -134,16 +138,33 @@
           <button id="btnJerk" data-en="Jerk">Tirón</button>
         </div>
         <div id="reelWrap">
-          <div id="reelGauge" class="hidden" data-zone="good"><div class="g-track"><div class="g-band"></div><div class="g-zero"></div><div class="g-needle"></div></div><span class="g-txt" data-en="Good">Bien</span></div>
-          <div id="tension" class="hidden"><div id="tensionFill"></div></div>
-          <div id="reel">
-            <div id="brake"><span class="b-l">−</span><div class="b-track"><div id="brakeFill"></div></div><span class="b-r">+</span><b id="brakeVal">0.5 kg</b></div>
-            <div id="reelOut"><span data-en="let out">soltar</span></div>
-            <div id="reelFill"></div>
-            <div id="reelBand" class="hidden"></div>
-            <div id="reelKnob"><span id="reelSpeed">0</span></div>
+          <button id="btnSide" class="icon round small-ic" title="Cambiar de lado" aria-label="Cambiar de lado" data-en-title="Switch side"></button>
+          <div class="reel-row">
+            <div id="tension" class="hidden"><div id="tensionFill"></div></div>
+            <div id="brakeV" class="hidden">
+              <small data-en="drag">freno</small>
+              <div class="bv-track"><div id="brakeFill"></div><div id="brakeKnob"></div></div>
+              <b id="brakeVal">0.5</b><small>kg</small>
+            </div>
+            <div id="reel">
+              <svg viewBox="0 0 140 140" aria-hidden="true">
+                <path class="arc-bg" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                <path id="reelArc" class="arc-in" pathLength="100" d="M70 8 A62 62 0 0 1 123.7 101" />
+                <path id="reelArcOut" class="arc-out" pathLength="100" d="M70 8 A62 62 0 0 0 16.3 101" />
+                <g id="reelNeedle"><path d="M70 2 L75 13 L65 13 Z" /></g>
+                <g id="reelSpool">
+                  <circle class="sp-rim" cx="70" cy="70" r="46" />
+                  <circle class="sp-line" cx="70" cy="70" r="38" />
+                  <circle class="sp-hub" cx="70" cy="70" r="15" />
+                  <path class="sp-spoke" d="M70 32 V55 M70 85 V108 M32 70 H55 M85 70 H108" />
+                  <path class="sp-arm" d="M70 70 L70 22" />
+                  <circle class="sp-knob" cx="70" cy="20" r="9" />
+                </g>
+              </svg>
+              <div class="reel-center"><b id="reelSpeed">0.7</b><small id="reelState">pulsa</small></div>
+            </div>
           </div>
-          <span class="reel-label" data-en="↕ reel · ↔ drag">↕ carrete · ↔ freno</span>
+          <span class="reel-label" data-en="hold to reel · ↕ speed">mantén para recoger · ↕ velocidad</span>
         </div>
       </div>
 
@@ -191,6 +212,19 @@
         <button id="onboardGo" class="big" disabled data-en="Go fishing!">¡A pescar!</button>
       </div>
     </div>
+
+    <div id="spotPicker" class="screen hidden">
+      <div class="sp-map"><canvas id="spotCanvas"></canvas>
+        <div class="sp-legend"><span id="spWind"></span><span id="spCur"></span></div>
+      </div>
+      <div class="sp-panel">
+        <small data-en="Choose your spot on the quay">Elige tu sitio en el muelle</small>
+        <h2 id="spName">-</h2>
+        <ul id="spHints"></ul>
+        <div class="row"><button id="spCancel" class="ghost" data-en="Back">Volver</button><button id="spGo" data-en="Fish here">Pescar aquí</button></div>
+      </div>
+    </div>
+    <div id="fade"></div>
 
     <div id="calib" class="screen hidden">
       <div class="calib-box">

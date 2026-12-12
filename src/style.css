@@ -494,42 +494,6 @@ button.danger {
   align-items: center;
   gap: 4px;
 }
-#reel {
-  position: relative;
-  width: 62px;
-  height: min(34vh, 220px);
-  border-radius: 31px;
-  background: rgba(8, 20, 30, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  overflow: hidden;
-  touch-action: none;
-}
-#reelFill {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0;
-  background: linear-gradient(0deg, rgba(79, 209, 165, 0.55), rgba(255, 209, 102, 0.55) 70%, rgba(255, 77, 109, 0.6));
-}
-#reelKnob {
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 5px;
-  height: 48px;
-  border-radius: 24px;
-  background: var(--accent);
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  font-size: 0.75rem;
-  pointer-events: none;
-}
 .reel-label {
   font-size: 0.6rem;
   font-weight: 800;
@@ -779,12 +743,6 @@ button.danger {
     height: min(70vh, 300px);
     bottom: calc(10px + var(--safe-b));
   }
-  #reel {
-    height: min(52vh, 200px);
-  }
-  #drag {
-    height: min(36vh, 140px);
-  }
   #status {
     top: calc(8px + var(--safe-t));
   }
@@ -794,57 +752,7 @@ button.danger {
 }
 
 /* ------------------------------------------------ freno (junto al carrete) */
-#dragWrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin-right: 12px; /* deja sitio a la barra de tensión del carrete */
-}
-.drag-val {
-  font-size: 0.68rem;
-  font-weight: 900;
-  color: #ffe6a6;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-}
-#drag {
-  position: relative;
-  width: 34px;
-  height: min(22vh, 140px);
-  border-radius: 17px;
-  background: rgba(8, 20, 30, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  overflow: hidden;
-  touch-action: none;
-}
-#dragFill {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(0deg, rgba(79, 209, 165, 0.35), rgba(255, 209, 102, 0.45) 45%, rgba(255, 77, 109, 0.55));
-}
-#dragKnob {
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  bottom: 3px;
-  height: 22px;
-  border-radius: 11px;
-  background: #ffd166;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
-  pointer-events: none;
-}
 /* El freno está soltando hilo: chirría. */
-#dragWrap.slipping #dragKnob {
-  animation: slip 0.12s linear infinite alternate;
-  background: #ff9f5a;
-}
-#dragWrap.slipping .drag-val {
-  color: #ff9f5a;
-}
 @keyframes slip {
   from { margin-bottom: -1px; }
   to { margin-bottom: 1px; }
@@ -859,12 +767,6 @@ button.danger {
 }
 
 /* ------------------------------------------------ tutorial guiado */
-#hud.tut-lock #controls button:not(.tut-focus),
-#hud.tut-lock #reel:not(.tut-focus),
-#hud.tut-lock #drag:not(.tut-focus) {
-  opacity: 0.4;
-  filter: saturate(0.4);
-}
 .tut-focus {
   outline: 3px solid #fff3c4;
   outline-offset: 3px;
@@ -919,29 +821,6 @@ button.danger {
 }
 
 /* ------------------------------------------------ franja buena del carrete en la pelea */
-#reelBand {
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  border-radius: 26px;
-  background: rgba(79, 209, 165, 0.32);
-  border: 2px solid rgba(79, 209, 165, 0.9);
-  box-shadow: 0 0 14px rgba(79, 209, 165, 0.45);
-  pointer-events: none;
-}
-#reelKnob {
-  transition: background 0.15s;
-}
-#reelKnob.good {
-  background: #2fb489;
-}
-#reelKnob.under {
-  background: #e0a526;
-}
-#reelKnob.over {
-  background: #e0334f;
-  animation: slip 0.1s linear infinite alternate;
-}
 
 #btnStartMotion small {
   display: block;
@@ -998,32 +877,6 @@ button.danger {
 }
 
 /* ------------------------------------------------ zona de soltar hilo (debajo del cero del carrete) */
-#reelOut {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: repeating-linear-gradient(135deg, rgba(90, 160, 255, 0.22) 0 6px, rgba(90, 160, 255, 0.08) 6px 12px);
-  border-top: 2px dashed rgba(140, 190, 255, 0.6);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-}
-#reelOut span {
-  font-size: 0.55rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #bcd8ff;
-  margin-bottom: 4px;
-}
-#reelOut.on {
-  background: repeating-linear-gradient(135deg, rgba(90, 160, 255, 0.5) 0 6px, rgba(90, 160, 255, 0.2) 6px 12px);
-}
-#reelKnob.out {
-  background: #4d8fe8;
-}
 #tutHand.hand-down {
   animation: handDown 1.8s ease-in-out infinite;
 }
@@ -1140,10 +993,6 @@ body.zurdo #controls {
 }
 body.zurdo #actions {
   align-items: flex-start;
-}
-body.zurdo #dragWrap {
-  margin-right: 0;
-  margin-left: 12px;
 }
 body.zurdo #tension {
   left: auto;
@@ -1297,65 +1146,6 @@ button.wide {
 }
 
 /* ------------------------------------------------ medidor de la pelea (encima del carrete, fuera del pulgar) */
-#reelGauge {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  width: min(190px, 46vw);
-  padding: 6px 8px 5px;
-  border-radius: 12px;
-  background: rgba(8, 20, 30, 0.7);
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  pointer-events: none;
-}
-#reelGauge .g-track {
-  position: relative;
-  height: 16px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, rgba(255, 209, 102, 0.35), rgba(255, 77, 109, 0.45));
-  overflow: hidden;
-}
-#reelGauge .g-band {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: rgba(79, 209, 120, 0.9);
-  border-radius: 6px;
-  transition: none;
-}
-#reelGauge .g-zero {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 33.3%;
-  width: 2px;
-  background: rgba(255, 255, 255, 0.5);
-}
-#reelGauge .g-needle {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 6px;
-  margin-left: -3px;
-  border-radius: 3px;
-  background: #fff;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
-}
-#reelGauge .g-txt {
-  display: block;
-  text-align: center;
-  font-size: 0.8rem;
-  font-weight: 900;
-  margin-top: 3px;
-}
-#reelGauge[data-zone='good'] .g-txt { color: #7ef0a0; }
-#reelGauge[data-zone='under'] .g-txt { color: #ffd166; }
-#reelGauge[data-zone='over'] .g-txt { color: #ff6b81; }
-#reelGauge[data-zone='over'] { border-color: #ff6b81; }
-body.zurdo #reelGauge { right: auto; left: 0; }
-#reelKnob.held {
-  box-shadow: 0 0 0 3px #fff, 0 2px 0 rgba(0, 0, 0, 0.3);
-}
 
 /* ------------------------------------------------ caja, tienda y cuaderno */
 .price {
@@ -1638,76 +1428,6 @@ body.zurdo #reelGauge { right: auto; left: 0; }
 }
 
 /* ------------------------------------------------ mando único (carrete ↕ y freno ↔) */
-#reel {
-  width: 116px;
-  height: min(38vh, 250px);
-  border-radius: 22px;
-  background: var(--panel);
-  border: 1.5px solid var(--gold-soft);
-  box-shadow: var(--panel-shadow);
-}
-#reelKnob {
-  left: 50%;
-  right: auto;
-  width: 64px;
-  margin-left: -32px;
-  height: 52px;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #ffab6b, var(--accent));
-  border: 2px solid rgba(255, 255, 255, 0.5);
-}
-#brake {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  right: 6px;
-  height: 30px;
-  display: grid;
-  grid-template-columns: 12px 1fr 12px;
-  grid-template-rows: 1fr auto;
-  align-items: center;
-  column-gap: 3px;
-  padding: 3px 4px 2px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.35);
-  z-index: 2;
-  pointer-events: none;
-}
-#brake .b-l,
-#brake .b-r {
-  font-weight: 900;
-  font-size: 0.8rem;
-  text-align: center;
-  color: var(--muted);
-}
-#brake .b-track {
-  height: 7px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-}
-#brakeFill {
-  height: 100%;
-  width: 20%;
-  border-radius: 7px;
-  background: linear-gradient(90deg, #4fd1a5, #ffd166 55%, #ff4d6d);
-}
-#brakeVal {
-  grid-column: 1 / 4;
-  text-align: center;
-  font-size: 0.6rem;
-  font-weight: 900;
-  color: #ffe6a6;
-  line-height: 1;
-}
-#brake.touching {
-  background: rgba(232, 182, 76, 0.28);
-  box-shadow: 0 0 0 1.5px var(--gold);
-}
-#brake.slipping #brakeVal {
-  color: #ff9f5a;
-  animation: slip 0.12s linear infinite alternate;
-}
 .reel-label {
   font-size: 0.58rem !important;
   letter-spacing: 0.04em;
@@ -1726,15 +1446,6 @@ body.zurdo #reelGauge { right: auto; left: 0; }
   #visor {
     width: min(calc(100vw - 236px - var(--safe-l) - var(--safe-r)), 300px);
   }
-}
-@media (orientation: landscape) and (max-height: 600px) {
-  #reel {
-    height: min(60vh, 210px);
-  }
-}
-#reelGauge {
-  background: var(--panel);
-  border-color: var(--gold-soft);
 }
 
 /* ------------------------------------------------ menú con aspecto de juego */
@@ -1875,52 +1586,741 @@ button.round {
 }
 
 /* ---- moverse por el muelle ---- */
-#walk {
+
+/* ================================================ carrete simulado */
+#reelWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+body.zurdo #reelWrap {
+  align-items: flex-start;
+}
+.reel-row {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+body.zurdo .reel-row {
+  flex-direction: row-reverse;
+}
+#reel {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: radial-gradient(circle at 50% 40%, rgba(30, 58, 84, 0.92), rgba(8, 18, 28, 0.92) 72%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(255, 201, 77, 0.45);
+  transition: transform 0.1s, box-shadow 0.2s;
+}
+#reel svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#reel .arc-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+#reel .arc-in,
+#reel .arc-out {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+#reel .arc-in {
+  stroke: #4fd1a5;
+}
+#reel .arc-out {
+  stroke: #ffb347;
+}
+#reelNeedle {
+  transform-box: view-box;
+  transform-origin: 70px 70px;
+  fill: #fff;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+#reelSpool {
+  transform-box: view-box;
+  transform-origin: 70px 70px;
+}
+#reelSpool .sp-rim {
+  fill: #c9ced4;
+  stroke: #7d858d;
+  stroke-width: 3;
+}
+#reelSpool .sp-line {
+  fill: #2e7d4f;
+  stroke: rgba(0, 0, 0, 0.25);
+  stroke-width: 6;
+  stroke-dasharray: 2 3;
+}
+#reelSpool .sp-hub {
+  fill: #e9edf0;
+  stroke: #8a939b;
+  stroke-width: 2;
+}
+#reelSpool .sp-spoke {
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+#reelSpool .sp-arm {
+  stroke: #2b2f33;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+#reelSpool .sp-knob {
+  fill: #ff8a3d;
+  stroke: #6b2d0a;
+  stroke-width: 2;
+}
+.reel-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 18, 28, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+.reel-center b {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1;
+}
+.reel-center small {
+  font-size: 0.5rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-soft);
+}
+#reel.pressing {
+  transform: scale(0.97);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 0 0 3px #4fd1a5, 0 0 22px rgba(79, 209, 165, 0.35);
+}
+#reel.out.pressing {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 0 0 3px #ffb347, 0 0 22px rgba(255, 179, 71, 0.35);
+}
+#reel.over.pressing,
+#reel.over {
+  box-shadow: inset 0 0 0 3px #ff4d6d, 0 0 26px rgba(255, 77, 109, 0.5);
+}
+#reel.under {
+  box-shadow: inset 0 0 0 3px #ffd166, 0 0 20px rgba(255, 209, 102, 0.35);
+}
+#reel.good.pressing {
+  box-shadow: inset 0 0 0 3px #4fd1a5, 0 0 26px rgba(79, 209, 165, 0.55);
+}
+.reel-label {
+  font-size: 0.56rem;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  align-self: center;
+}
+#btnSide {
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1.5px solid var(--gold-soft);
+  color: var(--gold-soft);
+  box-shadow: var(--panel-shadow);
+}
+#btnSide svg {
+  width: 20px;
+  height: 20px;
+}
+#tension {
+  left: -16px;
+  top: 0;
+  bottom: 0;
+}
+body.zurdo #tension {
+  left: auto;
+  right: -16px;
+}
+
+/* ---- freno vertical (Realista) ---- */
+#brakeV {
+  width: 40px;
+  height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 0;
+  border-radius: 20px;
+  background: var(--panel);
+  border: 1.5px solid var(--gold-soft);
+  box-shadow: var(--panel-shadow);
+  touch-action: none;
+}
+#brakeV small {
+  font-size: 0.5rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+#brakeV b {
+  font-size: 0.72rem;
+  color: #fff;
+  line-height: 1;
+}
+.bv-track {
+  position: relative;
+  flex: 1;
+  width: 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+#brakeFill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: linear-gradient(0deg, #4fd1a5, #ffd166 70%, #ff6b81);
+}
+#brakeKnob {
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 18px;
+  margin-left: -11px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #ffe39a, #d9a23a);
+  border: 1.5px solid #6b4a12;
+}
+#brakeV.slipping #brakeKnob {
+  animation: slip 0.12s linear infinite alternate;
+}
+@keyframes slip {
+  from { transform: translateY(-1px); }
+  to { transform: translateY(1px); }
+}
+
+/* ---- cambiar sitio ---- */
+#btnSpot {
   position: absolute;
   left: calc(8px + var(--safe-l));
   bottom: calc(22px + var(--safe-b) + min(calc(100vw - 236px - var(--safe-l) - var(--safe-r)), 300px) * 0.573);
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px;
+  padding: 8px 14px 8px 8px;
   border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
   background: var(--panel);
+  color: #fff;
+  border: 1.5px solid var(--gold-soft);
   box-shadow: var(--panel-shadow);
-  border: 1px solid rgba(255, 210, 120, 0.35);
 }
-#walk span {
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--gold-soft);
-  font-weight: 700;
-}
-#walk button {
-  width: 44px;
-  height: 44px;
+#btnSpot .sp-ic {
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  padding: 0;
   display: grid;
   place-items: center;
   background: radial-gradient(circle at 35% 30%, #ffe39a, #d9a23a 60%, #9c6a1c);
-  border: none;
   color: #3a2508;
-  touch-action: none;
 }
-#walk button:active {
-  transform: scale(0.92);
+#btnSpot .sp-ic svg {
+  width: 18px;
+  height: 18px;
 }
-#walk button svg {
-  width: 22px;
-  height: 22px;
-}
-#walkL svg {
-  transform: rotate(-90deg);
-}
-#walkR svg {
-  transform: rotate(90deg);
-}
-body.zurdo #walk {
+body.zurdo #btnSpot {
   left: auto;
   right: calc(8px + var(--safe-r));
+}
+
+/* ================================================ barra de pelea (arriba) */
+#fightBar {
+  position: absolute;
+  left: 50%;
+  top: calc(10px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(calc(100vw - 20px), 560px);
+  padding: 8px 12px 10px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(20, 40, 60, 0.94), rgba(8, 18, 28, 0.94));
+  border: 2px solid var(--gold-soft);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  z-index: 6;
+  pointer-events: none;
+}
+.fb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 6px;
+}
+.fb-head b {
+  color: #fff;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.fb-hold-l {
+  margin-left: auto;
+  font-size: 0.56rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+.fb-hold {
+  width: 90px;
+  height: 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+#fbHold {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #4fd1a5, #7ef0a0);
+  transition: width 0.15s;
+}
+#fbHold.low {
+  background: #ff4d6d;
+  animation: blink 0.4s infinite alternate;
+}
+@keyframes blink {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+#fbDist {
+  font-weight: 900;
+  color: #fff;
+  min-width: 38px;
+  text-align: right;
+}
+.fb-track {
+  position: relative;
+  height: 26px;
+  border-radius: 13px;
+  background: linear-gradient(90deg, rgba(255, 179, 71, 0.25), rgba(255, 255, 255, 0.08) 30%, rgba(255, 77, 109, 0.22));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.fb-band {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #7ef0a0, #2fb07c);
+  box-shadow: 0 0 14px rgba(79, 209, 165, 0.7);
+}
+.fb-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.fb-needle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff, 0 0 0 2px rgba(0, 0, 0, 0.5);
+  transition: left 0.08s linear;
+}
+.fb-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.55rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#fbTxt {
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+#fightBar[data-zone='good'] #fbTxt { color: #7ef0a0; }
+#fightBar[data-zone='under'] #fbTxt { color: #ffd166; }
+#fightBar[data-zone='over'] #fbTxt { color: #ff6b81; }
+#fightBar[data-zone='over'] { border-color: #ff6b81; }
+.fb-prog {
+  margin-top: 6px;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+#fbProg {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+#fightBar.boss {
+  border-color: #ff4d6d;
+  background: linear-gradient(180deg, rgba(70, 14, 30, 0.95), rgba(18, 6, 12, 0.95));
+  box-shadow: 0 0 30px rgba(255, 77, 109, 0.45);
+}
+#fightBar.boss .fb-head b {
+  color: #ffc94d;
+}
+
+/* ================================================ pelea: pantalla limpia y con tensión */
+body.fighting #info,
+body.fighting #topButtons,
+body.fighting #status,
+body.fighting #visor,
+body.fighting #actions,
+body.fighting #btnSpot,
+body.fighting #btnSide,
+body.fighting .reel-label {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+#hud::before,
+#hud::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  background: #000;
+  z-index: 4;
+  pointer-events: none;
+  transition: height 0.4s ease;
+}
+#hud::before {
+  top: 0;
+}
+#hud::after {
+  bottom: 0;
+}
+body.fighting #hud::before,
+body.fighting #hud::after {
+  height: 4vh;
+}
+body.fighting #scene {
+  filter: saturate(1.15) contrast(1.05);
+}
+body.fighting #biteFlash {
+  opacity: 1;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 40, 70, calc(var(--fight-t) * 0.45)) 100%);
+}
+body.boss-fight #hud::before,
+body.boss-fight #hud::after {
+  height: 7vh;
+}
+body.shake #hud,
+body.shake #scene {
+  animation: shake 0.7s;
+}
+@keyframes shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-8px, 4px); }
+  30% { transform: translate(7px, -5px); }
+  45% { transform: translate(-6px, -3px); }
+  60% { transform: translate(5px, 4px); }
+  75% { transform: translate(-3px, 2px); }
+}
+#bossBanner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 38%;
+  z-index: 8;
+  text-align: center;
+  pointer-events: none;
+}
+#bossBanner small {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #ffc94d;
+}
+#bossBanner b {
+  display: block;
+  font-size: clamp(2rem, 10vw, 3.6rem);
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: -0.02em;
+  text-shadow: 0 0 30px rgba(255, 77, 109, 0.9), 0 4px 0 #7a0f24;
+}
+#bossBanner.show {
+  animation: bossIn 2.6s ease forwards;
+}
+@keyframes bossIn {
+  0% { opacity: 0; transform: scale(2.2); }
+  12% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(0.96); }
+}
+#inkFx {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 60%, rgba(12, 6, 20, 0.96) 0%, rgba(30, 10, 40, 0.85) 35%, rgba(20, 8, 30, 0) 75%);
+}
+#inkFx.on {
+  animation: ink 2.2s ease-out forwards;
+}
+@keyframes ink {
+  0% { opacity: 0; transform: scale(0.3); }
+  15% { opacity: 1; transform: scale(1.1); }
+  60% { opacity: 0.8; }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+#fade {
+  position: fixed;
+  inset: 0;
+  background: #02070c;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s;
+  z-index: 60;
+}
+#fade.on {
+  opacity: 1;
+}
+.legend-tag {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #3a2508;
+  background: linear-gradient(90deg, #ffe39a, #ffc94d, #ffe39a);
+  box-shadow: 0 0 20px rgba(255, 201, 77, 0.6);
+}
+.card-art.boss svg {
+  filter: drop-shadow(0 0 16px rgba(255, 77, 109, 0.8)) hue-rotate(-20deg) saturate(1.4);
+  transform: scale(1.15);
+}
+
+/* ================================================ vista aérea para elegir sitio */
+#spotPicker {
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  text-align: left;
+  background: #071521;
+}
+#spotPicker .sp-map {
+  width: 100%;
+}
+#controls {
+  z-index: 7;
+}
+#spotPicker.hidden {
+  display: none;
+}
+.sp-map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+#spotCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.sp-legend {
+  position: absolute;
+  left: calc(10px + var(--safe-l));
+  top: calc(10px + var(--safe-t));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.sp-legend span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: #fff;
+  background: rgba(8, 20, 30, 0.75);
+  border: 1px solid rgba(255, 201, 77, 0.4);
+}
+.sp-legend b {
+  color: var(--gold-soft);
+}
+.sp-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+.sp-legend .sw {
+  background: #fff;
+}
+.sp-legend .sc {
+  background: #9fdcff;
+}
+.sp-panel {
+  padding: 14px 18px calc(16px + var(--safe-b));
+  background: linear-gradient(180deg, #16314a, #0a1724);
+  border-top: 2px solid var(--gold-soft);
+}
+.sp-panel > small {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+.sp-panel h2 {
+  margin: 4px 0 6px;
+  font-size: 1.25rem;
+}
+#spHints {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  color: #d6e4ec;
+  min-height: 2.6em;
+}
+.sp-panel .row {
+  display: flex;
+  gap: 10px;
+}
+.sp-panel .row button {
+  flex: 1;
+}
+
+/* ================================================ apaisado */
+@media (orientation: landscape) {
+  #spotPicker {
+    flex-direction: row;
+  }
+  .sp-panel {
+    width: min(320px, 38vw);
+    border-top: none;
+    border-left: 2px solid var(--gold-soft);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: calc(14px + var(--safe-t)) calc(16px + var(--safe-r)) 14px 18px;
+  }
+  #fightBar {
+    width: min(calc(100vw - 280px), 520px);
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #reel {
+    width: 118px;
+    height: 118px;
+  }
+  .reel-center {
+    width: 46px;
+    height: 46px;
+  }
+  #brakeV {
+    height: 118px;
+  }
+  #visor {
+    width: min(30vw, 260px);
+  }
+  #btnSpot {
+    bottom: calc(18px + var(--safe-b) + min(30vw, 260px) * 0.573);
+  }
+  .reel-label {
+    display: none;
+  }
+  #fightBar {
+    padding: 5px 10px 6px;
+  }
+  .fb-track {
+    height: 20px;
+  }
+  body.fighting #hud::before,
+  body.fighting #hud::after {
+    height: 2vh;
+  }
+}
+
+/* ---- reparto en vertical: botones encima del carrete, visor a la izquierda ---- */
+body {
+  --ctl-w: 152px;
+}
+body.with-brake {
+  --ctl-w: 200px;
+}
+@media (orientation: portrait) {
+  #controls {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  body.zurdo #controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #actions {
+    flex-direction: row;
+    flex-wrap: wrap-reverse;
+    justify-content: flex-end;
+    width: auto;
+    max-width: var(--ctl-w);
+    gap: 6px;
+  }
+  body.zurdo #actions {
+    justify-content: flex-start;
+  }
+  #actions button {
+    flex: 0 0 auto;
+    min-width: 70px;
+  }
+  #visor {
+    width: min(calc(100vw - var(--ctl-w) - 28px - var(--safe-l) - var(--safe-r)), 300px);
+  }
+  #btnSpot {
+    bottom: calc(22px + var(--safe-b) + min(calc(100vw - var(--ctl-w) - 28px - var(--safe-l) - var(--safe-r)), 300px) * 0.573);
+  }
 }

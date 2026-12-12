@@ -305,11 +305,12 @@ export function showCatchCard(c: Catch, onDecide: (keep: boolean) => void) {
   const sp = SPECIES[c.species];
   const small = c.weightG < sp.goodPracticeMinG;
   const illegal = sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value;
-  const rk = catchReward(c.weightG, true, small || illegal);
-  const rr = catchReward(c.weightG, false, small || illegal);
+  const rk = catchReward(c.weightG, true, small || illegal, c.boss);
+  const rr = catchReward(c.weightG, false, small || illegal, c.boss);
   panel.innerHTML = `
-    <div class="card-art">${speciesArt(c.species)}</div>
-    <h2>${sp.common}</h2>
+    ${c.boss ? `<div class="legend-tag">${tx("Captura legendaria", "Legendary catch")}</div>` : ""}
+    <div class="card-art ${c.boss ? "boss" : ""}">${speciesArt(c.species)}</div>
+    <h2>${c.boss ? tx("El Kraken del puerto", "The Harbour Kraken") : sp.common}</h2>
     <p class="latin">${sp.latin}</p>
     <div class="stats">
       <div class="stat"><b>${c.weightG} g</b>${tx("<small>peso</small>", "<small>weight</small>")}</div>

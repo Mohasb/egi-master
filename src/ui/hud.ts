@@ -17,9 +17,8 @@ export class Hud {
   readonly btnCam = $<HTMLButtonElement>('btnCam');
   readonly btnTime = $<HTMLButtonElement>('btnTime');
   readonly btnReelAll = $<HTMLButtonElement>('btnReelAll');
-  readonly walk = $('walk');
-  readonly walkL = $<HTMLButtonElement>('walkL');
-  readonly walkR = $<HTMLButtonElement>('walkR');
+  readonly btnSpot = $<HTMLButtonElement>('btnSpot');
+  readonly btnSide = $<HTMLButtonElement>('btnSide');
   private timePop = $('timePop');
   onSkipHour: (() => void) | null = null;
   private moonKey = -1;

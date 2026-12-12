@@ -14,7 +14,9 @@ import { VisorView } from './render/visor';
 import { Knowledge } from './sim/knowledge';
 import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
-import { ReelPad, SwipeInput } from './input/touch';
+import { ReelSpin, FightBar, SwipeInput } from './input/touch';
+import { SpotPicker } from './ui/spotPicker';
+import { placeInfo, QUAY_PLACES } from './sim/quay';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
 import { Menu, showCatchCard, showTrashCard } from './ui/menu';
@@ -27,8 +29,6 @@ import { ICON } from './ui/icons';
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
 /** Dónde está el pescador al empezar; se mueve por el muelle entre los vecinos. */
 const STAND = new Vector3(0, 2.25, -0.6);
-const WALK_MIN = -8;
-const WALK_MAX = 9;
 const AIM_MAX = 0.85;
 /** Distancia a la que se dibuja la marca de apuntar. */
 const AIM_PREVIEW_M = 24;
@@ -59,14 +59,15 @@ export class Game {
   private waveReply = 0;
   /** Posición a lo largo del muelle y dirección de lance (rad, + derecha). */
   private walkX = 0;
-  private walkDir = 0;
   private aim = 0;
   private aimView = 0;
   private aimPreview: number | null = null;
   private aimMarker!: Mesh;
+  private fightBar!: FightBar;
+  private picker = new SpotPicker();
   private aimMat!: StandardMaterial;
   private visor: VisorView;
-  private reel: ReelPad;
+  private reel: ReelSpin;
   /** Lo que el pescador sabe del fondo de este sitio. */
   readonly knowledge: Knowledge;
   private lastClickTurn = 0;
@@ -135,7 +136,8 @@ export class Game {
     document.addEventListener('pointerdown', () => (this.idleT = 0), true);
 
     this.visor = new VisorView(this.hud.visorCanvas);
-    this.reel = new ReelPad(this.hud.reel, save.tackle.drag);
+    this.reel = new ReelSpin(this.hud.reel, save.tackle.drag);
+    this.fightBar = new FightBar(this.reel.maxSpeed);
     this.reel.onDragChange = (kg) => {
       this.vibrate(6);
       this.save.tackle.drag = kg;
@@ -221,6 +223,45 @@ export class Game {
   beginPlay() {
     this.started = true;
     this.hud.show();
+    // Antes de empezar, vista aérea para elegir sitio (no en el tutorial, que ya tiene bastante).
+    if (this.save.tutorialDone) this.openSpotPicker();
+  }
+
+  /** Vista aérea del puerto: el jugador elige en qué puesto del muelle se pone. */
+  openSpotPicker() {
+    if (this.session.phase !== 'idle' || this.picker.isOpen) return;
+    this.paused = true;
+    this.picker.open({
+      cond: this.cond,
+      spot: PORT_SPOT,
+      npcs: this.npcs.map((n) => n.angler.root.position.x),
+      current: this.walkX,
+      onPick: (x) => {
+        this.paused = false;
+        this.moveTo(x);
+      },
+      onClose: () => (this.paused = false),
+    });
+  }
+
+  /** Se cambia de puesto con un fundido (sin animación de andar). */
+  private moveTo(x: number) {
+    const fade = document.getElementById('fade')!;
+    fade.classList.add('on');
+    setTimeout(() => {
+      this.walkX = x;
+      this.aim = this.aimView = 0;
+      this.player.root.position.x = STAND.x + x;
+      this.updateSpotBonus();
+      this.snapCam = true;
+      const name = QUAY_PLACES.find((p) => p.x === x)?.name;
+      if (name) this.hud.toast(name, '', 1800);
+      fade.classList.remove('on');
+    }, 350);
+  }
+
+  private updateSpotBonus() {
+    this.session.spotBonus = placeInfo(this.walkX, this.cond, PORT_SPOT).score;
   }
 
   toast(msg: string, kind: '' | 'good' | 'bad' | 'warn' = '', ms = 3000) {
@@ -269,6 +310,8 @@ export class Game {
     this.session.assist = st.mode === 'arcade' ? 1 : 0.35;
     this.session.arcade = st.mode === 'arcade';
     document.body.classList.toggle('zurdo', st.hand === 'izquierda');
+    // El freno solo se toca en Realista; en Arcade se ajusta solo.
+    this.reel.showBrake = st.mode === 'realista';
     this.hud.setMotionMode(this.useMotion);
     writeSave(this.save);
   }
@@ -302,24 +345,15 @@ export class Game {
         this.doCast(power);
       } else this.doJerk(power);
     };
-    // Andar por el muelle (manteniendo pulsado).
-    this.hud.walkL.innerHTML = ICON.arrow;
-    this.hud.walkR.innerHTML = ICON.arrow;
-    const hold = (b: HTMLElement, dir: number) => {
-      b.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.walkDir = dir;
-        b.setPointerCapture(e.pointerId);
-      });
-      const stop = () => {
-        if (this.walkDir === dir) this.walkDir = 0;
-      };
-      b.addEventListener('pointerup', stop);
-      b.addEventListener('pointercancel', stop);
-      b.addEventListener('lostpointercapture', stop);
-    };
-    hold(this.hud.walkL, -1);
-    hold(this.hud.walkR, 1);
+    // Cambiar de sitio (vista aérea) y cambiar los controles de lado sin entrar en Ajustes.
+    this.hud.btnSpot.querySelector('.sp-ic')!.innerHTML = ICON.map;
+    this.hud.btnSpot.addEventListener('click', () => this.openSpotPicker());
+    this.hud.btnSide.innerHTML = ICON.swap;
+    this.hud.btnSide.addEventListener('click', () => {
+      this.save.settings.hand = this.save.settings.hand === 'izquierda' ? 'derecha' : 'izquierda';
+      this.applySettings();
+      this.hud.toast(this.save.settings.hand === 'izquierda' ? tx('Controles a la izquierda', 'Controls on the left') : tx('Controles a la derecha', 'Controls on the right'), '', 1400);
+    });
 
     this.hud.btnJerk.addEventListener('click', () => this.doJerk(0.65));
     this.hud.btnBreak.addEventListener('click', () => s.breakOff());
@@ -445,6 +479,7 @@ export class Game {
     this.hud.setClock(this.gameTime);
     this.hud.setWind(windName(this.cond.windFrom), this.cond.windKn, this.cond.windFrom, PORT_SPOT.facing);
     this.hud.setMoon(this.cond.moonPhase);
+    if (this.walkX !== undefined) this.updateSpotBonus();
   }
 
   start() {
@@ -466,11 +501,11 @@ export class Game {
         this.refreshConditions();
       }
 
-      if (!this.tutorial.allows('reel') && this.reel.value > 0) this.reel.value = 0;
+      if (!this.tutorial.allows('reel') && this.reel.active) this.reel.stop();
       let speed = this.reel.update(dt);
       // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
       if (this.reelAll) {
-        if (s.phase !== 'fishing' || s.snag || s.grabbed || this.reel.value !== 0) this.reelAll = false;
+        if (s.phase !== 'fishing' || s.snag || s.grabbed || this.reel.active) this.reelAll = false;
         else {
           speed = 6;
           this.reel.turns += (speed / 0.75) * dt;
@@ -522,7 +557,7 @@ export class Game {
       if (this.waveReply > 0.9 && this.waveReply - dt <= 0.9) this.npcs[0]?.angler.wave(1);
     } else this.waveReply = 0;
     this.visor.draw(dt, s, this.knowledge);
-    this.updateStatus();
+    this.updateStatus(dt);
   }
 
   private vibrate(pattern: number | number[]) {
@@ -596,9 +631,30 @@ export class Game {
           h.toast(tx('Algo pesa... pero no tira. ¿Basura del fondo?', 'Something heavy... but it does not pull. Rubbish from the bottom?'), 'warn', 2600);
           break;
         }
-        h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good');
+        if (e.boss) {
+          // Jefe: aviso a pantalla completa, temblor y vibración larga.
+          const b = document.getElementById('bossBanner')!;
+          b.classList.remove('hidden', 'show');
+          void b.offsetWidth;
+          b.classList.add('show');
+          setTimeout(() => b.classList.add('hidden'), 2600);
+          document.body.classList.add('shake');
+          setTimeout(() => document.body.classList.remove('shake'), 700);
+          this.vibrate([200, 80, 200, 80, 300]);
+          this.player.setCatchModel('squid', this.session.fight?.squid.weightG);
+        } else h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good');
         this.visor.ink(this.session.jig.x, this.session.jig.y);
         break;
+      case 'bossInk': {
+        // Nube de tinta que tapa la pantalla un momento y arrancada brutal.
+        const fx = document.getElementById('inkFx')!;
+        fx.classList.remove('on');
+        void fx.offsetWidth;
+        fx.classList.add('on');
+        h.toast(tx('¡Tinta! ¡Va a estirar fuerte!', 'Ink! It is about to run hard!'), 'bad', 2200);
+        this.vibrate([80, 40, 160]);
+        break;
+      }
       case 'missed':
         this.audio.lost();
         h.toast('Fallada...', 'bad');
@@ -667,7 +723,7 @@ export class Game {
             this.applyRep(ch);
             const sp = SPECIES[c.species];
             const small = c.weightG < sp.goodPracticeMinG || (sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value);
-            this.earn(catchReward(c.weightG, keep, small), keep ? tx('captura', 'catch') : small ? tx('buena práctica', 'good practice') : tx('captura y suelta', 'catch and release'));
+            this.earn(catchReward(c.weightG, keep, small, c.boss), c.boss ? tx("¡el Kraken del puerto!", "the Harbour Kraken!") : keep ? tx('captura', 'catch') : small ? tx('buena práctica', 'good practice') : tx('captura y suelta', 'catch and release'));
             this.save.catches.push(c);
             writeSave(this.save);
             this.session.finishCatch();
@@ -904,16 +960,11 @@ export class Game {
   private updateMove(dt: number) {
     const s = this.session;
     const canMove = s.phase === 'idle' && !this.paused && !this.menu.isOpen && this.save.tutorialDone;
-    const dir = canMove ? this.walkDir : 0;
-    const prev = this.walkX;
-    this.walkX = clamp(this.walkX + dir * 1.5 * dt, WALK_MIN, WALK_MAX);
-    if (dir && this.walkX !== prev) this.idleT = 0;
-    this.player.walkSpeed = (this.walkX - prev) / Math.max(dt, 1e-3);
     this.player.root.position.x = STAND.x + this.walkX;
     const want = s.phase === 'idle' && this.aimPreview !== null ? this.aimPreview : this.aim;
     this.aimView += (want - this.aimView) * Math.min(1, dt * 10);
     this.player.yaw = this.aimView;
-    this.hud.walk.classList.toggle('hidden', !canMove);
+    this.hud.btnSpot.classList.toggle('hidden', !canMove);
     // Marca de apuntar.
     const show = this.aimPreview !== null && s.phase === 'idle';
     this.aimMarker.setEnabled(show);
@@ -1014,6 +1065,8 @@ export class Game {
   }
 
   private camPos = new Vector3(1.0, 4.0, -2.7);
+  /** Al cambiar de sitio (con fundido) la cámara salta directamente. */
+  private snapCam = false;
   private camTarget = new Vector3(0.15, -0.2, 14);
 
   private updateCamera(dt: number) {
@@ -1033,18 +1086,24 @@ export class Game {
       pos = new Vector3((zurdo ? -1.25 : 1.25) - 0.45 * this.player.sitLevel, 5.3, -3.3);
       const look = s.phase === 'fishing' || s.phase === 'fight' ? clamp(s.jig.x * 0.55, 9, 20) : 14;
       target = new Vector3(0.15, s.phase === 'landing' || s.phase === 'result' ? 1.2 : -3.2, look);
+      // Pelea: cámara más baja y cerca, mirando a donde está el calamar (más tensión).
+      if (s.phase === 'fight') {
+        pos = new Vector3((zurdo ? -0.85 : 0.85), 4.3, -2.2);
+        target = new Vector3(0.1, -1.5, clamp(s.jig.x * 0.7, 8, 24));
+      }
     }
     pos = this.place(pos);
     target = this.place(target);
     const breathe = Math.sin(performance.now() / 1800) * 0.03;
-    const k = 1 - Math.exp(-3 * dt);
+    const k = this.snapCam ? 1 : 1 - Math.exp(-3 * dt);
+    this.snapCam = false;
     this.camPos = Vector3.Lerp(this.camPos, pos.add(new Vector3(0, breathe, 0)), k);
     this.camTarget = Vector3.Lerp(this.camTarget, target, k);
     this.world.camera.position.copyFrom(this.camPos);
     this.world.camera.setTarget(this.camTarget);
   }
 
-  private updateStatus() {
+  private updateStatus(dt = 1 / 60) {
     const s = this.session;
     let html = '';
     switch (s.phase) {
@@ -1102,6 +1161,23 @@ export class Game {
     this.reel.setBand(s.fightBand());
     // El freno patina: lo indicamos en el propio deslizador.
     this.reel.slipping = s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97;
+    // Pelea: barra arriba con la zona buena, y pantalla limpia para que impresione más.
+    const f = s.fight;
+    const fighting = s.phase === 'fight' && !!f && !f.trash;
+    document.body.classList.toggle('fighting', fighting);
+    document.body.classList.toggle('boss-fight', fighting && !!f?.boss);
+    this.fightBar.update(dt, {
+      band: s.phase === 'fight' ? s.fightBand() : null,
+      speed: this.reel.speed,
+      zone: this.reel.zone,
+      hold: s.hookHold,
+      progress: s.fightProgress,
+      dist: s.L - s.spot.tipH,
+      name: f?.boss ? tx('El Kraken del puerto', 'The Harbour Kraken') : f?.trash ? tx('¿Basura?', 'Rubbish?') : tx('Calamar', 'Squid'),
+      boss: !!f?.boss,
+    });
+    // Tensión que se nota en los bordes de la pantalla.
+    document.body.style.setProperty('--fight-t', fighting ? String(Math.min(1, s.tensionN)) : '0');
   }
 }
 

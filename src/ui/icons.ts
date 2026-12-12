@@ -22,6 +22,8 @@ export const ICON = {
   /** Cuaderno de bitácora. */
   book: svg('<path d="M5 4.5h11.5a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M5 17.5a2 2 0 0 1 2-2h11.5M9 8.5h6M9 11.5h4"/>'),
   arrow: svg('<path d="M12 20V5M6 10.5L12 4.5l6 6"/>'),
+  swap: svg('<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>'),
+  map: svg('<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'),
   box: svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M9 8V5.5h6V8M10 12v2h4v-2"/>'),
   /** Mano que señala (tutorial), rellena. */
   hand: `<svg viewBox="0 0 40 48" aria-hidden="true"><path d="M14 4c2.2 0 4 1.8 4 4v13l1.2-.4c2-.6 4 .4 4.6 2.3l.2.7 1-.3c2-.5 4 .6 4.5 2.6l.2.8.6-.1c2.1-.3 4 1.2 4.3 3.3.5 4.2.2 8-1 11.2C35.8 45 31.5 47 26 47h-4.5c-4.6 0-8.2-2.4-10.4-6.3L4.5 29.4c-1-1.8-.4-4.1 1.4-5.1 1.6-.9 3.6-.5 4.7.9l-.6-.8V8c0-2.2 1.8-4 4-4z" fill="#fff6dc" stroke="#2a2420" stroke-width="2.4" stroke-linejoin="round"/><path d="M18 21v6M23.5 23.5V29M29.3 26.4v4" stroke="#2a2420" stroke-width="2" stroke-linecap="round"/></svg>`,

@@ -16,6 +16,7 @@ function session(t = NIGHT, seed = 1, assist = 0) {
   s.assist = assist;
   // Sin corriente: depende de la hora absoluta y el resultado cambiaría según la zona horaria de la máquina.
   s.cond = { ...s.cond, currentKn: 0 };
+  s.bossChance = 0; // el jefe tiene su propio test
   return s;
 }
 
@@ -243,26 +244,60 @@ describe('pelea', () => {
     expect(maxSlip).toBeGreaterThan(0.1);
   });
 
-  function fight(weightG: number, reel: number | 'band', drag: number, seed: number) {
+  function fight(weightG: number, reel: number | 'band' | 'sloppy', drag: number, seed: number, opts: { arcade?: boolean; boss?: boolean } = {}) {
     const s = session(NIGHT, seed);
+    if (opts.arcade) s.assist = 1;
+    s.bossChance = opts.boss ? 1 : 0;
     s.tackle = { ...s.tackle, drag };
     s.L = 2.3;
     s.doCast(0.9);
     run(s, 8);
     const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
     s.pop.squids.push(sq);
+    // Arcade se activa ahora: si no, en la caída ya saldría un calamar por su cuenta.
+    s.arcade = !!opts.arcade;
     (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
     const ev: string[] = [];
+    let lastT = -9;
+    let sloppy = 0.5;
+    let surfT = -1;
+    const t0 = s.time;
     run(s, 200, 1 / 60, (x, e) => {
       const b = x.fightBand();
-      x.setReel(reel === 'band' ? (b ? Math.min(1.6, (b.lo + Math.min(b.hi, b.lo + 0.8)) / 2) : 0) : reel);
+      const mid = b ? Math.min(1.6, (b.lo + Math.min(b.hi, b.lo + 0.8)) / 2) : 0;
+      // Torpe: reacciona tarde (cambia de velocidad solo cada segundo) y siempre recoge algo.
+      if (reel === 'sloppy') {
+        if (x.time - lastT > 1) ((lastT = x.time), (sloppy = Math.max(0.3, mid)));
+        x.setReel(sloppy);
+      } else x.setReel(reel === 'band' ? mid : reel);
       ev.push(...e.map((k) => k.type));
+      if (e.some((k) => k.type === 'surface')) surfT = surfT < 0 ? x.time - t0 : surfT;
     });
-    return { phase: s.phase, ev };
+    return { phase: s.phase, ev, surfT };
   }
 
   it('siguiendo la franja y con el freno suave se saca incluso uno grande', () => {
     for (const w of [80, 260, 400, 900]) for (const seed of [1, 2, 3]) expect(fight(w, 'band', 0.5, w + seed).ev).toContain('surface');
+  });
+
+  it('en Arcade, aunque se reaccione tarde, se sacan la mayoría', () => {
+    let ok = 0;
+    for (let i = 1; i <= 12; i++) if (fight(300, 'sloppy', 0.5, 40 + i, { arcade: true }).ev.includes('surface')) ok++;
+    expect(ok).toBeGreaterThanOrEqual(9);
+  });
+
+  it('el calamar gigante (jefe) se puede sacar siguiendo la franja, pero cuesta más', () => {
+    let ok = 0;
+    let tBoss = 0;
+    let tNormal = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const b = fight(300, 'band', 0.5, seed, { arcade: true, boss: true });
+      expect(b.ev).toContain('bossInk');
+      if (b.ev.includes('surface')) (ok++, (tBoss += b.surfT));
+      tNormal += fight(300, 'band', 0.5, seed, { arcade: true }).surfT;
+    }
+    expect(ok).toBeGreaterThanOrEqual(3);
+    expect(tBoss / ok).toBeGreaterThan((tNormal / 4) * 1.8);
   });
 
   it('recogiendo rápido sin parar en las arrancadas se rajan (aunque el freno sea suave)', () => {
