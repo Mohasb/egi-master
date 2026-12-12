@@ -16,7 +16,7 @@ import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
 import { ReelSpin, FightBar, SwipeInput } from './input/touch';
 import { SpotPicker } from './ui/spotPicker';
-import { placeInfo, QUAY_PLACES } from './sim/quay';
+import { placeInfo, placeSpot, PLACES, DEFAULT_PLACE, type Place } from './sim/quay';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
 import { Menu, showCatchCard, showTrashCard } from './ui/menu';
@@ -58,7 +58,8 @@ export class Game {
   private npcs: Npc[] = [];
   private waveReply = 0;
   /** Posición a lo largo del muelle y dirección de lance (rad, + derecha). */
-  private walkX = 0;
+  /** Puesto donde está pescando (muelle o espigones). */
+  private spotPlace: Place = DEFAULT_PLACE;
   private aim = 0;
   private aimView = 0;
   private aimPreview: number | null = null;
@@ -69,7 +70,7 @@ export class Game {
   private visor: VisorView;
   private reel: ReelSpin;
   /** Lo que el pescador sabe del fondo de este sitio. */
-  readonly knowledge: Knowledge;
+  knowledge: Knowledge;
   private lastClickTurn = 0;
   /** «Recoger todo»: recogida rápida automática hasta tener la jibionera en la puntera. */
   private reelAll = false;
@@ -105,11 +106,15 @@ export class Game {
     this.gameTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 17, 5);
     this.cond = computeConditions(this.gameTime);
     this.world = new World(this.hud.scene, PORT_SPOT, save.settings.quality);
-    this.session = new FishingSession(PORT_SPOT, this.buildTackle(), this.cond, new Rng(now.getTime() & 0xffffff));
+    // Se vuelve al último puesto (en el tutorial, siempre al del muelle).
+    if (save.tutorialDone) this.spotPlace = PLACES.find((p) => p.id === save.placeId) ?? DEFAULT_PLACE;
+    const p0 = this.spotPlace;
+    const sp0 = placeSpot(p0);
+    this.session = new FishingSession(sp0, this.buildTackle(), this.cond, new Rng(now.getTime() & 0xffffff));
     this.rep = new Reputation(save.reputation);
 
     const scene = this.world.scene;
-    this.player = new Angler(scene, this.world, STAND.clone(), save.look, 'jugador');
+    this.player = new Angler(scene, this.world, new Vector3(p0.x, STAND.y, p0.z), save.look, 'jugador');
     this.player.starliteColor = save.tackle.starlite;
     const c0 = this.session.tackle.color;
     this.player.setJigColors(CLOTH_HEX[c0.cloth], BASE_HEX[c0.base]);
@@ -145,8 +150,8 @@ export class Game {
       this.audio.click();
     };
     this.reel.onDragCommit = () => writeSave(this.save);
-    this.knowledge = new Knowledge(PORT_SPOT, save.knowledge[PORT_SPOT.id]);
-    save.knowledge[PORT_SPOT.id] = this.knowledge.data;
+    this.knowledge = new Knowledge(sp0, save.knowledge[sp0.id]);
+    save.knowledge[sp0.id] = this.knowledge.data;
     for (const m of this.knowledge.data.marks) this.session.marks.push(m);
 
     this.tutorial = new Tutorial(
@@ -233,35 +238,46 @@ export class Game {
     this.paused = true;
     this.picker.open({
       cond: this.cond,
-      spot: PORT_SPOT,
       npcs: this.npcs.map((n) => n.angler.root.position.x),
-      current: this.walkX,
-      onPick: (x) => {
+      current: this.spotPlace,
+      onPick: (p) => {
         this.paused = false;
-        this.moveTo(x);
+        this.moveTo(p);
       },
       onClose: () => (this.paused = false),
     });
   }
 
   /** Se cambia de puesto con un fundido (sin animación de andar). */
-  private moveTo(x: number) {
+  private moveTo(p: Place) {
     const fade = document.getElementById('fade')!;
     fade.classList.add('on');
     setTimeout(() => {
-      this.walkX = x;
+      this.spotPlace = p;
       this.aim = this.aimView = 0;
-      this.player.root.position.x = STAND.x + x;
-      this.updateSpotBonus();
+      this.player.root.position.set(p.x, STAND.y, p.z);
+      // Cada puesto es un spot distinto para la simulación (orientación, fondo, exposición)
+      // y se va descubriendo su fondo por separado.
+      const sp = placeSpot(p);
+      this.session.spot = sp;
+      this.flushKnowledge();
+      this.knowledge = new Knowledge(sp, this.save.knowledge[sp.id]);
+      this.save.knowledge[sp.id] = this.knowledge.data;
+      this.session.marks = [...this.knowledge.data.marks];
+      this.save.placeId = p.id;
+      writeSave(this.save);
+      this.refreshConditions();
       this.snapCam = true;
-      const name = QUAY_PLACES.find((p) => p.x === x)?.name;
-      if (name) this.hud.toast(name, '', 1800);
+      this.hud.toast(p.name, '', 1800);
       fade.classList.remove('on');
     }, 350);
   }
 
   private updateSpotBonus() {
-    this.session.spotBonus = placeInfo(this.walkX, this.cond, PORT_SPOT).score;
+    const info = placeInfo(this.spotPlace, this.cond);
+    this.session.spotBonus = info.score;
+    this.session.sizeMul = info.sizeMul;
+    this.session.bossChance = 0.035 * (info.sizeMul > 1 ? 1.5 : 1);
   }
 
   toast(msg: string, kind: '' | 'good' | 'bad' | 'warn' = '', ms = 3000) {
@@ -477,9 +493,9 @@ export class Game {
     this.cond = computeConditions(this.gameTime);
     this.session.cond = this.cond;
     this.hud.setClock(this.gameTime);
-    this.hud.setWind(windName(this.cond.windFrom), this.cond.windKn, this.cond.windFrom, PORT_SPOT.facing);
+    this.hud.setWind(windName(this.cond.windFrom), this.cond.windKn, this.cond.windFrom, this.session.spot.facing);
     this.hud.setMoon(this.cond.moonPhase);
-    if (this.walkX !== undefined) this.updateSpotBonus();
+    if (this.spotPlace) this.updateSpotBonus();
   }
 
   start() {
@@ -502,6 +518,7 @@ export class Game {
       }
 
       if (!this.tutorial.allows('reel') && this.reel.active) this.reel.stop();
+      this.reel.noLetOut = s.phase === 'fight' || s.phase === 'landing';
       let speed = this.reel.update(dt);
       // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
       if (this.reelAll) {
@@ -723,7 +740,8 @@ export class Game {
             this.applyRep(ch);
             const sp = SPECIES[c.species];
             const small = c.weightG < sp.goodPracticeMinG || (sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value);
-            this.earn(catchReward(c.weightG, keep, small, c.boss), c.boss ? tx("¡el Kraken del puerto!", "the Harbour Kraken!") : keep ? tx('captura', 'catch') : small ? tx('buena práctica', 'good practice') : tx('captura y suelta', 'catch and release'));
+            const coins = catchReward(c.weightG, keep, small, c.boss);
+            if (coins > 0) this.earn(coins, c.boss ? tx('el Kraken, vendido en la lonja', 'the Kraken, sold at the market') : tx('vendido en la lonja', 'sold at the fish market'));
             this.save.catches.push(c);
             writeSave(this.save);
             this.session.finishCatch();
@@ -909,8 +927,9 @@ export class Game {
 
   /** De la escena «canónica» (pescador en x=0 mirando a +z) a su posición y orientación reales. */
   private place(v: Vector3): Vector3 {
+    const p = this.spotPlace;
     const r = v.subtract(new Vector3(0, 0, STAND.z));
-    return Vector3.TransformCoordinates(r, Matrix.RotationY(this.aimView)).addInPlace(new Vector3(this.walkX, 0, STAND.z));
+    return Vector3.TransformCoordinates(r, Matrix.RotationY(p.yaw + this.aimView)).addInPlace(new Vector3(p.x, 0, p.z));
   }
 
   private simToWorld(x: number, depth: number): Vector3 {
@@ -950,7 +969,7 @@ export class Game {
       this.applyRep({ delta: -3, reason: tx('lance a las piedras', 'cast onto the rocks') });
     } else {
       const n = prob.npc;
-      n.angler.wave(n.angler.root.position.x < this.walkX ? 1 : -1);
+      n.angler.wave(n.angler.root.position.x < this.spotPlace.x ? 1 : -1);
       this.hud.toast(tx(`Vecino ${n.side}: «¡Eh, que me cruzas la línea!»`, `Neighbour: "Hey, you're crossing my line!"`), 'bad', 3200);
       this.applyRep({ delta: -4, reason: tx('cruzar la línea de otro', "crossing someone's line") });
     }
@@ -960,10 +979,9 @@ export class Game {
   private updateMove(dt: number) {
     const s = this.session;
     const canMove = s.phase === 'idle' && !this.paused && !this.menu.isOpen && this.save.tutorialDone;
-    this.player.root.position.x = STAND.x + this.walkX;
     const want = s.phase === 'idle' && this.aimPreview !== null ? this.aimPreview : this.aim;
     this.aimView += (want - this.aimView) * Math.min(1, dt * 10);
-    this.player.yaw = this.aimView;
+    this.player.yaw = this.spotPlace.yaw + this.aimView;
     this.hud.btnSpot.classList.toggle('hidden', !canMove);
     // Marca de apuntar.
     const show = this.aimPreview !== null && s.phase === 'idle';

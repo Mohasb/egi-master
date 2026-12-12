@@ -397,3 +397,24 @@ describe('fondo y enroques', () => {
     expect(k.featureAt(40)).toBe('');
   });
 });
+
+describe('puestos del puerto', () => {
+  it('hay puestos en el muelle y en los dos espigones, por dentro y por fuera', async () => {
+    const { PLACES } = await import('./quay');
+    expect(PLACES.length).toBeGreaterThanOrEqual(30);
+    for (const side of ['muelle', 'bahia', 'mar', 'punta']) expect(PLACES.some((p) => p.side === side)).toBe(true);
+    expect(new Set(PLACES.map((p) => p.id)).size).toBe(PLACES.length);
+  });
+
+  it('la misma corriente y el mismo viento afectan distinto según el sitio', async () => {
+    const { PLACES, placeInfo, placeSpot } = await import('./quay');
+    const c = { ...computeConditions(new Date(2026, 9, 10, 20, 0)), currentKn: 0.6, currentTo: 20, windFrom: 270, windKn: 14 };
+    const scores = PLACES.map((p) => placeInfo(p, c).score);
+    expect(Math.max(...scores) - Math.min(...scores)).toBeGreaterThan(0.2);
+    // Cada puesto mira a un sitio distinto: el viento de cara cambia.
+    const facings = new Set(PLACES.map((p) => Math.round(placeSpot(p).facing)));
+    expect(facings.size).toBeGreaterThan(3);
+    // Fuera, calamares más grandes.
+    expect(placeInfo(PLACES.find((p) => p.side === 'mar')!, c).sizeMul).toBeGreaterThan(1);
+  });
+});

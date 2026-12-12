@@ -17,8 +17,9 @@ export function judgeCatch(c: Catch, keep: boolean): RepChange {
     if (small) return { delta: -4, reason: tx(`${sp.common} muy pequeño: lo suyo era soltarlo`, `Very small ${sp.common.toLowerCase()}: it should have gone back`) };
     return { delta: 0, reason: tx('Captura para la cena', 'Dinner sorted') };
   }
+  if (c.boss) return { delta: 12, reason: tx('¡Has soltado al Kraken del puerto! Todo el muelle aplaude', 'You released the Harbour Kraken! The whole quay applauds') };
   if (illegal || small) return { delta: 3, reason: tx('Has soltado una pieza pequeña. Así da gusto.', 'You released a small one. Well done.') };
-  return { delta: 1, reason: tx('Captura y suelta', 'Catch and release') };
+  return { delta: 2, reason: tx('Captura y suelta', 'Catch and release') };
 }
 
 export const LOST_JIG: RepChange = { delta: -1, reason: tx('Una jibionera menos en el fondo del mar', 'One more jig on the seabed') };

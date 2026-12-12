@@ -29,6 +29,8 @@ export class ReelSpin {
   private band: { lo: number; hi: number } | null = null;
   private el: Record<string, HTMLElement> = {};
   private spinAngle = 0;
+  /** En la pelea no se suelta hilo con el carrete (lo hace el freno). */
+  noLetOut = false;
 
   constructor(private pad: HTMLElement, drag: number) {
     this.drag = drag;
@@ -44,7 +46,9 @@ export class ReelSpin {
     });
     pad.addEventListener('pointermove', (e) => {
       if (!this.pressing || e.pointerId !== this.pointer) return;
-      this.set = Math.max(-1, Math.min(1, this.v0 + (this.y0 - e.clientY) / SPEED_PX));
+      // Por debajo de cero (soltar hilo) es mucho más sensible: el carrete está abajo y no hay sitio para deslizar.
+      const raw = this.v0 + (this.y0 - e.clientY) / SPEED_PX;
+      this.set = Math.max(this.noLetOut ? 0 : -1, Math.min(1, raw < 0 ? raw * 3.5 : raw));
     });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return;
@@ -116,6 +120,7 @@ export class ReelSpin {
   }
 
   private speedFor(v: number): number {
+    if (this.noLetOut && v < 0) return 0;
     return v >= 0 ? Math.pow(v, 1.3) * this.maxSpeed : v * MAX_LET_OUT;
   }
 
@@ -187,7 +192,7 @@ export class FightBar {
   update(dt: number, o: { band: { lo: number; hi: number } | null; speed: number; zone: -1 | 0 | 1; hold: number; progress: number; dist: number; name: string; boss: boolean }) {
     this.root.classList.toggle('hidden', !o.band);
     if (!o.band) return;
-    const min = -MAX_LET_OUT;
+    const min = 0;
     const max = this.maxSpeed;
     const pct = (v: number) => ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100;
     const kk = 1 - Math.exp(-9 * dt);
@@ -202,7 +207,7 @@ export class FightBar {
     this.progEl.style.width = `${o.progress * 100}%`;
     this.root.dataset.zone = o.zone === 1 ? 'over' : o.zone === -1 ? 'under' : 'good';
     this.root.classList.toggle('boss', o.boss);
-    this.txt.textContent = o.zone === 1 && o.band.hi < 0.05 ? tx('¡Suelta hilo! Desliza abajo', 'Let line out! Slide down') : o.zone === 1 ? tx('¡Más despacio!', 'Slow down!') : o.zone === -1 ? tx('¡Recoge más!', 'Reel faster!') : tx('Bien', 'Good');
+    this.txt.textContent = o.zone === 1 && o.band.hi < 0.1 ? tx('¡Estira! Deja de recoger', 'It is running! Stop reeling') : o.zone === 1 ? tx('¡Más despacio!', 'Slow down!') : o.zone === -1 ? tx('¡Recoge más!', 'Reel faster!') : tx('Bien', 'Good');
     this.nameEl.textContent = o.name;
     this.distEl.textContent = `${Math.max(0, o.dist).toFixed(0)} m`;
   }

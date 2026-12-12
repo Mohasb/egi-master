@@ -26,13 +26,29 @@ export function starterBox(): Record<string, number> {
   };
 }
 
-/** Doblones por una captura: más si es grande; soltar uno pequeño también se premia. */
+/**
+ * Doblones por una captura: quedársela es venderla en la lonja (más cuanto más pesa).
+ * Soltarla no da doblones, da reputación (y la reputación abarata la tienda).
+ * Uno pequeño no se puede vender: quedárselo no da nada y cuesta reputación.
+ */
 export function catchReward(weightG: number, keep: boolean, small: boolean, boss = false): number {
-  // El calamar gigante paga una fortuna (más aún si se suelta).
-  if (boss) return keep ? 220 : 280;
-  const base = Math.round(6 + Math.min(60, weightG / 12));
-  if (small) return keep ? 0 : 8;
-  return keep ? base : base + 4;
+  if (!keep) return 0;
+  if (boss) return 300;
+  if (small) return 0;
+  return Math.round(8 + Math.min(70, weightG / 10));
+}
+
+/** Descuento (o recargo) de la tienda según la reputación: en el puerto todos se conocen. */
+export function repDiscount(rep: number): number {
+  if (rep >= 85) return 0.25;
+  if (rep >= 70) return 0.15;
+  if (rep >= 50) return 0;
+  if (rep >= 30) return -0.1;
+  return -0.25;
+}
+
+export function priceFor(tier: keyof typeof PRICE, rep: number): number {
+  return Math.round(PRICE[tier] * (1 - repDiscount(rep)));
 }
 
 export type TrashId = 'bota' | 'lata' | 'botella' | 'bolsa' | 'neumatico';

@@ -41,6 +41,8 @@ export interface SaveData {
   box: Record<string, number>;
   /** Basura sacada del agua (para la limpieza del puerto). */
   cleaned: number;
+  /** Último puesto de pesca elegido. */
+  placeId?: string;
 }
 
 function defaults(): SaveData {

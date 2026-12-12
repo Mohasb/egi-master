@@ -7,8 +7,11 @@ import { GAME } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
 import { COIN, ICON } from './icons';
-import { PRICE, TRASH, catchReward, jigKey, ownedKeys, parseKey } from '../data/economy';
+import { TRASH, catchReward, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
 import type { SpeciesId } from '../data/species';
+import { judgeCatch } from '../sim/reputation';
+
+const repTxt = (d: number) => `<span class="rep-chg ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${d} ${tx('reputación', 'reputation')}</span>`;
 
 const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
@@ -150,16 +153,20 @@ export class Menu {
     const tiers: Tier[] = ['inicio', 'estandar', 'premium'];
     body.innerHTML = `
       <div class="box-head"><span>${tx("Tienda del puerto", "Harbour shop")}</span>${coin(s.doblones)}</div>
-      <p class="legal">${tx("Los doblones se ganan pescando bien: cada captura, soltar las pequeñas y sacar basura del agua. Las ", "You earn doubloons by fishing well: every catch, releasing small ones and pulling rubbish out of the water. ")}<span class="badge premium">PREMIUM</span>${tx(" pescan más y llegan más lejos, pero valen una fortuna.", " jigs catch more and cast further, but cost a fortune.")}</p>
+      ${(() => {
+        const d = repDiscount(s.reputation);
+        return `<p class="legal rep-deal ${d > 0 ? 'good' : d < 0 ? 'bad' : ''}">${d > 0 ? tx(`Tu reputación te da un <b>${Math.round(d * 100)} % de descuento</b>.`, `Your reputation gets you a <b>${Math.round(d * 100)}% discount</b>.`) : d < 0 ? tx(`Con tu fama en el muelle te cobran un <b>${Math.round(-d * 100)} % más</b>. Suelta calamares para mejorarla.`, `With your reputation on the quay they charge you <b>${Math.round(-d * 100)}% more</b>. Release squid to improve it.`) : tx('Con más reputación (soltando calamares) te harán descuento.', 'With more reputation (by releasing squid) you will get a discount.')}</p>`;
+      })()}
+      <p class="legal">${tx("Los doblones se ganan vendiendo en la lonja lo que te quedas y sacando basura del agua. Las ", "You earn doubloons by selling what you keep at the fish market and by pulling rubbish out of the water. ")}<span class="badge premium">PREMIUM</span>${tx(" pescan más y llegan más lejos, pero valen una fortuna.", " jigs catch more and cast further, but cost a fortune.")}</p>
       ${tiers
         .map(
-          (t) => `<h3>${TIER_LABEL[t]} · ${coin(PRICE[t])}</h3><div class="jig-list">${jigs
+          (t) => `<h3>${TIER_LABEL[t]} · ${coin(priceFor(t, s.reputation))}</h3><div class="jig-list">${jigs
             .filter((j) => j.tier === t)
             .map((j) => {
               const ci = Math.min(this.shopColor[j.id] ?? 0, j.colors.length - 1);
               const c = j.colors[ci];
               const have = s.box[jigKey(j.id, ci)] ?? 0;
-              const can = s.doblones >= PRICE[t];
+              const can = s.doblones >= priceFor(t, s.reputation);
               return `<div class="jig shop">
                 <div class="sw">${egiSvg(c.cloth, c.base)}</div>
                 <div class="info"><b>${brandName(j.brand)} ${j.model}</b> ${j.size.toFixed(1)}
@@ -184,7 +191,7 @@ export class Menu {
       b.addEventListener('click', () => {
         const k = b.dataset.buy!;
         const j = JIGS.find((x) => x.id === parseKey(k).jigId)!;
-        const price = PRICE[j.tier];
+        const price = priceFor(j.tier, s.reputation);
         if (s.doblones < price) return;
         s.doblones -= price;
         s.box[k] = (s.box[k] ?? 0) + 1;
@@ -306,7 +313,6 @@ export function showCatchCard(c: Catch, onDecide: (keep: boolean) => void) {
   const small = c.weightG < sp.goodPracticeMinG;
   const illegal = sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value;
   const rk = catchReward(c.weightG, true, small || illegal, c.boss);
-  const rr = catchReward(c.weightG, false, small || illegal, c.boss);
   panel.innerHTML = `
     ${c.boss ? `<div class="legend-tag">${tx("Captura legendaria", "Legendary catch")}</div>` : ""}
     <div class="card-art ${c.boss ? "boss" : ""}">${speciesArt(c.species)}</div>
@@ -324,9 +330,10 @@ export function showCatchCard(c: Catch, onDecide: (keep: boolean) => void) {
     </p>
     <p class="legal">${sp.info}</p>
     <div class="row" style="margin-top:12px">
-      <button id="btnRelease" class="ghost">${tx('Soltarlo', 'Release')} ${coin(rr)}</button>
-      <button id="btnKeep">${tx('Me lo quedo', 'Keep it')} ${coin(rk)}</button>
-    </div>`;
+      <button id="btnRelease" class="ghost choice-btn">${tx('Soltarlo', 'Release')}<small>${repTxt(judgeCatch(c, false).delta)}</small></button>
+      <button id="btnKeep" class="choice-btn">${tx('A la lonja', 'Sell it')}<small>${rk > 0 ? coin(rk) : tx('no se puede vender', 'cannot be sold')}${judgeCatch(c, true).delta ? ' · ' + repTxt(judgeCatch(c, true).delta) : ''}</small></button>
+    </div>
+    <p class="legal deal-help">${tx('Lo que te quedas lo vendes en la lonja (doblones). Lo que sueltas sube tu reputación, y con buena reputación la tienda te hace descuento.', 'What you keep you sell at the fish market (doubloons). What you release raises your reputation, and with a good reputation the shop gives you a discount.')}</p>`;
   modal.classList.remove('hidden');
   const done = (k: boolean) => {
     modal.classList.add('hidden');

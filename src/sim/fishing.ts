@@ -109,7 +109,7 @@ interface Fight {
 
 const BASE_CAST = 42;
 /** Velocidad máxima soltando hilo con el carrete abierto (m/s). */
-export const MAX_LET_OUT = 0.8;
+export const MAX_LET_OUT = 1.5;
 /** Parte del exceso de tensión que sigue llegando al calamar aunque el freno patine. */
 const DRAG_LEAK = 0.5;
 
@@ -155,6 +155,8 @@ export class FishingSession {
   arcade = false;
   /** Lo bueno que es el sitio elegido en el muelle ahora mismo (≈0.7..1.4): más calamares y más grandes. */
   spotBonus = 1;
+  /** Calamares más grandes (mar abierto). */
+  sizeMul = 1;
   /** Probabilidad de que lo que se clave sea un calamar gigante (jefe). */
   bossChance = 0.035;
   private arcadeSpawned = false;
@@ -162,7 +164,7 @@ export class FishingSession {
   forgiving = false;
 
   constructor(
-    readonly spot: Spot,
+    public spot: Spot,
     public tackle: Tackle,
     public cond: Conditions,
     private rng: Rng,
@@ -390,6 +392,9 @@ export class FishingSession {
     if (boss) {
       sq.weightG = Math.round(this.rng.range(2600, 3900));
       W = sq.weightG / 1000;
+    } else if (this.sizeMul !== 1 && !sq.tutorial && !this.forgiving) {
+      sq.weightG = Math.round(sq.weightG * this.sizeMul);
+      W = sq.weightG / 1000;
     }
     this.fight = {
       squid: sq,
@@ -410,7 +415,7 @@ export class FishingSession {
     };
     this.phase = 'fight';
     // En Arcade no hay que tocar el freno: se ajusta solo a lo que aguanta este calamar.
-    if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(this.fight.tearLimit * 0.8, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
+    if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(this.fight.tearLimit * 0.75, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
     this.emit({ type: 'hooked', auto, boss });
   }
 
@@ -565,7 +570,7 @@ export class FishingSession {
     // Arcade: un calamar decidido aparece en cuanto la jibionera lleva un poco cayendo.
     if (this.arcade && !this.arcadeSpawned && !this.forgiving && this.fallT > 1.5) {
       this.arcadeSpawned = true;
-      const w = Math.round(clamp(170 * this.spotBonus * Math.exp(0.6 * this.rng.gauss()), 60, 1400));
+      const w = Math.round(clamp(170 * this.spotBonus * this.sizeMul * Math.exp(0.6 * this.rng.gauss()), 60, 1600));
       this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', w, false);
     }
     if (this.reel > 0) this.L = Math.max(this.spot.tipH, this.L - this.reel * dt);
@@ -813,7 +818,7 @@ export class FishingSession {
     if (target > drag) {
       // El freno suelta hilo, pero no del todo al instante: tirando a lo loco también se raja.
       slip = ((target - drag) / k) * 0.6;
-      target = drag + (target - drag) * DRAG_LEAK;
+      target = drag + (target - drag) * this.leak;
     }
     f.T += (target - f.T) * (1 - Math.exp(-8 * dt));
     this.dragSlip = this.phase === 'fight' ? slip : 0;
@@ -924,10 +929,15 @@ export class FishingSession {
     const lo = (this.looseT(f.W) - base) / k - Math.min(f.u, f.uTarget);
     const safe = f.tearLimit * 0.92;
     const drag = this.tackle.drag;
-    const tgt = safe <= drag ? safe : drag + (safe - drag) / DRAG_LEAK;
+    const tgt = safe <= drag ? safe : drag + (safe - drag) / this.leak;
     const hi = (tgt - base) / k - u;
-    // Puede bajar de cero: en una arrancada fuerte, lo bueno es soltar hilo.
-    return { lo: Math.max(-MAX_LET_OUT, lo), hi: Math.max(-MAX_LET_OUT, hi) };
+    // En la pelea nunca se suelta hilo con el carrete: si estira, cede el freno y como mucho se para de recoger.
+    return { lo: Math.max(0, lo), hi: Math.max(0.04, hi) };
+  }
+
+  /** Lo que se escapa por el freno por encima de su tarado: en Arcade el freno es casi perfecto. */
+  private get leak(): number {
+    return this.arcade ? 0.15 : DRAG_LEAK;
   }
 
   /** Agarre del calamar en la pelea (1 firme, 0 se suelta). */

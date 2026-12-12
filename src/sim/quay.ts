@@ -1,57 +1,245 @@
 import type { Conditions } from './conditions';
-import type { Spot } from './spot';
+import { PORT_SPOT, type Spot, type BottomType } from './spot';
+import { onshoreWind } from './activity';
 import { tx } from '../i18n';
 
-/** Puestos donde se puede pescar en el muelle (x en metros a lo largo del muelle, + a la derecha). */
-export interface QuayPlace {
-  x: number;
+/**
+ * Puestos de pesca por todo el puerto: el muelle (mirando a la dársena) y los dos espigones,
+ * el del faro verde (izquierda) y el del faro rojo (derecha), por dentro (bahía) y por fuera (mar abierto).
+ * Coordenadas de la escena: x a lo largo del muelle (+ derecha), z mar adentro desde el muelle.
+ */
+
+export type PlaceSide = 'muelle' | 'bahia' | 'mar' | 'punta';
+
+export interface Place {
+  id: string;
   name: string;
+  side: PlaceSide;
+  /** Dónde se pone el pescador (centro de los pies). */
+  x: number;
+  z: number;
+  /** Hacia dónde mira (rad; 0 = mar adentro desde el muelle, + hacia la derecha). */
+  yaw: number;
 }
 
-export const QUAY_PLACES: QuayPlace[] = [
-  { x: -5.6, name: tx('Farola de poniente', 'West lamp post') },
-  { x: -3, name: tx('Los noráis', 'The bollards') },
-  { x: 0.5, name: tx('Centro del muelle', 'Middle of the quay') },
-  { x: 3.4, name: tx('Las escaleras', 'The steps') },
-  { x: 5.6, name: tx('Farola de levante', 'East lamp post') },
+/** Ejes de los espigones (polilíneas) y faros en sus puntas. */
+export const ARMS: { id: 'verde' | 'roja'; pts: [number, number][]; light: { x: number; z: number } }[] = [
+  { id: 'verde', pts: [[-48, 0], [-40, 110], [-10, 125]], light: { x: -12, z: 124 } },
+  { id: 'roja', pts: [[70, 0], [55, 135], [30, 140]], light: { x: 32, z: 139 } },
 ];
-
+/** Medio ancho del paseo de los espigones. */
+export const WALK_HALF = 2.6;
 /** Farolas del muelle (x) y punto donde la corriente forma la línea de espuma (x, z). */
 export const QUAY_LAMPS = [-24, -8, 8, 24];
 export const SEAM = { x: 2, z: 27 };
+/** Puestos del muelle (dejando sitio a los vecinos, que están en -11 y 12.5). */
+const QUAY_XS = [-38, -28, -19, -2, 21, 31, 41, 51, 60];
+const BAY_CENTER = { x: 10, z: 70 };
+
+function buildPlaces(): Place[] {
+  const out: Place[] = [];
+  QUAY_XS.forEach((x, i) => {
+    out.push({
+      // El puesto central conserva el id antiguo: así no se pierde lo aprendido del fondo.
+      id: x === -2 ? PORT_SPOT.id : `muelle-${i + 1}`,
+      name: tx(`Muelle · puesto ${i + 1}`, `Quay · spot ${i + 1}`),
+      side: 'muelle',
+      x,
+      z: -0.6,
+      yaw: 0,
+    });
+  });
+  for (const arm of ARMS) {
+    const armName = arm.id === 'verde' ? tx('Espigón del faro verde', 'Green lighthouse pier') : tx('Espigón del faro rojo', 'Red lighthouse pier');
+    let nBay = 0;
+    let nSea = 0;
+    arm.pts.slice(0, -1).forEach((a, si) => {
+      const b = arm.pts[si + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      // Normal hacia la bahía.
+      let nx = dz / len;
+      let nz = -dx / len;
+      const mx = (a[0] + b[0]) / 2;
+      const mz = (a[1] + b[1]) / 2;
+      if (nx * (BAY_CENTER.x - mx) + nz * (BAY_CENTER.z - mz) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      // Tramo largo: cuatro puestos por dentro y cuatro por fuera; tramo de la punta: menos.
+      const long = len > 60;
+      const tsBay = long ? [0.2, 0.42, 0.64, 0.86] : [0.4];
+      const tsSea = long ? [0.3, 0.52, 0.74, 0.95] : [0.35, 0.7];
+      for (const t of tsBay) {
+        nBay++;
+        out.push({
+          id: `${arm.id}-bahia-${nBay}`,
+          name: `${armName} · ${tx('dentro', 'inside')} ${nBay}`,
+          side: 'bahia',
+          x: a[0] + dx * t + nx * (WALK_HALF - 0.8),
+          z: a[1] + dz * t + nz * (WALK_HALF - 0.8),
+          yaw: Math.atan2(nx, nz),
+        });
+      }
+      for (const t of tsSea) {
+        nSea++;
+        const punta = !long && t > 0.6;
+        out.push({
+          id: `${arm.id}-${punta ? 'punta' : 'mar'}-${nSea}`,
+          name: punta
+            ? arm.id === 'verde'
+              ? tx('Punta del faro verde', 'Green lighthouse point')
+              : tx('Punta del faro rojo', 'Red lighthouse point')
+            : `${armName} · ${tx('mar abierto', 'open sea')} ${nSea}`,
+          side: punta ? 'punta' : 'mar',
+          x: a[0] + dx * t - nx * (WALK_HALF - 0.8),
+          z: a[1] + dz * t - nz * (WALK_HALF - 0.8),
+          yaw: Math.atan2(-nx, -nz),
+        });
+      }
+    });
+  }
+  return out;
+}
+
+export const PLACES: Place[] = buildPlaces();
+export const DEFAULT_PLACE = PLACES.find((p) => p.id === PORT_SPOT.id)!;
+
+/** Distancia de un punto (x, z) al eje de un espigón. */
+export function distToArm(x: number, z: number): number {
+  let best = Infinity;
+  for (const arm of ARMS) {
+    for (let i = 0; i < arm.pts.length - 1; i++) {
+      const [ax, az] = arm.pts[i];
+      const [bx, bz] = arm.pts[i + 1];
+      const vx = bx - ax;
+      const vz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz)));
+      best = Math.min(best, Math.hypot(x - (ax + vx * t), z - (az + vz * t)));
+    }
+  }
+  return best;
+}
+
+function zones(list: [number, number, BottomType][]) {
+  return (x: number): BottomType => {
+    for (const [a, b, t] of list) if (x >= a && x < b) return t;
+    return 'arena';
+  };
+}
+
+const cache = new Map<string, Spot>();
+
+/**
+ * El "spot" de la simulación para cada puesto: hacia dónde mira (el mismo viento y la misma corriente
+ * afectan distinto según el sitio), cuánto le da el viento, la profundidad y el fondo.
+ */
+export function placeSpot(p: Place): Spot {
+  const hit = cache.get(p.id);
+  if (hit) return hit;
+  const facing = (PORT_SPOT.facing + (p.yaw * 180) / Math.PI + 360) % 360;
+  let s: Spot;
+  if (p.side === 'muelle') {
+    const nearLamp = QUAY_LAMPS.some((l) => Math.abs(l - p.x) < 6);
+    s = { ...PORT_SPOT, id: p.id, name: p.name, lights: nearLamp ? PORT_SPOT.lights : [{ x: 3, radius: 4 }] };
+  } else if (p.side === 'bahia') {
+    s = {
+      ...PORT_SPOT,
+      id: p.id,
+      name: p.name,
+      facing,
+      exposure: 0.45,
+      depth: (x) => Math.min(12, Math.max(3, 3.2 + 0.17 * x + 0.4 * Math.sin(x * 0.4))),
+      bottom: zones([
+        [0, 7, 'roca'],
+        [12, 22, 'posidonia'],
+        [30, 34, 'roca'],
+      ]),
+      lights: [],
+      hotspots: [7, 12, 22, 30, 34],
+      description: tx('Por dentro del espigón: agua tranquila, pie de escollera y algueros.', 'Inside the pier: calm water, rocks at the foot and weed beds.'),
+    };
+  } else {
+    s = {
+      ...PORT_SPOT,
+      id: p.id,
+      name: p.name,
+      facing,
+      exposure: p.side === 'punta' ? 1 : 0.85,
+      depth: (x) => Math.min(24, Math.max(5, 5.5 + 0.3 * x + 0.6 * Math.sin(x * 0.3))),
+      bottom: zones([
+        [0, 10, 'roca'],
+        [15, 38, 'posidonia'],
+        [44, 48, 'roca'],
+      ]),
+      lights: [],
+      hotspots: [10, 15, 38, 44],
+      description: tx('Mar abierto: más fondo y calamares más grandes, pero el viento y las olas mandan.', 'Open sea: deeper water and bigger squid, but wind and waves rule.'),
+    };
+  }
+  cache.set(p.id, s);
+  return s;
+}
 
 /** Dirección de la corriente en la escena (x a lo largo del muelle, z mar adentro). */
-export function currentScene(c: Conditions, spot: Spot): { x: number; z: number } {
+export function currentScene(c: Conditions, spot: Spot = PORT_SPOT): { x: number; z: number } {
   const rel = ((c.currentTo - spot.facing) * Math.PI) / 180;
   return { x: Math.sin(rel), z: Math.cos(rel) };
 }
 
 export interface PlaceInfo {
-  /** Multiplicador de actividad (≈0.7..1.4). */
+  /** Multiplicador de actividad (≈0.65..1.5). */
   score: number;
-  /** Pistas legibles para el jugador. */
+  /** Lo apetecible que se ve el sitio teniendo en cuenta también el viento (para pintar el pasto). */
+  overall: number;
+  /** Calamares más grandes (mar abierto). */
+  sizeMul: number;
   hints: string[];
 }
 
 /**
  * Lo bueno que es un puesto con estas condiciones:
- * - La corriente arrastra el pasto (pececillos) hacia un extremo del muelle y el calamar va detrás.
- * - De noche, la luz de las farolas concentra el pasto justo debajo.
- * - Frente a la línea de corriente (donde se juntan las aguas) suele haber más vida.
+ * - Si la corriente empuja el agua contra tu orilla, arrastra el pasto hacia ti; si se lo lleva, se va.
+ * - De noche, la luz de las farolas del muelle concentra el pasto.
+ * - En las puntas pasa mucha corriente y calamar de paso.
+ * - Fuera hay más fondo y piezas mayores, pero el viento de cara lo estropea (cuenta en la simulación).
  */
-export function placeInfo(x: number, c: Conditions, spot: Spot): PlaceInfo {
-  const cur = currentScene(c, spot);
-  const cross = cur.x * Math.min(1, c.currentKn / 0.8);
-  const drift = 0.28 * cross * (x / 9);
-  const lamp = c.night * 0.2 * Math.max(...QUAY_LAMPS.map((l) => Math.exp(-(((x - l) / 3.6) ** 2))));
-  const seam = 0.1 * Math.exp(-(((x - SEAM.x) / 4) ** 2)) * Math.min(1, c.currentKn / 0.4);
-  const score = Math.max(0.7, Math.min(1.4, 1 + drift + lamp + seam));
+export function placeInfo(p: Place, c: Conditions): PlaceInfo {
+  const cur = currentScene(c);
+  const nx = Math.sin(p.yaw);
+  const nz = Math.cos(p.yaw);
+  // > 0: el agua viene hacia tu orilla.
+  const toward = -(cur.x * nx + cur.z * nz) * Math.min(1, c.currentKn / 0.6);
   const hints: string[] = [];
-  if (drift > 0.08) hints.push(tx('La corriente empuja el pasto hacia aquí', 'The current pushes baitfish this way'));
-  else if (drift < -0.08) hints.push(tx('La corriente se lleva el pasto hacia el otro lado', 'The current carries baitfish away from here'));
-  if (lamp > 0.08) hints.push(tx('Bajo la farola: de noche se junta el pasto en la luz', 'Under the lamp: at night baitfish gather in the light'));
-  else if (c.night > 0.5 && QUAY_LAMPS.some((l) => Math.abs(l - x) < 4)) hints.push(tx('Cerca de una farola', 'Close to a lamp post'));
-  if (seam > 0.05) hints.push(tx('Frente a la línea de corriente', 'Facing the current seam'));
+  let score = 1;
+  if (toward > 0.25) {
+    score += 0.25 * toward;
+    hints.push(tx('La corriente empuja el pasto hacia tu orilla', 'The current pushes baitfish towards your bank'));
+  } else if (toward < -0.25) {
+    score += 0.12 * toward;
+    hints.push(tx('La corriente se lleva el pasto mar adentro', 'The current carries baitfish away'));
+  }
+  if (p.side === 'muelle') {
+    const lamp = c.night * 0.22 * Math.max(...QUAY_LAMPS.map((l) => Math.exp(-(((p.x - l) / 5) ** 2))));
+    score += lamp;
+    if (lamp > 0.08) hints.push(tx('Junto a una farola: de noche el pasto se junta en la luz', 'Next to a lamp post: at night baitfish gather in the light'));
+    const seam = 0.1 * Math.exp(-(((p.x - SEAM.x) / 6) ** 2)) * Math.min(1, c.currentKn / 0.4);
+    score += seam;
+    if (seam > 0.05) hints.push(tx('Frente a la línea de corriente', 'Facing the current seam'));
+  }
+  if (p.side === 'punta') {
+    const k = Math.min(1, c.currentKn / 0.5);
+    score += 0.18 * k;
+    hints.push(k > 0.4 ? tx('Punta con corriente: calamar de paso', 'Point with current: squid passing through') : tx('Punta del espigón, poca corriente ahora', 'Pier point, little current right now'));
+  }
+  const wind = onshoreWind(c, placeSpot(p));
+  const windF = wind > 15 ? 0.5 : wind > 10 ? 0.78 : 1;
+  if (wind > 10) hints.push(tx(`Viento de cara (${wind.toFixed(0)} kn): lances cortos y menos actividad`, `Headwind (${wind.toFixed(0)} kn): shorter casts and less activity`));
+  else if (c.windKn > 9 && wind < 6) hints.push(tx('Resguardado del viento', 'Sheltered from the wind'));
+  const sizeMul = p.side === 'mar' || p.side === 'punta' ? 1.3 : 1;
+  if (sizeMul > 1) hints.push(tx('Mar abierto: más fondo y calamares más grandes', 'Open sea: deeper and bigger squid'));
   if (!hints.length) hints.push(tx('Nada especial: agua tranquila', 'Nothing special: quiet water'));
-  return { score, hints };
+  score = Math.max(0.65, Math.min(1.5, score));
+  return { score, overall: score * windF * (sizeMul > 1 ? 1.08 : 1), sizeMul, hints };
 }

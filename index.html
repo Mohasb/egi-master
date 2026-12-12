@@ -105,7 +105,7 @@
       <div id="fightBar" class="hidden" data-zone="good">
         <div class="fb-head"><b id="fbName">Calamar</b><span class="fb-hold-l" data-en="grip">agarre</span><div class="fb-hold"><i id="fbHold"></i></div><span id="fbDist">0 m</span></div>
         <div class="fb-track"><div class="fb-band"></div><div class="fb-zero"></div><div class="fb-needle"></div></div>
-        <div class="fb-foot"><span data-en="let out">soltar</span><b id="fbTxt">Bien</b><span data-en="fast">rápido</span></div>
+        <div class="fb-foot"><span data-en="stop">parar</span><b id="fbTxt">Bien</b><span data-en="fast">rápido</span></div>
         <div class="fb-prog"><i id="fbProg"></i></div>
       </div>
       <div id="bossBanner" class="hidden"><small data-en="Legendary catch">Captura legendaria</small><b data-en="GIANT SQUID!">¡CALAMAR GIGANTE!</b></div>
@@ -214,12 +214,12 @@
     </div>
 
     <div id="spotPicker" class="screen hidden">
+      <h1 class="sp-title" data-en="Choose your fishing spot">Elige tu sitio de pesca</h1>
       <div class="sp-map"><canvas id="spotCanvas"></canvas>
         <div class="sp-legend"><span id="spWind"></span><span id="spCur"></span></div>
       </div>
       <div class="sp-panel">
-        <small data-en="Choose your spot on the quay">Elige tu sitio en el muelle</small>
-        <h2 id="spName">-</h2>
+        <div class="sp-sel"><button id="spPrev" class="ghost sp-arrow" aria-label="Anterior">&lsaquo;</button><div class="sp-selname"><span id="spSide" class="sp-side"></span><h2 id="spName">-</h2></div><button id="spNext" class="ghost sp-arrow" aria-label="Siguiente">&rsaquo;</button></div>
         <ul id="spHints"></ul>
         <div class="row"><button id="spCancel" class="ghost" data-en="Back">Volver</button><button id="spGo" data-en="Fish here">Pescar aquí</button></div>
       </div>

@@ -2324,3 +2324,139 @@ body.with-brake {
     bottom: calc(22px + var(--safe-b) + min(calc(100vw - var(--ctl-w) - 28px - var(--safe-l) - var(--safe-r)), 300px) * 0.573);
   }
 }
+
+/* ---- mensajes de estado: siempre debajo del nivel y los doblones ---- */
+#hud #status {
+  top: calc(var(--top-b, 110px) + 6px);
+}
+
+/* ---- selector de sitio: título grande arriba ---- */
+.sp-title {
+  margin: 0;
+  padding: calc(12px + var(--safe-t)) 16px 10px;
+  text-align: center;
+  font-size: clamp(1.35rem, 5.4vw, 1.9rem);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #16314a, #0a1724);
+  border-bottom: 2px solid var(--gold-soft);
+}
+#spotPicker .sp-legend {
+  top: 10px;
+}
+.sp-sel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-selname {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.sp-sel .sp-arrow {
+  flex: 0 0 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.6rem;
+  line-height: 1;
+  border-radius: 12px;
+}
+.sp-panel .sp-sel h2 {
+  margin: 2px 0 6px;
+  font-size: 1.1rem;
+}
+.sp-side {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #0a1724;
+  background: #f2efe8;
+}
+.sp-side.bahia {
+  background: #8fe3d0;
+}
+.sp-side.mar {
+  background: #8cc8ff;
+}
+.sp-side.punta {
+  background: #ffb38a;
+}
+@media (orientation: landscape) {
+  #spotPicker {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr;
+  }
+  #spotPicker.hidden {
+    display: none;
+  }
+  .sp-title {
+    grid-column: 1 / -1;
+    padding: calc(6px + var(--safe-t)) 16px 6px;
+    font-size: 1.35rem;
+  }
+  #spotPicker .sp-map {
+    height: 100%;
+  }
+  .sp-panel {
+    padding-top: 12px;
+  }
+
+  /* Sonda en el centro y más pequeña: no tapa al pescador ni el agua. */
+  #visor,
+  body.zurdo #visor {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(26vw, 230px);
+    height: auto;
+    aspect-ratio: 300 / 172;
+  }
+  #visor.big,
+  body.zurdo #visor.big {
+    width: min(calc(100vw - 2 * var(--ctl-w) - 40px), 420px);
+    height: auto;
+    bottom: calc(10px + var(--safe-b));
+  }
+  #btnSpot,
+  #hud #btnSpot {
+    bottom: calc(10px + var(--safe-b));
+  }
+}
+@media (orientation: landscape) {
+  #visor,
+  body.zurdo #visor {
+    width: min(20vw, 180px);
+  }
+}
+
+/* ---- ficha de captura: dos opciones claras ---- */
+#catchPanel .row {
+  display: flex;
+  gap: 10px;
+}
+.choice-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.choice-btn small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.9;
+}
+.deal-help {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}

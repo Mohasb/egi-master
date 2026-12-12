@@ -25,6 +25,7 @@ import { SkyMaterial } from '@babylonjs/materials/sky';
 import type { Conditions } from '../sim/conditions';
 import type { Spot } from '../sim/spot';
 import { onshoreWind } from '../sim/activity';
+import { ARMS, WALK_HALF, distToArm } from '../sim/quay';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
 import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
 
@@ -179,9 +180,9 @@ export class World {
   /** ¿Cae en piedras (bajo o escollera) este punto de la superficie? */
   rocksAt(x: number, z: number): boolean {
     if (this.rockZones.some((r) => Math.hypot(x - r.x, z - r.z) < r.r)) return true;
-    if (z < 112 && x < -43 + z * 0.07) return true; // escollera izquierda
-    if (z < 136 && x > 66 - z * 0.11) return true; // escollera derecha
-    return false;
+    // La escollera de los espigones (a sus pies) y el propio muelle.
+    if (distToArm(x, z) < WALK_HALF + 4.5) return true;
+    return z < 0.5;
   }
 
   readonly engine: Engine;
@@ -427,20 +428,34 @@ export class World {
     base.updateVerticesData('position', pos);
     base.material = rockMat;
     base.isVisible = false;
-    const place = (x0: number, z0: number, x1: number, z1: number, n: number) => {
-      for (let i = 0; i < n; i++) {
-        const k = i / n;
-        const r = base.createInstance('rock' + i);
-        r.position.set(lerp(x0, x1, k) + rng.range(-3, 3), rng.range(-0.5, 1.6), lerp(z0, z1, k) + rng.range(-3, 3));
-        const sc = rng.range(1.6, 3.4);
-        r.scaling.set(sc, sc * rng.range(0.6, 1), sc * rng.range(0.7, 1.2));
-        r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+    // Espigones: paseo de hormigón por encima (se puede pescar en ellos) y escollera a los dos lados.
+    const walkMat = this.mat('walk', new Color3(0.6, 0.58, 0.54));
+    for (const arm of ARMS) {
+      for (let si = 0; si < arm.pts.length - 1; si++) {
+        const [x0, z0] = arm.pts[si];
+        const [x1, z1] = arm.pts[si + 1];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz);
+        const walk = MeshBuilder.CreateBox('walk', { width: WALK_HALF * 2, height: 3, depth: len + WALK_HALF * 2 }, s);
+        walk.material = walkMat;
+        walk.position.set((x0 + x1) / 2, 0.5, (z0 + z1) / 2);
+        walk.rotation.y = Math.atan2(dx, dz);
+        const nx = dz / len;
+        const nz = -dx / len;
+        const n = Math.round(len * 2.4);
+        for (let i = 0; i < n; i++) {
+          const k = i / n;
+          const side = i % 2 ? 1 : -1;
+          const off = WALK_HALF + 0.5 + rng.range(0, 3.4);
+          const r = base.createInstance('rock' + i);
+          const sc = rng.range(1.4, 3.0);
+          r.position.set(lerp(x0, x1, k) + nx * off * side, rng.range(-0.9, 0.35) - (off - WALK_HALF) * 0.18, lerp(z0, z1, k) + nz * off * side);
+          r.scaling.set(sc, sc * rng.range(0.6, 0.95), sc * rng.range(0.7, 1.2));
+          r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+        }
       }
-    };
-    place(-48, 0, -40, 110, 160); // escollera izquierda
-    place(-40, 110, -10, 125, 50);
-    place(70, 0, 55, 135, 150); // escollera derecha
-    place(55, 135, 30, 140, 40);
+    }
     // Bajo de piedras que asoma a media distancia: si lanzas ahí, a las piedras.
     for (const z of this.rockZones) {
       for (let i = 0; i < 16; i++) {

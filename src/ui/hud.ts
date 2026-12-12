@@ -53,6 +53,11 @@ export class Hud {
       this.onSkipHour?.();
     });
     this.visor.addEventListener('click', () => this.visor.classList.toggle('big'));
+    // Los mensajes de estado van justo debajo del panel de arriba (nivel y doblones), sin pisarlo.
+    const top = $('topbar');
+    const place = () => document.body.style.setProperty('--top-b', `${Math.round(top.getBoundingClientRect().bottom)}px`);
+    new ResizeObserver(place).observe(top);
+    window.addEventListener('resize', place);
     this.mentorNext.addEventListener('click', () => {
       const cb = this.mentorCb;
       this.hideMentor();
