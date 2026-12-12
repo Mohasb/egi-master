@@ -27,6 +27,8 @@ export interface MenuActions {
   onRestartTutorial: () => void;
   onSkipHour: () => void;
   canChangeTackle: () => boolean;
+  /** Volver al menú principal (desde la partida). */
+  onHome?: () => void;
 }
 
 type Tab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
@@ -39,6 +41,8 @@ export class Menu {
   private tab: Tab = 'caja';
   /** Color elegido en la tienda para cada modelo. */
   private shopColor: Record<string, number> = {};
+  /** Abierto desde el menú principal (no hay partida detrás). */
+  private fromHome = false;
 
   constructor(private a: MenuActions) {
     this.modal.addEventListener('click', (e) => {
@@ -46,8 +50,9 @@ export class Menu {
     });
   }
 
-  open(tab?: Tab) {
+  open(tab?: Tab, fromHome = false) {
     if (tab) this.tab = tab;
+    this.fromHome = fromHome;
     this.render();
     this.modal.classList.remove('hidden');
   }
@@ -72,7 +77,11 @@ export class Menu {
         ${(Object.keys(TAB_LABEL) as Tab[]).map((x) => `<button data-tab="${x}" class="${x === t ? 'on' : ''}"><span class="ti">${TAB_ICON[x]}</span><span>${TAB_LABEL[x]}</span></button>`).join('')}
       </nav>
       <div id="tabBody"></div>
-      <div class="close-row"><button id="menuClose" class="big-cta">${tx('Volver a pescar', 'Back to fishing')}</button></div>`;
+      <div class="close-row">${this.fromHome ? '' : `<button id="menuHome" class="ghost">${tx('Menú principal', 'Main menu')}</button>`}<button id="menuClose" class="big-cta">${this.fromHome ? tx('Cerrar', 'Close') : tx('Volver a pescar', 'Back to fishing')}</button></div>`;
+    this.panel.querySelector('#menuHome')?.addEventListener('click', () => {
+      this.close();
+      this.a.onHome?.();
+    });
     this.panel.querySelector('#menuX')!.addEventListener('click', () => this.close());
     this.panel.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => {

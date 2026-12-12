@@ -5,8 +5,9 @@ import { MotionInput } from './input/motion';
 import { loadSave, writeSave } from './save';
 import { Game } from './game';
 import tipsData from './data/tips.json';
-import { CAPTAIN } from './ui/icons';
-import { tx, isEn, translateDom } from './i18n';
+import { CAPTAIN, COIN } from './ui/icons';
+import { SHORE_ART, BOAT_ART } from './ui/homeArt';
+import { tx, isEn, translateDom, LOCALE } from './i18n';
 
 translateDom();
 
@@ -23,31 +24,85 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const standalone = window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
 if (isIOS && !standalone) document.getElementById('iosHint')!.hidden = false;
 
-async function begin(wantMotion: boolean) {
-  audio.start();
-  // Pantalla completa donde el navegador lo permite (Android). En iPhone: «Añadir a pantalla de inicio».
+const $ = (id: string) => document.getElementById(id)!;
+const SCREENS = ['start', 'setup', 'home'];
+function showScreen(id: string | null) {
+  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
+}
+
+/** Pantalla completa donde el navegador lo permite (Android). En iPhone: «Añadir a pantalla de inicio». */
+async function goFullscreen() {
   const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
   try {
+    if (document.fullscreenElement) return;
     if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
     else el.webkitRequestFullscreen?.();
   } catch {
     /* no soportado */
   }
-  let useMotion = false;
-  if (wantMotion) {
-    const st = await motion.request();
-    useMotion = st === 'concedido';
-    if (!useMotion) {
-      const why = st === 'denegado' ? tx('No se ha dado permiso al sensor de movimiento.', 'Motion sensor permission was not granted.') : tx('Este dispositivo no tiene sensor de movimiento.', 'This device has no motion sensor.');
-      setTimeout(() => game?.toast(`${why} ${tx('Usando controles táctiles.', 'Using touch controls.')}`, 'bad', 4500), 800);
-    }
+}
+
+let motionAsked = false;
+/** Pide el sensor de movimiento si se juega con él (tiene que ser al tocar un botón). */
+async function prepareMotion(): Promise<boolean> {
+  if (save.settings.controls !== 'movimiento') return false;
+  if (motionAsked) return game!.useMotion;
+  motionAsked = true;
+  const st = await motion.request();
+  const ok = st === 'concedido';
+  if (!ok) {
+    const why = st === 'denegado' ? tx('No se ha dado permiso al sensor de movimiento.', 'Motion sensor permission was not granted.') : tx('Este dispositivo no tiene sensor de movimiento.', 'This device has no motion sensor.');
+    setTimeout(() => game?.toast(`${why} ${tx('Usando controles táctiles.', 'Using touch controls.')}`, 'bad', 4500), 800);
   }
-  save.settings.controls = useMotion ? 'movimiento' : 'tactil';
-  writeSave(save);
-  document.getElementById('start')!.classList.add('hidden');
+  return ok;
+}
+
+/** A pescar de verdad: se oculta el menú y empieza la partida (o el tutorial la primera vez). */
+async function startFishing() {
+  const useMotion = await prepareMotion();
   game!.useMotion = useMotion;
+  writeSave(save);
+  showScreen(null);
   game!.beginPlay();
   if (useMotion && !save.calibThreshold) await game!.runCalibration();
+}
+
+/** Menú principal: pescar desde costa, en barco (próximamente), caja, tienda, cuaderno y ajustes. */
+function showHome() {
+  const st = game!.stats;
+  $('homeRep').innerHTML = `<b>${st.rep}</b>${st.title}`;
+  $('homeCoins').innerHTML = `${COIN}<b>${st.coins.toLocaleString(LOCALE)}</b>`;
+  showScreen('home');
+}
+
+/** Bienvenida (solo la primera vez): controles, mano y modo de juego. Se puede cambiar luego en Ajustes. */
+function showSetup() {
+  const scr = $('setup');
+  const go = $('setupGo') as HTMLButtonElement;
+  $('setupCaptain').innerHTML = CAPTAIN;
+  const picked: Record<string, string | undefined> = {};
+  const ready = () => (go.disabled = !(picked.controls && picked.hand && picked.mode));
+  scr.querySelectorAll<HTMLElement>('[data-choice]').forEach((row) =>
+    row.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
+      b.addEventListener('click', () => {
+        row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        picked[row.dataset.choice!] = b.dataset.v;
+        ready();
+      }),
+    ),
+  );
+  go.onclick = () => {
+    save.settings.controls = picked.controls as 'movimiento' | 'tactil';
+    save.settings.hand = picked.hand as 'izquierda' | 'derecha';
+    save.settings.mode = picked.mode as 'arcade' | 'realista';
+    save.onboarded = true;
+    writeSave(save);
+    game?.refreshSettings();
+    // La primera vez, directo al tutorial; si no, al menú principal.
+    if (!save.tutorialDone) void startFishing();
+    else showHome();
+  };
+  showScreen('setup');
 }
 
 // El juego arranca detrás de la pantalla de inicio para que se vea el puerto.
@@ -97,34 +152,26 @@ if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown
   });
 }
 
-/** Bienvenida (solo la primera vez): mano y modo de juego. Se puede cambiar luego en Ajustes. */
-function onboard(then: () => void) {
-  if (save.onboarded) return then();
-  const scr = document.getElementById('onboard')!;
-  const go = document.getElementById('onboardGo') as HTMLButtonElement;
-  document.getElementById('onboardCaptain')!.innerHTML = CAPTAIN;
-  const picked: { hand?: string; mode?: string } = {};
-  scr.querySelectorAll<HTMLElement>('[data-choice]').forEach((row) =>
-    row.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
-      b.addEventListener('click', () => {
-        row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-        picked[row.dataset.choice as 'hand' | 'mode'] = b.dataset.v;
-        go.disabled = !(picked.hand && picked.mode);
-      }),
-    ),
-  );
-  go.onclick = () => {
-    save.settings.hand = picked.hand as 'izquierda' | 'derecha';
-    save.settings.mode = picked.mode as 'arcade' | 'realista';
-    save.onboarded = true;
-    writeSave(save);
-    game?.refreshSettings();
-    scr.classList.add('hidden');
-    then();
-  };
-  document.getElementById('start')!.classList.add('hidden');
-  scr.classList.remove('hidden');
-}
-
-document.getElementById('btnStartMotion')!.addEventListener('click', () => onboard(() => void begin(true)));
-document.getElementById('btnStartTouch')!.addEventListener('click', () => onboard(() => void begin(false)));
+$('btnGo').addEventListener('click', () => {
+  audio.start();
+  void goFullscreen();
+  if (!save.onboarded) showSetup();
+  else if (!save.tutorialDone) void startFishing();
+  else showHome();
+});
+$('homeShore').addEventListener('click', () => {
+  void goFullscreen();
+  void startFishing();
+});
+$('homeBoat').addEventListener('click', () => $('soonPop').classList.remove('hidden'));
+$('soonOk').addEventListener('click', () => $('soonPop').classList.add('hidden'));
+$('soonPop').addEventListener('click', (e) => {
+  if (e.target === $('soonPop')) $('soonPop').classList.add('hidden');
+});
+document.querySelectorAll<HTMLButtonElement>('[data-home]').forEach((b) =>
+  b.addEventListener('click', () => game!.openMenu(b.dataset.home as 'caja' | 'tienda' | 'opciones' | 'cuaderno', true)),
+);
+game.onHome = showHome;
+$('homeShoreArt').innerHTML = SHORE_ART;
+$('homeBoatArt').innerHTML = BOAT_ART;
+$('soonArt').innerHTML = BOAT_ART;

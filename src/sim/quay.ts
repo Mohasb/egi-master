@@ -9,7 +9,7 @@ import { tx } from '../i18n';
  * Coordenadas de la escena: x a lo largo del muelle (+ derecha), z mar adentro desde el muelle.
  */
 
-export type PlaceSide = 'muelle' | 'bahia' | 'mar' | 'punta';
+export type PlaceSide = 'muelle' | 'bahia' | 'mar' | 'punta' | 'cala' | 'roca';
 
 export interface Place {
   id: string;
@@ -20,6 +20,19 @@ export interface Place {
   z: number;
   /** Hacia dónde mira (rad; 0 = mar adentro desde el muelle, + hacia la derecha). */
   yaw: number;
+  /** Rumbo de brújula al que mira (sitios de costa fuera del puerto). */
+  bearing?: number;
+}
+
+/** Sitios de costa fuera del puerto: cada uno es su propio escenario. */
+export const COAST_PLACES: Place[] = [
+  { id: 'cala-posidonia', name: tx('Cala de la Posidonia', 'Seagrass Cove'), side: 'cala', x: 0, z: -0.6, yaw: 0, bearing: 160 },
+  { id: 'punta-rocas', name: tx('Punta de las Rocas', 'Rocky Point'), side: 'roca', x: 0, z: -0.6, yaw: 0, bearing: 235 },
+];
+
+/** ¿Este puesto es del puerto (muelle o espigones)? */
+export function inHarbour(p: Place): boolean {
+  return p.side !== 'cala' && p.side !== 'roca';
 }
 
 /** Ejes de los espigones (polilíneas) y faros en sus puntas. */
@@ -138,9 +151,44 @@ const cache = new Map<string, Spot>();
 export function placeSpot(p: Place): Spot {
   const hit = cache.get(p.id);
   if (hit) return hit;
-  const facing = (PORT_SPOT.facing + (p.yaw * 180) / Math.PI + 360) % 360;
+  const facing = p.bearing ?? (PORT_SPOT.facing + (p.yaw * 180) / Math.PI + 360) % 360;
   let s: Spot;
-  if (p.side === 'muelle') {
+  if (p.side === 'cala') {
+    s = {
+      ...PORT_SPOT,
+      id: p.id,
+      name: p.name,
+      facing,
+      exposure: 0.25,
+      maxCast: 55,
+      depth: (x) => Math.min(9, Math.max(1.8, 2 + 0.13 * x + 0.3 * Math.sin(x * 0.5))),
+      bottom: zones([
+        [0, 4, 'roca'],
+        [8, 26, 'posidonia'],
+        [32, 46, 'posidonia'],
+      ]),
+      lights: [],
+      hotspots: [4, 8, 26, 32, 46],
+      description: tx('Cala resguardada con grandes praderas de posidonia: el calamar entra a cazar al atardecer.', 'Sheltered cove with big seagrass meadows: squid come in to hunt at dusk.'),
+    };
+  } else if (p.side === 'roca') {
+    s = {
+      ...PORT_SPOT,
+      id: p.id,
+      name: p.name,
+      facing,
+      exposure: 0.95,
+      depth: (x) => Math.min(26, Math.max(4, 4.5 + 0.38 * x + 0.7 * Math.sin(x * 0.27))),
+      bottom: zones([
+        [0, 14, 'roca'],
+        [20, 40, 'posidonia'],
+        [46, 50, 'roca'],
+      ]),
+      lights: [],
+      hotspots: [14, 20, 40, 46],
+      description: tx('Punta expuesta con mucho fondo y corriente: piezas grandes, pero el mar manda.', 'Exposed point with deep water and current: big squid, but the sea is in charge.'),
+    };
+  } else if (p.side === 'muelle') {
     const nearLamp = QUAY_LAMPS.some((l) => Math.abs(l - p.x) < 6);
     s = { ...PORT_SPOT, id: p.id, name: p.name, lights: nearLamp ? PORT_SPOT.lights : [{ x: 3, radius: 4 }] };
   } else if (p.side === 'bahia') {
@@ -207,8 +255,10 @@ export interface PlaceInfo {
  */
 export function placeInfo(p: Place, c: Conditions): PlaceInfo {
   const cur = currentScene(c);
-  const nx = Math.sin(p.yaw);
-  const nz = Math.cos(p.yaw);
+  // Hacia dónde mira, en el marco del puerto (los sitios de costa tienen su propio rumbo).
+  const ang = ((placeSpot(p).facing - PORT_SPOT.facing) * Math.PI) / 180;
+  const nx = Math.sin(ang);
+  const nz = Math.cos(ang);
   // > 0: el agua viene hacia tu orilla.
   const toward = -(cur.x * nx + cur.z * nz) * Math.min(1, c.currentKn / 0.6);
   const hints: string[] = [];
@@ -228,7 +278,11 @@ export function placeInfo(p: Place, c: Conditions): PlaceInfo {
     score += seam;
     if (seam > 0.05) hints.push(tx('Frente a la línea de corriente', 'Facing the current seam'));
   }
-  if (p.side === 'punta') {
+  if (p.side === 'cala') {
+    score += 0.1 * c.twilight;
+    hints.push(tx('Praderas de posidonia: el calamar entra a cazar, ojo con engancharte', 'Seagrass meadows: squid come in to hunt, careful not to snag'));
+  }
+  if (p.side === 'punta' || p.side === 'roca') {
     const k = Math.min(1, c.currentKn / 0.5);
     score += 0.18 * k;
     hints.push(k > 0.4 ? tx('Punta con corriente: calamar de paso', 'Point with current: squid passing through') : tx('Punta del espigón, poca corriente ahora', 'Pier point, little current right now'));
@@ -237,7 +291,7 @@ export function placeInfo(p: Place, c: Conditions): PlaceInfo {
   const windF = wind > 15 ? 0.5 : wind > 10 ? 0.78 : 1;
   if (wind > 10) hints.push(tx(`Viento de cara (${wind.toFixed(0)} kn): lances cortos y menos actividad`, `Headwind (${wind.toFixed(0)} kn): shorter casts and less activity`));
   else if (c.windKn > 9 && wind < 6) hints.push(tx('Resguardado del viento', 'Sheltered from the wind'));
-  const sizeMul = p.side === 'mar' || p.side === 'punta' ? 1.3 : 1;
+  const sizeMul = p.side === 'mar' || p.side === 'punta' || p.side === 'roca' ? 1.3 : 1;
   if (sizeMul > 1) hints.push(tx('Mar abierto: más fondo y calamares más grandes', 'Open sea: deeper and bigger squid'));
   if (!hints.length) hints.push(tx('Nada especial: agua tranquila', 'Nothing special: quiet water'));
   score = Math.max(0.65, Math.min(1.5, score));

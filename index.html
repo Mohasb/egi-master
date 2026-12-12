@@ -173,19 +173,45 @@
       <div id="strikeHint" class="hidden" data-en="Tap to strike!">¡Toca para clavar!</div>
 
       <div id="catchCard" class="modal hidden"><div class="panel" id="catchPanel"></div></div>
-      <div id="menu" class="modal hidden"><div class="panel wide" id="menuPanel"></div></div>
     </div>
 
     <div id="start" class="screen">
+      <div class="st-boat" aria-hidden="true"><svg viewBox="0 0 200 300" preserveAspectRatio="xMaxYMid slice">
+          <defs>
+            <linearGradient id="bSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1630"/><stop offset="1" stop-color="#3a2f55"/></linearGradient>
+            <linearGradient id="bSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a55"/><stop offset="1" stop-color="#04131f"/></linearGradient>
+            <radialGradient id="bLamp"><stop offset="0" stop-color="#fff3c4" stop-opacity="0.95"/><stop offset="0.25" stop-color="#ffd27a" stop-opacity="0.5"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+            <radialGradient id="bPool" cx="0.5" cy="0"><stop offset="0" stop-color="#6fe0d0" stop-opacity="0.45"/><stop offset="1" stop-color="#6fe0d0" stop-opacity="0"/></radialGradient>
+          </defs>
+          <rect width="200" height="140" fill="url(#bSky)"/>
+          <circle cx="182" cy="40" r="9" fill="#f4efe0"/><circle cx="186" cy="37" r="8" fill="#1a2140" opacity="0.35"/>
+          <g fill="#fff" opacity="0.7"><circle cx="30" cy="20" r="0.9"/><circle cx="70" cy="40" r="0.7"/><circle cx="110" cy="16" r="0.8"/><circle cx="135" cy="60" r="0.6"/><circle cx="20" cy="70" r="0.7"/></g>
+          <rect y="138" width="200" height="162" fill="url(#bSea)"/>
+          <ellipse cx="160" cy="150" rx="55" ry="120" fill="url(#bPool)"/>
+          <g class="bt-boat">
+            <path d="M128 128 L206 128 L198 146 L138 146 Z" fill="#e9e4d8"/>
+            <path d="M138 146 L198 146 L202 139 L133 139 Z" fill="#2c6aa0"/>
+            <rect x="176" y="106" width="22" height="22" rx="2" fill="#f2efe6"/><rect x="180" y="111" width="7" height="7" fill="#7fb8d6"/><rect x="189" y="111" width="7" height="7" fill="#7fb8d6"/>
+            <path d="M166 128 V86" stroke="#333" stroke-width="2"/>
+            <circle cx="166" cy="86" r="30" fill="url(#bLamp)"/><circle cx="166" cy="86" r="3" fill="#fff6d2"/>
+            <g fill="#20262c"><circle cx="146" cy="102" r="4.6"/><path d="M140 108 h12 l3 20 h-18 z"/><path d="M144 112 l-2 -6 l3 -1 l2 6 z"/></g>
+            <path d="M144 107 L156 64" stroke="#2a2a2a" stroke-width="1.6"/>
+          </g>
+          <path class="bt-line" d="M156 64 L140 238" stroke="#cfe8d8" stroke-width="0.8" fill="none"/>
+          <circle cx="141" cy="226" r="2.2" fill="#7dffb0"/><circle cx="141" cy="226" r="7" fill="#7dffb0" opacity="0.25"/>
+          <path d="M136 236 l8 0 l-4 10 z" fill="#ff8a3d"/>
+          <g class="bt-squid" transform="translate(160 262) rotate(-30)"><path d="M0 0 C6 -4 18 -4 22 0 C18 4 6 4 0 0 Z" fill="#e7a6b7" opacity="0.9"/><path d="M0 0 l-10 -3 M0 0 l-11 1 M0 0 l-9 4" stroke="#e7a6b7" stroke-width="1.2"/><circle cx="17" cy="-0.5" r="1.1" fill="#222"/></g>
+        </svg></div>
+      <svg class="st-split" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="38" y1="100" x2="68" y2="0" /></svg>
+      <span class="st-tag st-shore" data-en="From the shore">Desde costa</span>
+      <span class="st-tag st-boatlbl" data-en="By boat<small>coming soon</small>">En barco<small>próximamente</small></span>
       <div class="title-wrap">
         <h1 id="gameTitle">%GAME_NAME%</h1>
         <p class="tagline" data-en="Mediterranean egging">%GAME_TAGLINE%</p>
       </div>
       <div class="start-actions">
-        <button id="btnStartMotion" class="big" data-en="Start fishing<small>with motion sensors</small>">Empezar a pescar<small>con sensores de movimiento</small></button>
-        <button id="btnStartTouch" class="ghost" data-en="Play with touch controls">Jugar con controles táctiles</button>
+        <button id="btnGo" class="big go-btn" data-en="Let's fish!">¡A Pescar!</button>
         <p class="hint" id="iosHint" hidden data-en="On iPhone, to play full screen: Share button → «Add to Home Screen».">En iPhone, para jugar a pantalla completa: botón Compartir → «Añadir a pantalla de inicio».</p>
-        <p class="hint" data-en="Turn the volume up: sound helps you feel the bites.">Sube el volumen: el sonido ayuda a notar las picadas.</p>
         <div id="startTips" class="start-tips" role="button" aria-label="Siguiente consejo" data-en-title="Next tip">
           <b data-en="%GAME_MENTOR% says: <span id='startTipN'></span>">%GAME_MENTOR% dice: <span id="startTipN"></span></b>
           <p id="startTip"></p>
@@ -194,11 +220,16 @@
       </div>
     </div>
 
-    <div id="onboard" class="screen hidden">
+    <div id="setup" class="screen hidden">
       <div class="onboard-box">
-        <div class="onboard-captain" id="onboardCaptain"></div>
+        <div class="onboard-captain" id="setupCaptain"></div>
         <h2 data-en="Arrr, welcome aboard!">¡Arrr, bienvenido a bordo!</h2>
-        <p class="hint" data-en="Two questions before we set sail. You can change them later in Settings.">Dos preguntas antes de zarpar. Lo puedes cambiar luego en Ajustes.</p>
+        <p class="hint" data-en="A few questions before we set sail. You can change them later in Settings.">Unas preguntas antes de zarpar. Lo puedes cambiar luego en Ajustes.</p>
+        <h3 data-en="How do you want to control the rod?">¿Cómo quieres manejar la caña?</h3>
+        <div class="choice-row" data-choice="controls">
+          <button data-v="movimiento" class="choice" data-en="<b>Motion</b><small>Jerk the phone like a rod</small>"><b>Con movimiento</b><small>Das los tirones con el móvil, como una caña</small></button>
+          <button data-v="tactil" class="choice" data-en="<b>Touch</b><small>Buttons and gestures on screen</small>"><b>Táctil</b><small>Botones y gestos en la pantalla</small></button>
+        </div>
         <h3 data-en="Which hand holds your phone?">¿Con qué mano sujetas el móvil?</h3>
         <div class="choice-row" data-choice="hand">
           <button data-v="izquierda" class="choice" data-en="<b>Left</b><small>Controls on the left</small>"><b>Izquierda</b><small>Controles a la izquierda</small></button>
@@ -209,9 +240,59 @@
           <button data-v="arcade" class="choice" data-en="<b>Arcade</b><small>Action: a squid on every cast, plus minigames</small>"><b>Arcade</b><small>Acción: calamar en cada lance y minijuegos</small></button>
           <button data-v="realista" class="choice" data-en="<b>Realistic</b><small>Like the real quay</small>"><b>Realista</b><small>Como en el muelle de verdad</small></button>
         </div>
-        <button id="onboardGo" class="big" disabled data-en="Go fishing!">¡A pescar!</button>
+        <button id="setupGo" class="big" disabled data-en="Continue">Continuar</button>
       </div>
     </div>
+
+    <div id="home" class="screen hidden">
+      <header class="home-top">
+        <div class="home-title"><b>%GAME_NAME%</b><small data-en="Mediterranean egging">%GAME_TAGLINE%</small></div>
+        <div class="home-stats"><span id="homeRep"></span><span id="homeCoins"></span></div>
+      </header>
+      <div class="home-cards">
+        <button id="homeShore" class="home-card shore">
+          <span class="hc-art" id="homeShoreArt"></span>
+          <span class="hc-txt"><b data-en="Fish from the shore">Pescar desde costa</b><small data-en="Harbour, cove and rocky point">Puerto, cala y punta rocosa</small></span>
+        </button>
+        <button id="homeBoat" class="home-card boat">
+          <span class="hc-art" id="homeBoatArt"></span>
+          <span class="hc-txt"><b data-en="Fish from a boat">Pescar en barco</b><small data-en="Bottom fishing · handline · trolling">A fondo · con volantín · al curri</small></span>
+          <span class="hc-soon" data-en="Coming soon">Próximamente</span>
+        </button>
+      </div>
+      <nav class="home-row">
+        <button class="home-btn" data-home="caja" data-en="Tackle">Caja</button>
+        <button class="home-btn" data-home="tienda" data-en="Shop">Tienda</button>
+        <button class="home-btn" data-home="cuaderno" data-en="Logbook">Cuaderno</button>
+        <button class="home-btn" data-home="opciones" data-en="Settings">Ajustes</button>
+      </nav>
+    </div>
+
+    <div id="coastMap" class="screen hidden">
+      <h1 class="sp-title" data-en="Where do you want to fish?">¿Dónde quieres pescar?</h1>
+      <div class="cm-map"><svg id="cmSvg" viewBox="0 0 100 140" preserveAspectRatio="xMidYMid meet"></svg><div class="cm-legend" id="cmWind"></div></div>
+      <div class="sp-panel">
+        <div class="sp-selname"><span id="cmTag" class="cm-tag"></span><h2 id="cmName">-</h2></div>
+        <p id="cmDesc" class="cm-desc"></p>
+        <ul id="cmHints"></ul>
+        <div class="row"><button id="cmBack" class="ghost" data-en="Back">Volver</button><button id="cmGo" data-en="Fish here">Pescar aquí</button></div>
+      </div>
+    </div>
+
+    <div id="soonPop" class="modal hidden">
+      <div class="panel soon-panel">
+        <div class="soon-art" id="soonArt"></div>
+        <h2 data-en="Boat fishing: coming soon">Pesca en barco: próximamente</h2>
+        <p data-en="Soon you will be able to go out by boat and fish in three ways:">Pronto podrás salir en barca y pescar de tres formas:</p>
+        <ul class="soon-list">
+          <li data-en="<b>Bottom fishing</b>: anchored over a shoal, with a heavy jig. Big squid and cuttlefish.">A <b>fondo</b>: fondeado sobre un bajo, con jibionera pesada. Calamar grande y sepia.</li>
+          <li data-en="<b>Handline</b>: at night, with a lamp and the line in your hand.">Con <b>volantín</b>: de noche, con luz y la línea en la mano.</li>
+          <li data-en="<b>Trolling</b>: sailing slowly along the coast with the jig behind.">Al <b>curri</b>: navegando despacio a lo largo de la costa con la jibionera detrás.</li>
+        </ul>
+        <button id="soonOk" class="big" data-en="Got it">Entendido</button>
+      </div>
+    </div>
+    <div id="menu" class="modal hidden"><div class="panel wide" id="menuPanel"></div></div>
 
     <div id="spotPicker" class="screen hidden">
       <h1 class="sp-title" data-en="Choose your fishing spot">Elige tu sitio de pesca</h1>
@@ -221,7 +302,7 @@
       <div class="sp-panel">
         <div class="sp-sel"><button id="spPrev" class="ghost sp-arrow" aria-label="Anterior">&lsaquo;</button><div class="sp-selname"><span id="spSide" class="sp-side"></span><h2 id="spName">-</h2></div><button id="spNext" class="ghost sp-arrow" aria-label="Siguiente">&rsaquo;</button></div>
         <ul id="spHints"></ul>
-        <div class="row"><button id="spCancel" class="ghost" data-en="Back">Volver</button><button id="spGo" data-en="Fish here">Pescar aquí</button></div>
+        <div class="row"><button id="spCancel" class="ghost" data-en="Back">Volver</button><button id="spMap" class="ghost" data-en="Coast map">Mapa costa</button><button id="spGo" data-en="Fish here">Pescar aquí</button></div>
       </div>
     </div>
     <div id="fade"></div>

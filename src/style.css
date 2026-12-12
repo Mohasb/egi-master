@@ -2460,3 +2460,578 @@ body.with-brake {
   font-size: 0.75rem;
   opacity: 0.8;
 }
+.fb-zero { display: none; }
+
+/* ================================================ portada: costa (escena en vivo) | barco (próximamente) */
+#start {
+  overflow: hidden;
+  padding-top: calc(7vh + var(--safe-t));
+}
+#start > .title-wrap,
+#start > .start-actions {
+  position: relative;
+  z-index: 2;
+}
+.st-boat {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  clip-path: polygon(68% 0, 100% 0, 100% 100%, 38% 100%);
+  pointer-events: none;
+}
+.st-boat svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.st-boat .bt-boat {
+  animation: btRock 4s ease-in-out infinite;
+  transform-origin: 166px 140px;
+}
+.st-boat .bt-squid {
+  animation: btSquid 3.2s ease-in-out infinite;
+}
+@keyframes btRock {
+  0%, 100% { transform: rotate(-1.5deg) translateY(0); }
+  50% { transform: rotate(1.5deg) translateY(2px); }
+}
+@keyframes btSquid {
+  0%, 100% { opacity: 0.85; translate: 0 0; }
+  50% { opacity: 1; translate: -6px -4px; }
+}
+/* La línea diagonal que separa las dos formas de pescar. */
+.st-split {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.st-split line {
+  stroke: #ffd9a0;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 6px rgba(255, 190, 120, 0.9));
+}
+.st-tag {
+  position: absolute;
+  z-index: 2;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(8, 20, 30, 0.7);
+  border: 1px solid rgba(255, 217, 160, 0.6);
+  pointer-events: none;
+}
+.st-tag small {
+  display: block;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  color: var(--gold-soft);
+}
+.st-shore {
+  left: calc(14px + var(--safe-l));
+  top: 46%;
+}
+.st-boatlbl {
+  right: calc(14px + var(--safe-r));
+  top: 34%;
+  text-align: right;
+}
+.go-btn {
+  font-size: 1.6rem !important;
+  padding: 0.75em !important;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 30px rgba(255, 138, 61, 0.55) !important;
+  animation: goPulse 1.8s ease-in-out infinite;
+}
+@keyframes goPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+#start .start-tips {
+  font-size: 0.85rem;
+}
+
+/* ================================================ menú principal */
+#home {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: calc(14px + var(--safe-t)) calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));
+  background: linear-gradient(180deg, rgba(5, 12, 20, 0.85), rgba(5, 12, 20, 0.35) 40%, rgba(5, 12, 20, 0.85));
+  overflow-y: auto;
+}
+.home-top {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.home-title {
+  text-align: left;
+}
+.home-title b {
+  display: block;
+  font-size: 1.7rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-shadow: 0 0 24px rgba(255, 138, 61, 0.45);
+}
+.home-title small {
+  color: #ffd9bf;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.home-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.home-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(8, 20, 30, 0.75);
+  border: 1px solid var(--gold-soft);
+}
+.home-stats svg {
+  width: 18px;
+  height: 18px;
+}
+.home-stats b {
+  color: var(--gold-soft);
+}
+.home-cards {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+}
+.home-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  text-align: left;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #16314a, #0a1724);
+  border: 2px solid var(--gold-soft);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.home-card.shore {
+  border-color: #ffb36b;
+  box-shadow: 0 0 24px rgba(255, 138, 61, 0.35), 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.home-card.boat {
+  opacity: 0.92;
+  border-color: rgba(140, 200, 255, 0.6);
+}
+.hc-art {
+  flex: 0 0 42%;
+  aspect-ratio: 3 / 2;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.hc-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hc-txt b {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #fff;
+}
+.hc-txt small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cfe0ea;
+}
+.hc-soon {
+  position: absolute;
+  top: -9px;
+  right: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #0a1724;
+  background: #8cc8ff;
+}
+.home-row {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.home-btn {
+  padding: 0.7em 0.2em;
+  font-size: 0.8rem;
+  background: rgba(8, 20, 30, 0.8);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+@media (orientation: landscape) {
+  .home-cards {
+    grid-template-columns: 1fr 1fr;
+    margin-top: 0;
+  }
+  .home-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hc-art {
+    flex: none;
+    width: 100%;
+    aspect-ratio: 3 / 1.4;
+  }
+  .st-shore {
+    top: auto;
+    bottom: 30%;
+  }
+}
+
+/* ================================================ próximamente: barco */
+.soon-panel {
+  max-width: 420px;
+  text-align: left;
+}
+.soon-art {
+  border-radius: 14px;
+  overflow: hidden;
+  aspect-ratio: 3 / 2;
+}
+.soon-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.soon-list {
+  padding-left: 18px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #d6e4ec;
+}
+.soon-list b {
+  color: var(--gold-soft);
+}
+#soonPop {
+  z-index: 60;
+}
+#menu {
+  z-index: 60;
+}
+
+/* ================================================ mapa de la costa */
+#coastMap {
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  text-align: left;
+  background: #071521;
+}
+#coastMap.hidden {
+  display: none;
+}
+.cm-map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+#cmSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cm-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: #fff;
+  background: rgba(8, 20, 30, 0.75);
+  border: 1px solid rgba(255, 201, 77, 0.4);
+  pointer-events: none;
+}
+.cm-legend b {
+  color: var(--gold-soft);
+}
+.cm-wave {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 0.5;
+}
+.cm-route {
+  fill: none;
+  stroke: rgba(140, 200, 255, 0.45);
+  stroke-width: 0.6;
+  stroke-dasharray: 1.6 1.6;
+}
+.cm-pier {
+  fill: none;
+  stroke: #b9b2a5;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.cm-compass circle {
+  fill: rgba(8, 20, 30, 0.7);
+  stroke: rgba(255, 201, 77, 0.8);
+  stroke-width: 0.4;
+}
+.cm-compass path {
+  fill: #fff;
+}
+.cm-compass text {
+  fill: #fff;
+  font-size: 2.6px;
+  font-weight: 800;
+  text-anchor: middle;
+}
+.cm-spot {
+  cursor: pointer;
+}
+.cm-hit {
+  fill: transparent;
+}
+.cm-dot {
+  fill: #f2efe8;
+  stroke: #0a1724;
+  stroke-width: 0.6;
+}
+.cm-spot.cala .cm-dot {
+  fill: #8fe3d0;
+}
+.cm-spot.punta .cm-dot {
+  fill: #ffb38a;
+}
+.cm-spot.barco .cm-dot {
+  fill: #8cc8ff;
+}
+.cm-spot.playa .cm-dot {
+  fill: #f3dca0;
+}
+.cm-spot.soon {
+  opacity: 0.72;
+}
+.cm-spot.here .cm-dot {
+  stroke: #4fd1a5;
+  stroke-width: 1;
+}
+.cm-spot.on .cm-dot {
+  fill: #ffc94d;
+  stroke: #fff;
+  stroke-width: 0.9;
+}
+.cm-spot.on {
+  opacity: 1;
+}
+.cm-ic path,
+.cm-ic circle {
+  fill: none;
+  stroke: #0a1724;
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cm-spot.punta .cm-ic path,
+.cm-spot.barco .cm-ic path {
+  fill: rgba(10, 23, 36, 0.25);
+}
+.cm-name {
+  fill: #fff;
+  font-size: 3px;
+  font-weight: 800;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(5, 12, 20, 0.9);
+  stroke-width: 0.8;
+}
+.cm-soon rect {
+  fill: #8cc8ff;
+}
+.cm-soon text {
+  fill: #0a1724;
+  font-size: 2.2px;
+  font-weight: 900;
+  text-anchor: middle;
+  letter-spacing: 0.1px;
+}
+.cm-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #0a1724;
+  background: #f2efe8;
+}
+.cm-tag.cala {
+  background: #8fe3d0;
+}
+.cm-tag.punta {
+  background: #ffb38a;
+}
+.cm-tag.barco {
+  background: #8cc8ff;
+}
+.cm-tag.playa {
+  background: #f3dca0;
+}
+.cm-desc {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  color: #d6e4ec;
+}
+#cmHints {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: var(--gold-soft);
+}
+#coastMap .sp-selname {
+  text-align: left;
+}
+#coastMap .row {
+  display: flex;
+  gap: 10px;
+}
+#coastMap .row button {
+  flex: 1;
+}
+#cmGo:disabled {
+  opacity: 0.55;
+}
+@media (orientation: landscape) {
+  #coastMap {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr;
+  }
+  #coastMap.hidden {
+    display: none;
+  }
+  #coastMap .sp-title {
+    grid-column: 1 / -1;
+  }
+  #coastMap .cm-map {
+    height: 100%;
+  }
+}
+.sp-panel .row #spMap {
+  flex: 0.8;
+  font-size: 0.85rem;
+}
+.close-row {
+  gap: 10px;
+}
+
+/* ---- bienvenida: que quepa (y se pueda desplazar) también en apaisado ---- */
+#setup {
+  overflow-y: auto;
+  justify-content: flex-start;
+  padding: calc(58px + var(--safe-t)) 16px calc(16px + var(--safe-b));
+}
+#setup .onboard-box {
+  margin: 0 auto;
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  #setup .onboard-box {
+    width: min(760px, 100%);
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    column-gap: 12px;
+    text-align: center;
+  }
+  #setup .onboard-box > .onboard-captain,
+  #setup .onboard-box > h2,
+  #setup .onboard-box > .hint,
+  #setup .onboard-box > #setupGo {
+    grid-column: 1 / -1;
+  }
+  #setup .onboard-box > h3 {
+    grid-row: 4;
+    margin: 6px 0;
+  }
+  #setup .choice-row {
+    grid-row: 5;
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  #setup .choice {
+    padding: 8px;
+  }
+  #setupGo {
+    justify-self: center;
+    margin-top: 10px;
+  }
+}
+
+/* ---- portada en apaisado: título más contenido y la barca entera a la derecha ---- */
+.st-boat {
+  background: linear-gradient(180deg, #0b1630, #3a2f55 46%, #123a55 46%, #04131f);
+}
+@media (orientation: landscape) {
+  .st-boat svg {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: auto;
+    height: 100%;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  #start {
+    padding-top: calc(4vh + var(--safe-t));
+    padding-bottom: calc(4vh + var(--safe-b));
+  }
+  #start .title-wrap h1 {
+    font-size: clamp(2.2rem, 13vh, 4rem);
+  }
+  #start .tagline {
+    font-size: 0.85rem;
+  }
+  #start .start-actions {
+    width: min(320px, 100%);
+  }
+  #start .start-tips {
+    padding: 8px 10px;
+    font-size: 0.75rem;
+  }
+  #start .start-tips p {
+    margin: 4px 0;
+  }
+  .go-btn {
+    font-size: 1.3rem !important;
+    padding: 0.55em !important;
+  }
+}

@@ -133,6 +133,41 @@ export class VisorView {
       ctx.fillRect(px, py, p.s * 1.5, p.s * 1.5);
     }
 
+    // Cabos de fondeo: de la boya al muerto del fondo (ojo, que se lía la jibionera).
+    ctx.strokeStyle = `rgba(214,180,100,${0.55 + 0.3 * day})`;
+    ctx.lineWidth = Math.max(1.5, scale * 0.03);
+    for (const r of s.ropes) {
+      const d = s.spot.depth(r);
+      if (sx(r) < -20 || sx(r) > W + 20) continue;
+      ctx.beginPath();
+      for (let k2 = 0; k2 <= 10; k2++) {
+        const y = (k2 / 10) * d;
+        const x = r + Math.sin((k2 / 10) * Math.PI) * 0.35 + Math.sin(this.t * 1.2 + k2) * 0.03;
+        if (k2 === 0) ctx.moveTo(sx(x), sy(y));
+        else ctx.lineTo(sx(x), sy(y));
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#5a5650';
+      ctx.fillRect(sx(r) - scale * 0.3, sy(d) - scale * 0.25, scale * 0.6, scale * 0.3);
+    }
+
+    // Un banco de pececillos que pasa de vez en cuando (de día).
+    if (day > 0.25) {
+      const per = 26;
+      const ph = (this.t % per) / per;
+      const dir = Math.floor(this.t / per) % 2 ? 1 : -1;
+      const bx = cx + dir * (ph * 2 - 1) * (W / scale / 2 + 3);
+      const by = 1.2 + 1.2 * Math.sin(Math.floor(this.t / per) * 2.3) + 0.3;
+      ctx.fillStyle = `rgba(225,238,245,${0.55 * day})`;
+      for (let i = 0; i < 14; i++) {
+        const fx = bx + Math.sin(i * 2.4) * 0.8 + Math.sin(this.t * 1.3 + i) * 0.1;
+        const fy = by + Math.cos(i * 1.7) * 0.35;
+        ctx.beginPath();
+        ctx.ellipse(sx(fx), sy(fy), scale * 0.09, scale * 0.025, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     // Pasto bajo las farolas (se ve desde el muelle de noche).
     if (c.night > 0.5) {
       this.updateBait(dt, s);
@@ -285,7 +320,7 @@ export class VisorView {
     ctx.fillText(`↔ ${dist}   ↓ ${depth}`, 8, fs * 1.05);
     ctx.textAlign = 'right';
     let state = '';
-    if (s.snag) state = s.snag.kind === 'roca' ? tr('ENROCADA', 'SNAGGED') : tr('EN EL ALGUERO', 'IN THE WEED');
+    if (s.snag) state = s.snag.kind === 'roca' ? tr('ENROCADA', 'SNAGGED') : s.snag.kind === 'cabo' ? tr('EN EL CABO', 'ON THE ROPE') : tr('EN EL ALGUERO', 'IN THE WEED');
     else if (s.phase === 'fishing') state = s.onBottom ? tr('en el fondo', 'on bottom') : s.reel > 0.05 ? tr('recogiendo', 'reeling') : tr(`cae ${Math.floor(s.fallT)} s`, `sinking ${Math.floor(s.fallT)} s`);
     else if (s.phase === 'fight') state = tr('¡clavado!', 'hooked!');
     if (s.weed && !s.snag) state += tr(' · algas', ' · weed');
@@ -340,6 +375,17 @@ export class VisorView {
       ctx.fillStyle = f === 'roca' ? '#9a948c' : f === 'posidonia' ? '#3fae5a' : '#b89a6a';
       ctx.fillRect(sx(x), sy(d), bw, y0 + H - sy(d));
     }
+
+    // Cabos de fondeo.
+    ctx.strokeStyle = 'rgba(214,180,100,0.8)';
+    ctx.setLineDash([2, 2]);
+    for (const r of s.ropes) {
+      ctx.beginPath();
+      ctx.moveTo(sx(r), y0 + 1);
+      ctx.lineTo(sx(r), sy(s.spot.depth(r)));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
 
     // Vista actual.
     if (s.phase === 'fishing' || s.phase === 'fight') {

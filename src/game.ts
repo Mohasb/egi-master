@@ -1,7 +1,7 @@
 import { Vector3, Matrix, MeshBuilder, StandardMaterial, Color3, type Mesh } from '@babylonjs/core';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
-import { FishingSession, type SimEvent } from './sim/fishing';
+import { FishingSession, type SimEvent, type SnagKind } from './sim/fishing';
 import { PORT_SPOT } from './sim/spot';
 import { Rng, clamp } from './sim/rng';
 import { Reputation, judgeCatch, LOST_JIG } from './sim/reputation';
@@ -16,7 +16,9 @@ import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
 import { ReelSpin, FightBar, SwipeInput } from './input/touch';
 import { SpotPicker } from './ui/spotPicker';
-import { placeInfo, placeSpot, PLACES, DEFAULT_PLACE, type Place } from './sim/quay';
+import { placeInfo, placeSpot, DEFAULT_PLACE, inHarbour, type Place } from './sim/quay';
+import { CoastMap } from './ui/coastMap';
+import type { SceneKind } from './render/world';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
 import { Menu, showCatchCard, showTrashCard } from './ui/menu';
@@ -29,6 +31,12 @@ import { ICON } from './ui/icons';
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
 /** Dónde está el pescador al empezar; se mueve por el muelle entre los vecinos. */
 const STAND = new Vector3(0, 2.25, -0.6);
+const SNAG_TXT = {
+  snag: (k: SnagKind) => (k === 'roca' ? tx('¡Enrocada!', 'Snagged on a rock!') : k === 'cabo' ? tx('¡Liada en el cabo de una boya!', 'Tangled on a mooring rope!') : tx('¡Enganchada en el alguero!', 'Caught in the weed!')),
+  lost: (k: SnagKind) => (k === 'roca' ? tx('Rota. La jibionera se queda en las piedras', 'Broken. The jig stays on the rocks') : k === 'cabo' ? tx('Rota. La jibionera se queda en el cabo', 'Broken. The jig stays on the rope') : tx('Rota en el alguero', 'Broken in the weed')),
+  state: (k: SnagKind) => (k === 'roca' ? tx('Enrocada', 'Snagged') : k === 'cabo' ? tx('En el cabo', 'On the rope') : tx('En el alguero', 'In the weed')),
+};
+
 const AIM_MAX = 0.85;
 /** Distancia a la que se dibuja la marca de apuntar. */
 const AIM_PREVIEW_M = 24;
@@ -66,6 +74,12 @@ export class Game {
   private aimMarker!: Mesh;
   private fightBar!: FightBar;
   private picker = new SpotPicker();
+  private coastMap = new CoastMap();
+  /** Portada y menú principal: el pescador pesca solo de fondo (sin simulación ni HUD). */
+  demo = true;
+  private demoNpc!: Npc;
+  /** Se pide volver al menú principal. */
+  onHome: (() => void) | null = null;
   private aimMat!: StandardMaterial;
   private visor: VisorView;
   private reel: ReelSpin;
@@ -106,8 +120,7 @@ export class Game {
     this.gameTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 17, 5);
     this.cond = computeConditions(this.gameTime);
     this.world = new World(this.hud.scene, PORT_SPOT, save.settings.quality);
-    // Se vuelve al último puesto (en el tutorial, siempre al del muelle).
-    if (save.tutorialDone) this.spotPlace = PLACES.find((p) => p.id === save.placeId) ?? DEFAULT_PLACE;
+    // En la portada pesca en el muelle; al empezar se elige sitio.
     const p0 = this.spotPlace;
     const sp0 = placeSpot(p0);
     this.session = new FishingSession(sp0, this.buildTackle(), this.cond, new Rng(now.getTime() & 0xffffff));
@@ -124,6 +137,9 @@ export class Game {
       npc(new Angler(scene, this.world, new Vector3(12.5, 2.25, -0.8), { skin: '#e0b08c', jacket: '#8d2f2f', pants: '#3c3c44', cap: '#f4d35e', boots: '#333', vest: '#7a6a4f' }, 'vecinoDer'), tx('de la derecha', 'on the right'), 0.1, 'rest', 0),
     ];
     this.npcs[0].z = this.npcs[0].dist = 26;
+    // El propio jugador, en la portada, pesca solo como un vecino más.
+    this.demoNpc = npc(this.player, '', 0.03, 'wait', 0);
+    this.demoNpc.dur = 1.2;
     // Marca en el agua mientras se apunta el lance (roja si va a piedras o a la línea de un vecino).
     this.aimMarker = MeshBuilder.CreateTorus('aim', { diameter: 2.2, thickness: 0.18, tessellation: 40 }, scene);
     this.aimMat = new StandardMaterial('aimMat', scene);
@@ -175,6 +191,7 @@ export class Game {
         this.hud.toast(tx(`Son las ${this.gameTime.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, `It's ${this.gameTime.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}`));
       },
       canChangeTackle: () => this.session.phase === 'idle',
+      onHome: () => this.toHome(),
       onBuy: (j, price) => {
         this.hud.toast(tx(`Compras ${brandName(j.brand)} ${j.model} por ${price} doblones`, `You buy ${brandName(j.brand)} ${j.model} for ${price} doubloons`), 'good', 2200);
         writeSave(this.save);
@@ -224,22 +241,79 @@ export class Game {
     return (this.save.box[jigKey(t.jigId, t.colorIdx)] ?? 0) > 0;
   }
 
-  /** Empieza la partida de verdad (tras la pantalla de inicio). */
+  /** Empieza la partida de verdad (desde el menú principal o tras la bienvenida). */
   beginPlay() {
+    this.demo = false;
     this.started = true;
+    this.player.setIdle(false);
     this.hud.show();
-    // Antes de empezar, vista aérea para elegir sitio (no en el tutorial, que ya tiene bastante).
-    if (this.save.tutorialDone) this.openSpotPicker();
+    this.hud.setReputation(this.rep.value, this.rep.title);
+    this.hud.setCoins(this.save.doblones);
+    // Antes de empezar, el mapa de la costa para elegir sitio (no en el tutorial, que ya tiene bastante).
+    if (this.save.tutorialDone) this.openCoastMap(true);
+  }
+
+  /** Vuelve al menú principal: se recoge el aparejo y el pescador se queda pescando solo de fondo. */
+  toHome() {
+    this.session.reset();
+    this.picker.close();
+    this.coastMap.close();
+    this.menu.close();
+    this.hud.hide();
+    this.paused = false;
+    this.started = false;
+    this.demo = true;
+    this.reelAll = false;
+    this.reel.stop();
+    document.body.classList.remove('fighting', 'boss-fight');
+    this.applyPlace(DEFAULT_PLACE, false);
+    this.demoNpc.state = 'wait';
+    this.demoNpc.t = 0;
+    this.demoNpc.dur = 1;
+    this.onHome?.();
+  }
+
+  /** Reputación y doblones para el menú principal. */
+  get stats() {
+    return { rep: this.rep.value, title: this.rep.title, coins: this.save.doblones };
+  }
+
+  openMenu(tab: 'caja' | 'tienda' | 'opciones' | 'cuaderno', fromHome = false) {
+    this.menu.open(tab, fromHome);
+  }
+
+  /** Mapa de la costa: puerto, cala, punta (y lo que vendrá: playa y barco). */
+  openCoastMap(atStart = false) {
+    if (this.session.phase !== 'idle' || this.coastMap.isOpen) return;
+    this.paused = true;
+    this.coastMap.open({
+      cond: this.cond,
+      current: inHarbour(this.spotPlace) ? 'puerto' : this.spotPlace.id,
+      backLabel: atStart ? tx('Inicio', 'Home') : undefined,
+      onPick: (cs) => {
+        if (cs.kind === 'puerto') this.openSpotPicker(true);
+        else if (cs.place) {
+          this.paused = false;
+          this.moveTo(cs.place);
+        }
+      },
+      onClose: () => {
+        this.paused = false;
+        if (atStart) this.toHome();
+      },
+    });
   }
 
   /** Vista aérea del puerto: el jugador elige en qué puesto del muelle se pone. */
-  openSpotPicker() {
+  openSpotPicker(fromMap = false) {
     if (this.session.phase !== 'idle' || this.picker.isOpen) return;
     this.paused = true;
     this.picker.open({
       cond: this.cond,
       npcs: this.npcs.map((n) => n.angler.root.position.x),
       current: this.spotPlace,
+      onMap: () => this.openCoastMap(),
+      onBack: fromMap ? () => this.openCoastMap() : undefined,
       onPick: (p) => {
         this.paused = false;
         this.moveTo(p);
@@ -253,8 +327,19 @@ export class Game {
     const fade = document.getElementById('fade')!;
     fade.classList.add('on');
     setTimeout(() => {
+      this.applyPlace(p, true);
+      fade.classList.remove('on');
+    }, 350);
+  }
+
+  /** Pone al pescador en un puesto (y cambia de escenario si hace falta). */
+  private applyPlace(p: Place, announce: boolean) {
+    {
+      const kind: SceneKind = p.side === 'cala' ? 'cala' : p.side === 'roca' ? 'punta' : 'puerto';
       this.spotPlace = p;
       this.aim = this.aimView = 0;
+      this.world.setScene(kind, kind === 'puerto' ? PORT_SPOT : placeSpot(p));
+      for (const n of this.npcs) n.angler.root.setEnabled(kind === 'puerto');
       this.player.root.position.set(p.x, STAND.y, p.z);
       // Cada puesto es un spot distinto para la simulación (orientación, fondo, exposición)
       // y se va descubriendo su fondo por separado.
@@ -268,9 +353,8 @@ export class Game {
       writeSave(this.save);
       this.refreshConditions();
       this.snapCam = true;
-      this.hud.toast(p.name, '', 1800);
-      fade.classList.remove('on');
-    }, 350);
+      if (announce) this.hud.toast(p.name, '', 1800);
+    }
   }
 
   private updateSpotBonus() {
@@ -363,7 +447,7 @@ export class Game {
     };
     // Cambiar de sitio (vista aérea) y cambiar los controles de lado sin entrar en Ajustes.
     this.hud.btnSpot.querySelector('.sp-ic')!.innerHTML = ICON.map;
-    this.hud.btnSpot.addEventListener('click', () => this.openSpotPicker());
+    this.hud.btnSpot.addEventListener('click', () => (inHarbour(this.spotPlace) ? this.openSpotPicker() : this.openCoastMap()));
     this.hud.btnSide.innerHTML = ICON.swap;
     this.hud.btnSide.addEventListener('click', () => {
       this.save.settings.hand = this.save.settings.hand === 'izquierda' ? 'derecha' : 'izquierda';
@@ -516,6 +600,7 @@ export class Game {
         this.condT = 0;
         this.refreshConditions();
       }
+      if (!this.demo) {
 
       if (!this.tutorial.allows('reel') && this.reel.active) this.reel.stop();
       this.reel.noLetOut = s.phase === 'fight' || s.phase === 'landing';
@@ -557,6 +642,7 @@ export class Game {
       }
       if (this.dragClicks > 6) this.dragClicks = 0;
       if (this.started) this.tutorial.update(dt, s, events);
+      }
       this.updateNpcs(dt);
     }
 
@@ -566,8 +652,11 @@ export class Game {
     // Si no hace nada con la jibionera recogida, se sienta en la caja a rebuscar.
     this.idleT = s.phase === 'idle' && Math.abs(this.reel.speed) < 0.01 ? this.idleT + dt : 0;
     this.updateMove(dt);
-    this.player.setIdle(this.idleT > 9);
-    this.player.update(dt, this.rigView(), this.cond.night);
+    if (this.demo) this.driveNpc(this.demoNpc, dt, true);
+    else {
+      this.player.setIdle(this.idleT > 9);
+      this.player.update(dt, this.rigView(), this.cond.night);
+    }
     // Si saluda al vecino, el vecino le devuelve el saludo.
     if (this.player.actKind === 'wave') {
       this.waveReply += dt;
@@ -612,7 +701,7 @@ export class Game {
       case 'snag':
         this.audio.snap();
         this.vibrate([80, 40, 80]);
-        h.toast(e.kind === 'roca' ? tx('¡Enrocada!', 'Snagged on a rock!') : tx('¡Enganchada en el alguero!', 'Caught in the weed!'), 'bad', 2000);
+        h.toast(SNAG_TXT.snag(e.kind), 'bad', 2000);
         this.knowledge.revealFeature(e.x, e.kind);
         this.saveKnowledgeSoon(true);
         break;
@@ -622,7 +711,7 @@ export class Game {
         break;
       case 'snagBreak':
         this.audio.snap();
-        h.toast(e.kind === 'roca' ? tx('Rota. La jibionera se queda en las piedras', 'Broken. The jig stays on the rocks') : tx('Rota en el alguero', 'Broken in the weed'), 'bad', 2600);
+        h.toast(SNAG_TXT.lost(e.kind), 'bad', 2600);
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
@@ -801,8 +890,15 @@ export class Game {
   // ---------------------------------------------------------------- vecinos
 
   private updateNpcs(dt: number) {
-    const act = this.session.activity;
-    for (const n of this.npcs) {
+    // Los vecinos están en el muelle del puerto.
+    if (this.world.sceneKind !== 'puerto') return;
+    for (const n of this.npcs) this.driveNpc(n, dt, false);
+  }
+
+  /** Un pescador que pesca solo (los vecinos, y el jugador en la portada). quiet: sin avisos. */
+  private driveNpc(n: Npc, dt: number, quiet: boolean) {
+    const act = quiet ? 1.2 : this.session.activity;
+    {
       n.t += dt;
       const a = n.angler;
       const tip = a.tip();
@@ -897,7 +993,7 @@ export class Game {
           else jigInAir = p;
           if (k >= 1) {
             if (n.state === 'land') {
-              this.hud.toast(tx(`El vecino ${n.side} ha sacado un calamar`, `The angler ${n.side} has landed a squid`), '', 3000);
+              if (!quiet) this.hud.toast(tx(`El vecino ${n.side} ha sacado un calamar`, `The angler ${n.side} has landed a squid`), '', 3000);
               next('show', 3.5);
             } else if (this.rng.chance(0.25)) next('rest', 12 + this.rng.next() * 20);
             else next('wait', 1.5 + this.rng.next() * 3);
@@ -947,6 +1043,7 @@ export class Game {
   private landingProblem(p: Vector3): { kind: 'rocks' } | { kind: 'cross'; npc: Npc } | null {
     if (this.world.rocksAt(p.x, p.z)) return { kind: 'rocks' };
     const o = this.place(new Vector3(LATERAL, 0, 0));
+    if (this.world.sceneKind !== 'puerto') return null;
     for (const n of this.npcs) {
       const l = this.npcLine(n);
       if (!l) continue;
@@ -976,12 +1073,31 @@ export class Game {
   }
 
   /** Andar por el muelle y apuntar (solo con la jibionera recogida). */
+  /** Cabos de fondeo que cruzan la línea de lance desde este puesto y con esta puntería (en distancia de la simulación). */
+  private updateRopes() {
+    const p = this.spotPlace;
+    const a = p.yaw + this.aimView;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const out: number[] = [];
+    for (const r of this.world.ropes) {
+      const dx = r.x - p.x;
+      const dz = r.z - p.z;
+      const lx = dx * ca - dz * sa;
+      const lz = dx * sa + dz * ca + STAND.z;
+      if (Math.abs(lx - LATERAL) < 1.1 && lz > 2) out.push(lz);
+    }
+    this.session.ropes = out;
+  }
+
   private updateMove(dt: number) {
     const s = this.session;
     const canMove = s.phase === 'idle' && !this.paused && !this.menu.isOpen && this.save.tutorialDone;
     const want = s.phase === 'idle' && this.aimPreview !== null ? this.aimPreview : this.aim;
     this.aimView += (want - this.aimView) * Math.min(1, dt * 10);
     this.player.yaw = this.spotPlace.yaw + this.aimView;
+    this.world.setFocus(this.spotPlace.x, this.spotPlace.z, this.player.yaw);
+    this.updateRopes();
     this.hud.btnSpot.classList.toggle('hidden', !canMove);
     // Marca de apuntar.
     const show = this.aimPreview !== null && s.phase === 'idle';
@@ -1004,6 +1120,7 @@ export class Game {
     let end: Vector3;
     let knot: Vector3 | null = null;
     let knotUnder = false;
+    let knotVis = 0;
     let jigInAir: Vector3 | null = null;
     let squid: Vector3 | null = null;
     let bend = 0.05;
@@ -1069,6 +1186,9 @@ export class Game {
         if (lead <= dU) {
           knot = Vector3.Lerp(this.simToWorld(s.jig.x, depth), end, lead / Math.max(dU, 1e-3));
           knotUnder = true;
+          // Se ve el starlite en el agua cuando ya está cerca (y no muy hondo): ya casi está.
+          const near = s.jig.x - s.tip.x;
+          knotVis = clamp(1 - (near - 6) / 10, 0, 1) * clamp(1.25 - depth / 8, 0.4, 1);
         } else {
           const above = Vector3.Distance(end, tip);
           knot = Vector3.Lerp(end, tip, clamp((lead - dU) / above, 0, 1));
@@ -1079,7 +1199,7 @@ export class Game {
       }
     }
     const cross = Math.sin(((this.cond.windFrom - s.spot.facing) * Math.PI) / 180) * this.cond.windKn;
-    return { end, slack, bend, knot, knotUnderwater: knotUnder, jigInAir, squidHanging: squid, reelTurns: this.reel.turns, windSide: -cross * 0.05 };
+    return { end, slack, bend, knot, knotUnderwater: knotUnder, knotVis, jigInAir, squidHanging: squid, reelTurns: this.reel.turns, windSide: -cross * 0.05 };
   }
 
   private camPos = new Vector3(1.0, 4.0, -2.7);
@@ -1137,7 +1257,7 @@ export class Game {
         break;
       case 'fishing': {
         const parts: string[] = [];
-        if (s.snag) parts.push(`<span class="bad">${s.snag.kind === 'roca' ? tx('Enrocada', 'Snagged') : tx('En el alguero', 'In the weed')}</span> · ${tx('tirones, soltar hilo (carrete abajo) o romper', 'jerk, let out line (reel down) or break off')}`);
+        if (s.snag) parts.push(`<span class="bad">${SNAG_TXT.state(s.snag.kind)}</span> · ${tx('tirones, soltar hilo (carrete abajo) o romper', 'jerk, let out line (reel down) or break off')}`);
         else if (s.grabbed) parts.push(tx('<span class="warn">¡La tiene! ¡Clava!</span>', '<span class="warn">It has it! Strike!</span>'));
         else if (s.onBottom) parts.push(tx('En el fondo', 'On the bottom'));
         else if (s.reel > 0.05) parts.push(tx(`Recogiendo ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(muy rápido)</span>' : ''}`, `Reeling ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(too fast)</span>' : ''}`));
@@ -1176,7 +1296,7 @@ export class Game {
     this.hud.setStrikeHint(s.phase === 'fishing' && s.grabbed ? (this.useMotion ? tx('¡Tirón con el móvil para clavar!', 'Jerk the phone to strike!') : tx('¡Toca para clavar!', 'Tap to strike!')) : null);
     // Con los sensores el tirón se da con el móvil: el botón sobra.
     this.hud.btnJerk.classList.toggle('hidden', this.useMotion || (s.phase !== 'fishing' && s.phase !== 'fight'));
-    this.reel.setBand(s.fightBand());
+    this.reel.setBand(s.fightZone());
     // El freno patina: lo indicamos en el propio deslizador.
     this.reel.slipping = s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97;
     // Pelea: barra arriba con la zona buena, y pantalla limpia para que impresione más.
@@ -1185,7 +1305,7 @@ export class Game {
     document.body.classList.toggle('fighting', fighting);
     document.body.classList.toggle('boss-fight', fighting && !!f?.boss);
     this.fightBar.update(dt, {
-      band: s.phase === 'fight' ? s.fightBand() : null,
+      band: s.phase === 'fight' ? s.fightZone() : null,
       speed: this.reel.speed,
       zone: this.reel.zone,
       hold: s.hookHold,

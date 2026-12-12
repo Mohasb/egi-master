@@ -199,7 +199,7 @@ export class FightBar {
     this.show.lo += (o.band.lo - this.show.lo) * kk;
     this.show.hi += (o.band.hi - this.show.hi) * kk;
     this.bandEl.style.left = `${pct(this.show.lo)}%`;
-    this.bandEl.style.width = `${Math.max(5, pct(this.show.hi) - pct(this.show.lo))}%`;
+    this.bandEl.style.width = `${Math.max(6, pct(this.show.hi) - pct(this.show.lo))}%`;
     this.needle.style.left = `${pct(o.speed)}%`;
     this.zeroEl.style.left = `${pct(0)}%`;
     this.holdEl.style.width = `${Math.max(0, o.hold) * 100}%`;
@@ -207,7 +207,7 @@ export class FightBar {
     this.progEl.style.width = `${o.progress * 100}%`;
     this.root.dataset.zone = o.zone === 1 ? 'over' : o.zone === -1 ? 'under' : 'good';
     this.root.classList.toggle('boss', o.boss);
-    this.txt.textContent = o.zone === 1 && o.band.hi < 0.1 ? tx('¡Estira! Deja de recoger', 'It is running! Stop reeling') : o.zone === 1 ? tx('¡Más despacio!', 'Slow down!') : o.zone === -1 ? tx('¡Recoge más!', 'Reel faster!') : tx('Bien', 'Good');
+    this.txt.textContent = o.zone === 1 && o.band.lo < 0.02 ? tx('¡Estira! Deja de recoger', 'It is running! Stop reeling') : o.zone === 1 ? tx('¡Más despacio!', 'Slow down!') : o.zone === -1 ? tx('¡Recoge más!', 'Reel faster!') : tx('Bien', 'Good');
     this.nameEl.textContent = o.name;
     this.distEl.textContent = `${Math.max(0, o.dist).toFixed(0)} m`;
   }

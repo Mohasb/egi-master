@@ -150,8 +150,8 @@ function fishBot(style: 'egging' | 'lento' | 'rapido', seed: number, minutes = 2
         break;
       case 'fight': {
         // Un jugador atento sigue la franja verde del carrete.
-        const b = s.fightBand();
-        s.setReel(b ? Math.min(1.6, (b.lo + Math.min(b.hi, b.lo + 0.8)) / 2) : 0.5);
+        const b = s.fightZone();
+        s.setReel(b ? (b.lo + b.hi) / 2 : 0.5);
         break;
       }
       case 'landing':
@@ -263,8 +263,8 @@ describe('pelea', () => {
     let surfT = -1;
     const t0 = s.time;
     run(s, 200, 1 / 60, (x, e) => {
-      const b = x.fightBand();
-      const mid = b ? Math.min(1.6, (b.lo + Math.min(b.hi, b.lo + 0.8)) / 2) : 0;
+      const b = x.fightZone();
+      const mid = b ? (b.lo + b.hi) / 2 : 0;
       // Torpe: reacciona tarde (cambia de velocidad solo cada segundo) y siempre recoge algo.
       if (reel === 'sloppy') {
         if (x.time - lastT > 1) ((lastT = x.time), (sloppy = Math.max(0.3, mid)));
@@ -416,5 +416,45 @@ describe('puestos del puerto', () => {
     expect(facings.size).toBeGreaterThan(3);
     // Fuera, calamares más grandes.
     expect(placeInfo(PLACES.find((p) => p.side === 'mar')!, c).sizeMul).toBeGreaterThan(1);
+  });
+});
+
+describe('cabos y franja de pelea', () => {
+  it('pasar la jibionera por el cabo de una boya la engancha', () => {
+    let hits = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const s = session(NIGHT, seed);
+      s.doCast(0.6);
+      run(s, 3);
+      s.ropes = [s.jig.x - 3];
+      const ev: string[] = [];
+      run(s, 25, 1 / 60, (x, e) => {
+        x.setReel(0.5);
+        for (const k of e) if (k.type === 'snag') ev.push(k.kind);
+      });
+      if (ev.includes('cabo')) hits++;
+    }
+    expect(hits).toBeGreaterThanOrEqual(3);
+  });
+
+  it('la franja de la barra se mueve: rápido si viene, despacio si arranca', () => {
+    const s = session(NIGHT, 3);
+    s.doCast(0.9);
+    run(s, 8);
+    const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG: 300, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
+    (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
+    const at = (u: number) => {
+      s.fight!.u = s.fight!.uTarget = u;
+      return s.fightZone()!;
+    };
+    const calm = at(-0.15);
+    const coming = at(-0.6);
+    const jet = at(1);
+    expect(calm.lo).toBeGreaterThan(0.1);
+    expect(coming.lo).toBeGreaterThan(calm.lo + 0.2);
+    expect(jet.lo).toBe(0);
+    expect(jet.hi).toBeLessThan(calm.hi);
+    // Siempre es una franja (no toda la barra).
+    for (const z of [calm, coming, jet]) expect(z.hi - z.lo).toBeLessThan(0.45);
   });
 });

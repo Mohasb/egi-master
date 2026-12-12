@@ -27,9 +27,12 @@ import type { Spot } from '../sim/spot';
 import { onshoreWind } from '../sim/activity';
 import { ARMS, WALK_HALF, distToArm } from '../sim/quay';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
+import { Underwater, type Rope } from './underwater';
 import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
 
 export type Quality = 'alta' | 'baja';
+/** Escenario: el puerto o un sitio de costa (cala resguardada o punta rocosa). */
+export type SceneKind = 'puerto' | 'cala' | 'punta';
 
 const SEA_VS = `
 precision highp float;
@@ -140,8 +143,8 @@ void main() {
   float f = 1.0 - exp(-fd * fd);
   col = mix(col, fogColor, clamp(f, 0.0, 1.0));
   // De día y con agua clara se intuye el fondo (más cerca, más transparente).
-  float a = 1.0 - transp * (1.0 - fres) * exp(-dist * 0.018);
-  gl_FragColor = vec4(col, clamp(a, 0.2, 1.0));
+  float a = 1.0 - transp * (1.0 - fres * 0.8) * exp(-dist * 0.011);
+  gl_FragColor = vec4(col, clamp(a, 0.12, 1.0));
 }`;
 
 interface Gull {
@@ -179,10 +182,160 @@ export class World {
 
   /** ¿Cae en piedras (bajo o escollera) este punto de la superficie? */
   rocksAt(x: number, z: number): boolean {
+    if (this.sceneKind === 'cala') return z < 1.5 || Math.abs(x) > 6 + Math.max(0, z - 2) * 0.8;
+    if (this.sceneKind === 'punta') return z < 1.5 || this.puntaRocks.some((r) => Math.hypot(x - r.x, z - r.z) < r.r);
     if (this.rockZones.some((r) => Math.hypot(x - r.x, z - r.z) < r.r)) return true;
     // La escollera de los espigones (a sus pies) y el propio muelle.
     if (distToArm(x, z) < WALK_HALF + 4.5) return true;
     return z < 0.5;
+  }
+
+  /** Todo lo del puerto (muelle, espigones, farolas, barcas): se oculta en los sitios de costa. */
+  private harbour!: TransformNode;
+  private shore!: TransformNode;
+  private cala!: TransformNode;
+  private punta!: TransformNode;
+  sceneKind: SceneKind = 'puerto';
+  /** Piedras que asoman en la punta (no se puede lanzar ahí). */
+  private puntaRocks = [
+    { x: -14, z: 18, r: 3 },
+    { x: 22, z: 30, r: 3.5 },
+  ];
+
+  /** Lo que se crea dentro de fn queda colgando de root (para poder ocultarlo de golpe). */
+  private collect(root: TransformNode, fn: () => void) {
+    const before = new Set<unknown>([...this.scene.meshes, ...this.scene.transformNodes]);
+    fn();
+    for (const n of [...this.scene.meshes, ...this.scene.transformNodes]) if (!before.has(n) && n !== root && !n.parent) n.parent = root;
+  }
+
+  /** Cambia de escenario: el puerto, una cala o una punta rocosa. spot = el sitio (para orientar sol y viento). */
+  setScene(kind: SceneKind, spot: Spot) {
+    this.sceneKind = kind;
+    this.spot = spot;
+    this.harbour.setEnabled(kind === 'puerto');
+    this.under.setHarbour(kind === 'puerto');
+    this.shore.setEnabled(kind !== 'puerto');
+    this.cala.setEnabled(kind === 'cala');
+    this.punta.setEnabled(kind === 'punta');
+    for (const l of this.lampLights) l.setEnabled(kind === 'puerto');
+  }
+
+  /** Costa sin puerto: suelo de roca y matorral, una laja para el pescador, y una cala o una punta. */
+  private buildShores() {
+    const s = this.scene;
+    const rng = new Rng(77);
+    this.shore = new TransformNode('shore', s);
+    this.cala = new TransformNode('cala', s);
+    this.punta = new TransformNode('punta', s);
+    const rockMat = this.mat('shoreRock', new Color3(0.5, 0.45, 0.38), 0.06);
+    const darkRock = this.mat('shoreRockD', new Color3(0.36, 0.33, 0.3), 0.06);
+    const base = MeshBuilder.CreateIcoSphere('shoreRockB', { radius: 1, subdivisions: 2 }, s);
+    const pos = base.getVerticesData('position')!;
+    for (let i = 0; i < pos.length; i += 3) {
+      const n = 1 + 0.22 * Math.sin(pos[i] * 5.1 + pos[i + 1] * 2.3) * Math.cos(pos[i + 2] * 4.7);
+      pos[i] *= n;
+      pos[i + 1] *= n * 0.8;
+      pos[i + 2] *= n;
+    }
+    base.updateVerticesData('position', pos);
+    base.material = rockMat;
+    base.isVisible = false;
+    base.parent = this.shore;
+    const dark = base.clone('shoreRockBD');
+    dark.material = darkRock;
+    dark.isVisible = false;
+    const rock = (root: TransformNode, x: number, y: number, z: number, sc: number, d = false) => {
+      const r = (d ? dark : base).createInstance('sr');
+      r.position.set(x, y, z);
+      r.scaling.set(sc * rng.range(0.9, 1.5), sc * rng.range(0.6, 1), sc * rng.range(0.9, 1.4));
+      r.rotation.set(rng.range(-0.3, 0.3), rng.range(0, 3), rng.range(-0.3, 0.3));
+      r.parent = root;
+    };
+    // Tierra firme detrás (roca y tierra) y la laja donde se pone el pescador.
+    const ground = MeshBuilder.CreateBox('shoreGround', { width: 220, height: 6, depth: 60 }, s);
+    ground.position.set(0, -1.2, -31);
+    ground.material = this.mat('shoreGroundM', new Color3(0.55, 0.5, 0.4));
+    ground.parent = this.shore;
+    const slab = MeshBuilder.CreateBox('slab', { width: 4.5, height: 2.4, depth: 3.2 }, s);
+    slab.position.set(0, 0.8, -0.9);
+    slab.rotation.y = 0.05;
+    slab.material = rockMat;
+    slab.parent = this.shore;
+    // Orilla de piedras a lo largo.
+    for (let i = 0; i < 90; i++) {
+      const x = rng.range(-90, 90);
+      if (Math.abs(x) < 2.6) continue;
+      rock(this.shore, x, rng.range(-0.6, 0.9), rng.range(-2.5, 0.8), rng.range(1.2, 2.6), rng.chance(0.4));
+    }
+    // Matorral (lentisco) y algún pino.
+    const bush = this.mat('bush', new Color3(0.22, 0.32, 0.16));
+    const trunk = this.mat('trunk', new Color3(0.35, 0.25, 0.17));
+    for (let i = 0; i < 40; i++) {
+      const b = MeshBuilder.CreateSphere('bush', { diameter: rng.range(1.2, 2.6), segments: 5 }, s);
+      b.scaling.y = 0.6;
+      b.position.set(rng.range(-80, 80), 2, rng.range(-30, -5));
+      b.material = bush;
+      b.parent = this.shore;
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = rng.range(-60, 60);
+      const z = rng.range(-30, -10);
+      const t = MeshBuilder.CreateCylinder('pt', { height: 6, diameterTop: 0.25, diameterBottom: 0.45, tessellation: 6 }, s);
+      t.position.set(x, 4.8, z);
+      t.rotation.z = rng.range(-0.2, 0.2);
+      t.material = trunk;
+      t.parent = this.shore;
+      const c = MeshBuilder.CreateSphere('pc', { diameter: 5, segments: 6 }, s);
+      c.scaling.y = 0.45;
+      c.position.set(x + rng.range(-0.5, 0.5), 8, z);
+      c.material = bush;
+      c.parent = this.shore;
+    }
+    // Cala: dos brazos de roca que la cierran a los lados.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 46; i++) {
+        const k = i / 46;
+        const x = side * (13 + k * 32 + rng.range(-2, 2));
+        const z = 2 + k * 42 + rng.range(-2, 2);
+        rock(this.cala, x, rng.range(-0.6, 0.8), z, rng.range(1.6, 3.2), rng.chance(0.5));
+        rock(this.cala, x + side * 4, rng.range(0, 1.8), z - 1, rng.range(2.4, 4), true);
+      }
+    }
+    // Punta: la costa se va hacia atrás a los lados y hay piedras que asoman delante.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 30; i++) {
+        const k = i / 30;
+        rock(this.punta, side * (8 + k * 40), rng.range(-0.6, 0.9), 1 - k * 14 + rng.range(-2, 2), rng.range(1.4, 3), rng.chance(0.5));
+      }
+    }
+    for (const r of this.puntaRocks) {
+      for (let i = 0; i < 9; i++) {
+        const a = rng.range(0, Math.PI * 2);
+        const d = Math.sqrt(rng.next()) * r.r * 0.8;
+        rock(this.punta, r.x + Math.cos(a) * d, rng.range(-0.8, 0.2), r.z + Math.sin(a) * d, rng.range(0.9, 2), true);
+      }
+    }
+    this.shore.setEnabled(false);
+    this.cala.setEnabled(false);
+    this.punta.setEnabled(false);
+  }
+
+  /** Peces, praderas, piedras y cabos bajo el agua. */
+  private under!: Underwater;
+  /** Cabos de fondeo (posición en superficie) donde se puede enganchar la jibionera. */
+  get ropes(): Rope[] {
+    return this.sceneKind === 'puerto' ? this.under.ropes : [];
+  }
+  /** Dónde está el pescador y hacia dónde mira (para que los peces le pasen por delante). */
+  setFocus(x: number, z: number, yaw: number) {
+    this.under?.setFocus(x, z, yaw);
+  }
+
+  /** Profundidad del fondo en un punto de la escena. */
+  seabedDepth(x: number, z: number): number {
+    const zz = Math.max(0, z);
+    return this.spot.depth(Math.min(zz, 70)) + Math.max(0, zz - 70) * 0.05 + 0.35 * Math.sin(x * 0.23 + z * 0.1) + 0.2 * Math.sin(x * 0.7 - z * 0.4);
   }
 
   readonly engine: Engine;
@@ -231,7 +384,7 @@ export class World {
   waveAmp = 0.1;
   fogColor = new Color3(0.6, 0.7, 0.8);
 
-  constructor(canvas: HTMLCanvasElement, readonly spot: Spot, quality: Quality) {
+  constructor(canvas: HTMLCanvasElement, public spot: Spot, quality: Quality) {
     this.engine = new Engine(canvas, true, { stencil: true, powerPreference: 'high-performance' }, true);
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25));
     const scene = new Scene(this.engine);
@@ -286,15 +439,22 @@ export class World {
     this.glow.addIncludedOnlyMesh(this.moon);
 
     this.seaMat = this.makeSea();
-    this.buildPort();
-    this.buildBreakwaters();
-    this.buildLamps();
-    this.buildBoats();
+    this.harbour = new TransformNode('harbour', scene);
+    this.collect(this.harbour, () => {
+      this.buildPort();
+      this.buildBreakwaters();
+      this.buildLamps();
+      this.buildBoats();
+    });
     this.buildCoast();
     this.buildSeabed();
+    this.under = new Underwater(scene, (x, z) => this.seabedDepth(x, z));
     this.buildClouds();
-    this.buildTraffic();
-    this.buildWindMarkers();
+    this.collect(this.harbour, () => {
+      this.buildTraffic();
+      this.buildWindMarkers();
+    });
+    this.buildShores();
     this.buildJumper();
     this.buildGulls();
     this.farBoat = this.buildFarBoat();
@@ -662,10 +822,7 @@ export class World {
     const weed = new Color3(0.1, 0.24, 0.12);
     const waterTint = new Color3(0.05, 0.3, 0.33);
     const kindAt = (x: number, z: number) => spot.bottom(Math.max(0, z + 3 * Math.sin(x * 0.17) + 2 * Math.sin(x * 0.05 + 1)));
-    const depthAt = (x: number, z: number) => {
-      const zz = Math.max(0, z);
-      return spot.depth(Math.min(zz, 70)) + Math.max(0, zz - 70) * 0.05 + 0.35 * Math.sin(x * 0.23 + z * 0.1) + 0.2 * Math.sin(x * 0.7 - z * 0.4);
-    };
+    const depthAt = (x: number, z: number) => this.seabedDepth(x, z);
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) {
         const x = -W / 2 + (W * i) / nx;
@@ -701,7 +858,7 @@ export class World {
     bed.useVertexColors = true;
 
     // Piedras sueltas y matas de posidonia.
-    const stoneMat = this.mat('stone', new Color3(0.27, 0.29, 0.27));
+    const stoneMat = this.mat('stone', new Color3(0.2, 0.27, 0.27));
     const stone = MeshBuilder.CreateIcoSphere('stone', { radius: 1, subdivisions: 1 }, s);
     stone.material = stoneMat;
     stone.isVisible = false;
@@ -902,12 +1059,12 @@ export class World {
     this.hemi.groundColor = Color3.Lerp(new Color3(0.05, 0.05, 0.1), new Color3(0.35, 0.32, 0.3), day);
 
     // Farolas: se encienden al anochecer.
-    const lampsOn = smoothstep(0.35, 0.65, c.night);
+    const lampsOn = smoothstep(0.35, 0.65, c.night) * (this.sceneKind === 'puerto' ? 1 : 0);
     for (const pl of this.lampLights) pl.intensity = lampsOn * 1.6;
     for (const bm of this.lampBulbs) bm.emissiveColor = new Color3(1, 0.75, 0.4).scale(0.15 + 0.85 * lampsOn);
     const lampArr: number[] = [];
     for (const p of this.lampPos) lampArr.push(p.x, p.y, p.z, lampsOn);
-    this.coastLights.alpha = lampsOn;
+    this.coastLights.alpha = smoothstep(0.35, 0.65, c.night);
 
     const lampCols: number[] = [];
     for (let i = 0; i < 4; i++) lampCols.push(1, 0.68, 0.35);
@@ -942,7 +1099,8 @@ export class World {
     sm.setArray4('lamps', lampArr);
     sm.setArray3('lampCols', lampCols);
     // Agua más clara de día: se intuye el fondo, sobre todo con buena visibilidad.
-    const transp = day * (0.12 + 0.3 * c.clarity) * (1 - c.cloud * 0.35);
+    // Agua clara del Mediterráneo: se ve el fondo, los peces y las praderas. De noche, algo junto a la luz.
+    const transp = clamp(day * (0.34 + 0.34 * c.clarity) * (1 - c.cloud * 0.3) + c.night * 0.1, 0, 0.72);
     sm.setFloat('transp', transp);
     sm.setFloat('dayI', day);
     sm.setColor3('shallowColor', Color3.Lerp(new Color3(0.05, 0.3, 0.32), new Color3(0.12, 0.48, 0.46), c.clarity).scale(0.6 + 0.4 * sinEl));
@@ -1042,6 +1200,7 @@ export class World {
     this.traffic.lights.forEach((m) => (m.alpha = lampsOn));
     this.traffic.lights.forEach((m, i) => (m.emissiveColor = (i === 0 ? new Color3(1, 0.15, 0.1) : i === 1 ? new Color3(0.15, 1, 0.3) : new Color3(1, 0.97, 0.85)).scale(navOn)));
 
+    this.under.update(dt, t, this.waveAmp);
     this.updateTraffic(t);
     this.updateJumper(dt, day);
 

@@ -23,7 +23,10 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 ## Qué hay en la fase 1 (prototipo)
 
 - Puerto (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes de bolas suaves que van con el viento, faros con destello y halo, un barco de pesca que entra a puerto, amarra y vuelve a salir, barcas meciéndose, lisas que saltan y vecinos que pescan de verdad (lanzan, dejan caer, recogen a tirones, clavan, sacan el calamar y a ratos se sientan).
-- **Agua clara y variable**: de día se intuyen el fondo, las piedras y las matas de posidonia (según la claridad del agua); el color cambia por zonas.
+- **Portada y menú principal**: de fondo el pescador pesca solo en el muelle y, separada por una diagonal, una barca de noche anuncia la pesca en barco (próximamente). Un solo botón, «¡A Pescar!»; la primera vez pregunta cómo jugar (con movimiento o táctil, mano y modo) y luego lleva al **menú principal**: pescar desde costa, pescar en barco (próximamente: a fondo, con volantín o al curri), caja, tienda, cuaderno y ajustes. Desde el menú de la partida se vuelve al menú principal.
+- **Mapa de la costa**: el Puerto de las Farolas (con sus 31 puestos), la **Cala de la Posidonia** (resguardada, praderas de posidonia) y la **Punta de las Rocas** (expuesta, mucho fondo y calamares más grandes), cada una con su escenario. Próximamente: Playa Larga y tres zonas de barco.
+- **Agua transparente**: de día se ven el fondo, las piedras grandes a lo lejos, las praderas de posidonia y bancos de peces que pasan por delante. Cuando la jibionera ya está cerca se ve el starlite brillando bajo el agua.
+- **Cabos de fondeo**: las boyas del puerto tienen su cabo hasta el fondo; si la jibionera pasa por ahí, se lía (también se ven en el visor).
 - **Corrientes** que cambian de fuerza y sentido a lo largo del día: arrastran la jibionera, se ven vetas y una línea de espuma en el agua y las gaviotas la siguen y se lanzan a por el pasto. El visor indica hacia dónde tira.
 - **Indicadores de viento**: bandera negra en una barca fondeada (con la proa al viento), banderín en una boya y manga de viento en la escollera.
 - Condiciones que **no se eligen**: viento típico del Mediterráneo (levante, poniente, tramontana...), nubes, claridad del agua (se enturbia tras un temporal), luna y temporada.
@@ -35,7 +38,7 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 - Juego a pantalla completa con todo superpuesto: datos arriba, **un solo visor** (vista submarina + perfil de fondo tipo sonda) abajo a la izquierda (tócalo para ampliarlo) y controles abajo a la derecha.
 - **Se juega con una mano**: un **carrete simulado** que gira mientras lo mantienes pulsado (al soltar se para). Sin soltar, deslizar arriba o abajo sube o baja la velocidad, que se recuerda para la próxima vez; por debajo de cero gira al revés y suelta hilo. El **freno** solo existe en Realista (deslizador vertical junto al carrete); en Arcade se ajusta solo. Botón para **cambiar los controles de lado** en la propia pantalla.
 - **Elegir sitio**: al empezar (y con el botón «Cambiar sitio») se abre una **vista aérea de todo el puerto**: el muelle y los dos espigones (faro verde y faro rojo), con puestos por dentro (dársena), por fuera (mar abierto) y en las puntas. Se ven la corriente animada, el viento, las piedras, los vecinos y el pasto. La misma corriente y el mismo viento afectan distinto a cada puesto: si la corriente empuja el agua hacia tu orilla trae el pasto, el viento de cara acorta los lances, de noche las farolas del muelle juntan el pasto, en las puntas pasa calamar con corriente y fuera hay más fondo y piezas más grandes. Cada puesto guarda su propio fondo descubierto. El lance se apunta inclinando el gesto; caer en piedras o cruzar la línea de un vecino resta reputación.
-- **Pelea**: barra arriba con la **zona buena** que se mueve según tire el calamar, tu velocidad y el **agarre** (baja fuera de la zona y se recupera dentro). La pantalla se limpia (bandas de cine, cámara más cerca, bordes rojos con la tensión).
+- **Pelea**: barra arriba con una **franja** que se mueve según lo que haga el calamar (viene hacia ti: recoge rápido; se deja traer: ritmo medio; arrancada: casi parar) y el **agarre**, que baja si te sales de la franja y se recupera dentro. En la pelea el carrete nunca suelta hilo: si el calamar tira, cede el freno. La pantalla se limpia (bandas de cine, cámara más cerca, bordes rojos con la tensión).
 - **Calamar gigante (jefe)**: de vez en cuando, «El Kraken del puerto» (2,6-3,9 kg): aviso a pantalla completa, pelea larga con nubes de tinta y arrancadas, ficha legendaria y muchos doblones. Mejor con salabre.
 - Se puede jugar en **vertical o apaisado**.
 - **Español e inglés**: según el idioma del móvil o eligiéndolo en Ajustes.
@@ -77,7 +80,7 @@ Velocidades de hundimiento, pesos y «atracción» de cada jibionera, tallas y n
 
 ## Siguientes fases
 
-2. Mapa con varios spots de costa y condiciones; el mentor te avisa si hay sitios mejores. Sepia (solo fondo) y pulpo. Personalización del pescador. Supabase (cuenta y guardado en la nube).
+2. Más sitios de costa (Playa Larga) y que el mentor avise si hay sitios mejores. Sepia (solo fondo) y pulpo. Personalización del pescador. Supabase (cuenta y guardado en la nube).
 3. Barco: sonda del barco, moverse y pararse encima, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
 4. Competiciones (material libre / igualado), modo arcade a una mano, «Mi zona» con meteo real (Open-Meteo).
 5. App con Capacitor (vibración nativa en iPhone, compras, anuncios no invasivos).

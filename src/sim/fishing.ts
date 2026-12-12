@@ -67,7 +67,7 @@ export type SimEvent =
   | { type: 'weed'; x: number }
   | { type: 'weedClean' };
 
-export type SnagKind = 'roca' | 'posidonia';
+export type SnagKind = 'roca' | 'posidonia' | 'cabo';
 
 interface Snag {
   kind: SnagKind;
@@ -138,6 +138,8 @@ export class FishingSession {
   lostJigs = 0;
   /** Enganche en el fondo (enroque o alguero). */
   snag: Snag | null = null;
+  /** Cabos de fondeo que cruzan la línea de lance (distancia desde la orilla, m). Van de la superficie al fondo. */
+  ropes: number[] = [];
   /** La jibionera lleva algas: casi no atrae hasta que la recojas y la limpies. */
   weed = false;
   private weedT = 0;
@@ -436,6 +438,13 @@ export class FishingSession {
     this.emit({ type: 'hooked', auto: true, trash: id });
   }
 
+  /** Deja el aparejo recogido (al volver al inicio). */
+  reset() {
+    this.fight = null;
+    this.snag = null;
+    this.toIdle();
+  }
+
   private toIdle() {
     this.phase = 'idle';
     this.dragSlip = 0;
@@ -644,6 +653,17 @@ export class FishingSession {
 
   /** Probabilidad de engancharse al arrastrar o rozar el fondo de piedras o algas. */
   private checkSnag(dt: number) {
+    // Un cabo de fondeo: si la jibionera pasa rozándolo a media agua, se lía.
+    if (!this.forgiving && this.jig.y > 0.25 && this.speed > 0.03) {
+      for (const r of this.ropes) {
+        if (Math.abs(this.jig.x - r) < 0.45 && this.rng.chance(1.4 * (1 - 0.4 * this.assist) * dt)) {
+          this.snag = { kind: 'cabo', x: this.jig.x, y: this.jig.y, T: 0, slackTryT: 0 };
+          this.vel = { x: 0, y: 0 };
+          this.emit({ type: 'snag', kind: 'cabo', x: this.jig.x });
+          return;
+        }
+      }
+    }
     const kind = this.spot.bottom(this.jig.x);
     if (kind === 'arena') {
       this.weedT = Math.max(0, this.weedT - dt);
@@ -697,7 +717,7 @@ export class FishingSession {
 
   private jerkSnag(strength: number) {
     const sn = this.snag!;
-    const p = sn.kind === 'posidonia' ? 0.15 + 0.4 * strength : 0.06 + 0.12 * strength;
+    const p = sn.kind === 'posidonia' ? 0.15 + 0.4 * strength : sn.kind === 'cabo' ? 0.1 + 0.2 * strength : 0.06 + 0.12 * strength;
     if (this.rng.chance(p)) {
       this.freeSnag();
       if (sn.kind === 'posidonia') {
@@ -865,8 +885,11 @@ export class FishingSession {
     }
     // Fuera de la franja buena se va soltando poco a poco (barra de agarre); dentro se recupera.
     // Demasiada tensión le raja un brazo; hilo flojo y la jibionera (sin muerte) se sale.
-    const over = f.T > f.tearLimit;
-    const under = f.T < this.looseT(W) && !f.trash;
+    // En la pelea manda la franja que ve el jugador (la que se mueve en la barra de arriba);
+    // al sacarlo (salabre/cuchara), la tensión.
+    const zone = this.phase === 'fight' ? this.fightZone() : null;
+    const over = f.T > f.tearLimit || (!!zone && R > zone.hi + 0.03);
+    const under = !f.trash && (zone ? R < zone.lo - 0.03 : f.T < this.looseT(W));
     f.overT = over ? f.overT + dt : 0;
     f.slackT = under ? f.slackT + dt : 0;
     if (over || under) {
@@ -921,6 +944,31 @@ export class FishingSession {
    * según lo que esté haciendo ahora (y hacia dónde va). Sirve para pintarla en el carrete.
    */
   fightBand(): { lo: number; hi: number } | null {
+    const b = this.rawBand();
+    // En la pelea nunca se suelta hilo con el carrete: si estira, cede el freno y como mucho se para de recoger.
+    return b && { lo: Math.max(0, b.lo), hi: Math.max(0.04, b.hi) };
+  }
+
+  /**
+   * La franja buena que se pinta en la barra de pelea: una zona de anchura fija que se mueve
+   * según lo que hace el calamar (viene hacia ti → recoge rápido; se deja traer → ritmo medio;
+   * arrancada → casi parar). Siempre cae dentro de lo que aguanta el aparejo.
+   */
+  fightZone(): { lo: number; hi: number } | null {
+    const f = this.fight;
+    const b = this.rawBand();
+    if (!f || !b) return null;
+    const w = (this.arcade ? 0.36 : 0.28) * (f.boss ? 0.85 : 1);
+    let lo = Math.max(0, b.lo + 0.03);
+    let hi = lo + w;
+    if (hi > b.hi) {
+      hi = Math.max(b.hi, 0.14);
+      lo = Math.max(0, hi - w);
+    }
+    return { lo, hi };
+  }
+
+  private rawBand(): { lo: number; hi: number } | null {
     const f = this.fight;
     if (!f || this.phase !== 'fight') return null;
     const { k, base } = this.fightParams(f.W);
@@ -931,8 +979,7 @@ export class FishingSession {
     const drag = this.tackle.drag;
     const tgt = safe <= drag ? safe : drag + (safe - drag) / this.leak;
     const hi = (tgt - base) / k - u;
-    // En la pelea nunca se suelta hilo con el carrete: si estira, cede el freno y como mucho se para de recoger.
-    return { lo: Math.max(0, lo), hi: Math.max(0.04, hi) };
+    return { lo, hi };
   }
 
   /** Lo que se escapa por el freno por encima de su tarado: en Arcade el freno es casi perfecto. */

@@ -57,6 +57,8 @@ const SIDE_LABEL: Record<Place['side'], () => string> = {
   bahia: () => tx('Dentro del puerto', 'Inside the harbour'),
   mar: () => tx('Mar abierto', 'Open sea'),
   punta: () => tx('Punta', 'Point'),
+  cala: () => tx('Cala', 'Cove'),
+  roca: () => tx('Punta rocosa', 'Rocky point'),
 };
 
 /**
@@ -79,6 +81,8 @@ export class SpotPicker {
   private parts: Particle[] = [];
   private onPick: ((p: Place) => void) | null = null;
   private onClose: (() => void) | null = null;
+  private onMap: (() => void) | null = null;
+  private onBack: (() => void) | null = null;
   private last = 0;
   private seed = 1;
   /** Transformación del último dibujo (px CSS). */
@@ -110,7 +114,12 @@ export class SpotPicker {
       cb?.(p);
     });
     document.getElementById('spCancel')!.addEventListener('click', () => {
-      const cb = this.onClose;
+      const cb = this.onBack ?? this.onClose;
+      this.close();
+      cb?.();
+    });
+    document.getElementById('spMap')!.addEventListener('click', () => {
+      const cb = this.onMap;
       this.close();
       cb?.();
     });
@@ -120,7 +129,9 @@ export class SpotPicker {
     return !this.root.classList.contains('hidden');
   }
 
-  open(o: { cond: Conditions; npcs: number[]; current: Place; onPick: (p: Place) => void; onClose?: () => void }) {
+  open(o: { cond: Conditions; npcs: number[]; current: Place; onPick: (p: Place) => void; onClose?: () => void; onMap?: () => void; onBack?: () => void }) {
+    this.onMap = o.onMap ?? null;
+    this.onBack = o.onBack ?? null;
     this.cond = o.cond;
     this.npcs = o.npcs;
     this.current = o.current;
@@ -131,7 +142,9 @@ export class SpotPicker {
     this.root.classList.remove('hidden');
     this.parts = [];
     for (let i = 0; i < 160; i++) this.parts.push(this.spawn(this.rand() * 4));
-    this.select(Math.max(0, this.order.findIndex((p) => p.id === o.current.id)));
+    // Fuera del puerto se empieza por el puesto central del muelle.
+    const cur = this.order.findIndex((p) => p.id === o.current.id);
+    this.select(cur >= 0 ? cur : Math.max(0, this.order.findIndex((p) => p.id === 'puerto-darsena')));
     const w = windName(o.cond.windFrom);
     document.getElementById('spWind')!.innerHTML = `<i class="sw"></i>${tx('Viento', 'Wind')} <b>${w}</b> ${o.cond.windKn.toFixed(0)} kn`;
     document.getElementById('spCur')!.innerHTML = `<i class="sc"></i>${tx('Corriente', 'Current')} <b>${o.cond.currentKn.toFixed(1)} kn</b>`;

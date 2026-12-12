@@ -78,6 +78,11 @@ export class Hud {
     this.root.classList.remove('hidden');
   }
 
+  hide() {
+    this.root.classList.add('hidden');
+    this.hideMentor();
+  }
+
   setClock(d: Date) {
     $('clock').textContent = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     const h = d.getHours() + d.getMinutes() / 60;

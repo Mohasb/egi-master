@@ -44,7 +44,8 @@ export class Knowledge {
   }
 
   /** Enganche o algas: descubres qué hay en esa zona. */
-  revealFeature(x: number, kind: BottomType, radius = 2): void {
+  revealFeature(x: number, kind: BottomType | 'cabo', radius = 2): void {
+    if (kind === 'cabo') return;
     for (let b = this.bin(x - radius); b <= this.bin(x + radius); b++) {
       const real = this.spot.bottom((b + 0.5) * BIN);
       if (real === kind) this.data.feature[b] = kind;

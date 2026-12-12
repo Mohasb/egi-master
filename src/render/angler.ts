@@ -114,6 +114,8 @@ export interface RigView {
   /** Posición del nudo/starlite; null si está dentro de las anillas. */
   knot: Vector3 | null;
   knotUnderwater: boolean;
+  /** Bajo el agua: cuánto se ve el starlite (0..1; solo cuando ya está cerca y poco hondo). */
+  knotVis?: number;
   jigInAir: Vector3 | null;
   squidHanging: Vector3 | null;
   reelTurns: number;
@@ -128,6 +130,9 @@ export class Angler {
   readonly root: TransformNode;
   private rod: Mesh;
   private line: LinesMesh;
+  /** Tramo de hilo bajo el agua (entrada → starlite), tenue. */
+  private uline: LinesMesh;
+  private ulinePts = [Vector3.Zero(), Vector3.Zero()];
   private linePts: Vector3[] = [];
   private starlite: Mesh;
   private starMat: StandardMaterial;
@@ -232,6 +237,9 @@ export class Angler {
     this.line = MeshBuilder.CreateLines(name + 'line', { points: this.linePts, updatable: true }, scene);
     this.line.color = new Color3(0.85, 0.95, 0.75);
     this.line.alpha = 0.75;
+    this.uline = MeshBuilder.CreateLines(name + 'uline', { points: this.ulinePts, updatable: true }, scene);
+    this.uline.color = new Color3(0.7, 0.9, 0.85);
+    this.uline.setEnabled(false);
 
     // Starlite (luz química en el nudo).
     this.starMat = new StandardMaterial(name + 'starm', scene);
@@ -896,21 +904,51 @@ export class Angler {
 
     // Starlite.
     const col = STARLITE_RGB[this.starliteColor];
-    const show = v.knot !== null;
+    const vis = v.knotUnderwater ? (v.knotVis ?? 0) : 1;
+    const show = v.knot !== null && vis > 0.03;
     this.starlite.setEnabled(show);
     this.halo.setEnabled(show && nightLevel > 0.2);
+    this.uline.setEnabled(show && v.knotUnderwater);
+    if (show && v.knot && v.knotUnderwater) {
+      this.ulinePts[0].copyFrom(v.end);
+      this.ulinePts[1].copyFrom(v.knot);
+      this.uline = MeshBuilder.CreateLines(this.name + 'uline', { points: this.ulinePts, instance: this.uline });
+      this.uline.alpha = 0.35 * vis;
+    }
     if (show && v.knot) {
+      if (!v.knotUnderwater) {
+        // El nudo va sobre la línea tal y como se dibuja (con su comba), no en la recta puntera-jibionera:
+        // si no, el starlite se ve flotando al lado del hilo.
+        const want = v.knot.clone();
+        let best = Infinity;
+        for (let i = 0; i <= 80; i++) {
+          const k = i / 80;
+          const p = tip.scale((1 - k) * (1 - k)).add(mid.scale(2 * k * (1 - k))).add(v.end.scale(k * k));
+          const d = Vector3.DistanceSquared(p, want);
+          if (d < best) {
+            best = d;
+            v.knot.copyFrom(p);
+          }
+        }
+      }
       this.starlite.position.copyFrom(v.knot);
-      const dir = tip.subtract(v.knot).normalize();
+      // Bajo el agua el starlite sigue el tramo sumergido; fuera, el hilo hacia la puntera.
+      const dir = (v.knotUnderwater ? v.end : tip).subtract(v.knot).normalize();
       this.starlite.lookAt(v.knot.add(dir));
       this.starlite.rotation.x += Math.PI / 2;
-      const under = v.knotUnderwater ? 0.35 : 1;
+      const under = v.knotUnderwater ? 0.4 + 0.8 * vis : 1;
+      this.starMat.alpha = v.knotUnderwater ? 0.35 + 0.65 * vis : 1;
       this.starMat.emissiveColor = col.scale((0.35 + 0.65 * nightLevel) * under);
       this.halo.position.copyFrom(v.knot);
       this.haloMat.emissiveColor = col;
       this.haloMat.diffuseColor = col;
       this.haloMat.alpha = nightLevel * 0.8 * under;
-      this.halo.scaling.setAll(v.knotUnderwater ? 1.6 : 1);
+      this.halo.scaling.setAll(v.knotUnderwater ? 1.4 + vis : 1);
+      // De día, bajo el agua, también se ve el resplandor (más flojo).
+      if (v.knotUnderwater) {
+        this.halo.setEnabled(true);
+        this.haloMat.alpha = Math.max(nightLevel * 0.85, 0.55) * vis;
+      }
     }
 
     this.jig.setEnabled(v.jigInAir !== null && v.squidHanging === null);
