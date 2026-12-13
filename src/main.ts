@@ -4,15 +4,15 @@ import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
 import { loadSave, writeSave } from './save';
 import { Game } from './game';
-import tipsData from './data/tips.json';
 import { CAPTAIN, COIN } from './ui/icons';
 import { SHORE_ART, BOAT_ART } from './ui/homeArt';
 import { BoatMode } from './boat/BoatMode';
-import { tx, isEn, translateDom, LOCALE } from './i18n';
+import { tx, translateDom, LOCALE } from './i18n';
+import { texturesReady, startTextureWorkers } from './render/env/textures';
 
 translateDom();
 
-document.title = `${GAME.name} · ${tx(GAME.tagline, 'Mediterranean egging')}`;
+document.title = GAME.name;
 
 const save = loadSave();
 const audio = new GameAudio();
@@ -29,6 +29,8 @@ const $ = (id: string) => document.getElementById(id)!;
 const SCREENS = ['start', 'setup', 'home'];
 function showScreen(id: string | null) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
+  // Fuera de la portada, la escena del puerto vuelve a ocupar toda la pantalla.
+  if (id !== 'start') document.body.classList.remove('on-start');
 }
 
 /** Pantalla completa donde el navegador lo permite (Android). En iPhone: «Añadir a pantalla de inicio». */
@@ -108,53 +110,6 @@ function showSetup() {
   showScreen('setup');
 }
 
-// El juego arranca detrás de la pantalla de inicio para que se vea el puerto.
-game = new Game(save, audio, motion, false);
-game.start();
-// Fuera la pantalla de carga cuando la escena ya está pintada.
-// Se deja al menos un par de segundos para que dé tiempo a leer el consejo.
-const MIN_BOOT_MS = 2600;
-game.world.scene.executeWhenReady(() => {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => setTimeout(() => {
-      for (const t of (window as unknown as { __bootTimers?: number[] }).__bootTimers ?? []) clearInterval(t);
-      document.body.classList.add('ready');
-      const boot = document.getElementById('boot')!;
-      boot.classList.add('out');
-      setTimeout(() => boot.remove(), 600);
-    }, Math.max(0, MIN_BOOT_MS - performance.now()))),
-  );
-});
-// Modo depuración: ?debug expone el juego en la consola (window.game).
-if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown as { game: Game }).game = game;
-
-// Consejos en la pantalla de inicio: van pasando solos y con un toque pasas al siguiente.
-{
-  const tips = isEn ? tipsData.tips_en : tipsData.tips;
-  const el = document.getElementById('startTip')!;
-  const n = document.getElementById('startTipN')!;
-  const dots = document.getElementById('startTipDots')!;
-  dots.innerHTML = tips.map(() => '<i></i>').join('');
-  let i = Math.floor(Math.random() * tips.length);
-  const show = (fade = true) => {
-    el.style.opacity = fade ? '0' : '1';
-    setTimeout(() => {
-      el.innerHTML = tips[i];
-      n.textContent = `${i + 1}/${tips.length}`;
-      dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
-      el.style.opacity = '1';
-    }, fade ? 220 : 0);
-  };
-  show(false);
-  let timer = setInterval(() => ((i = (i + 1) % tips.length), show()), 7000);
-  document.getElementById('startTips')!.addEventListener('click', () => {
-    i = (i + 1) % tips.length;
-    show();
-    clearInterval(timer);
-    timer = setInterval(() => ((i = (i + 1) % tips.length), show()), 7000);
-  });
-}
-
 $('btnGo').addEventListener('click', () => {
   audio.start();
   void goFullscreen();
@@ -166,29 +121,16 @@ $('homeShore').addEventListener('click', () => {
   void goFullscreen();
   void startFishing();
 });
-// Barco: el mismo lienzo se mueve entre la portada (cuña), la tarjeta del menú y la pantalla completa (prototipo).
+// Barco: el mismo lienzo se mueve entre la portada, la tarjeta del menú y la pantalla completa (prototipo).
 const boatCanvas = $('boatCanvas') as HTMLCanvasElement;
 let boat: BoatMode | null = null;
-try {
-  boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
-  boat.start();
-  document.body.classList.add('boat-live');
-} catch {
-  boat = null;
-}
 function boatTo(where: 'start' | 'home' | 'play') {
   if (!boat) return;
-  const host = where === 'start' ? document.querySelector('.st-boat')! : where === 'home' ? $('homeBoatArt') : $('boatScreen');
+  const host = where === 'start' ? document.querySelector('.sx-boat')! : where === 'home' ? $('homeBoatArt') : $('boatScreen');
   host.prepend(boatCanvas);
   boat.setAttract(where !== 'play');
   boat.start();
 }
-if (boat)
-  boat.onExit = () => {
-    $('boatScreen').classList.add('hidden');
-    game!.resume();
-    showHome();
-  };
 $('homeBoat').addEventListener('click', () => {
   if (!boat) return $('soonPop').classList.remove('hidden');
   void goFullscreen();
@@ -204,7 +146,58 @@ $('soonPop').addEventListener('click', (e) => {
 document.querySelectorAll<HTMLButtonElement>('[data-home]').forEach((b) =>
   b.addEventListener('click', () => game!.openMenu(b.dataset.home as 'caja' | 'tienda' | 'opciones' | 'cuaderno', true)),
 );
-game.onHome = showHome;
 $('homeShoreArt').innerHTML = SHORE_ART;
-if (!boat) $('homeBoatArt').innerHTML = BOAT_ART;
 $('soonArt').innerHTML = BOAT_ART;
+
+/**
+ * Arranque. La portada ya se ve (es la pantalla de carga): se monta el puerto y la barca, y cada
+ * mitad aparece cuando su escena está lista. El botón se activa cuando se puede jugar.
+ */
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+async function boot() {
+  const startEl = $('start');
+  const go = $('btnGo') as HTMLButtonElement;
+  $('btnGoTxt').textContent = tx('Cargando…', 'Loading…');
+  startTextureWorkers();
+  await nextFrame();
+  await nextFrame();
+  // Puerto (lo más pesado): la partida arranca detrás, en modo demostración.
+  performance.mark('boot:world0');
+  game = new Game(save, audio, motion, false);
+  performance.mark('boot:world1');
+  game.onHome = showHome;
+  game.start();
+  // Modo depuración: ?debug expone el juego en la consola (window.game).
+  if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown as { game: Game }).game = game;
+  await nextFrame();
+  // Barca.
+  try {
+    boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
+    performance.mark('boot:boat1');
+    boat.onExit = () => {
+      $('boatScreen').classList.add('hidden');
+      game!.resume();
+      showHome();
+    };
+    boat.start();
+    document.body.classList.add('boat-live');
+    void boat.whenReady().then(() => {
+      performance.mark('boot:boatReady');
+      startEl.classList.add('boat-ready');
+    });
+  } catch {
+    boat = null;
+    $('homeBoatArt').innerHTML = BOAT_ART;
+    startEl.classList.add('boat-ready');
+  }
+  await Promise.all([game.world.whenReady().then(() => performance.mark('boot:sceneReady')), texturesReady().then(() => performance.mark('boot:texReady'))]);
+  // Un par de fotogramas más para que lo recién subido (texturas) ya esté pintado.
+  await nextFrame();
+  await nextFrame();
+  document.body.classList.add('ready');
+  startEl.classList.add('shore-ready');
+  go.disabled = false;
+  go.classList.remove('loading');
+  $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
+}
+void boot();

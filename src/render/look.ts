@@ -1,4 +1,4 @@
-import { Scene, Mesh, VertexData, Vector3, Color3, PBRMaterial, type AbstractMesh } from '@babylonjs/core';
+import { Scene, Mesh, VertexData, Vector3, Color3, PBRMaterial, Matrix, type AbstractMesh, type InstancedMesh } from '@babylonjs/core';
 
 /**
  * Utilidades comunes de aspecto: formas sin aristas duras y materiales PBR.
@@ -94,4 +94,49 @@ export function setShadowSink(fn: ShadowSink) {
 export function castShadow(m: AbstractMesh) {
   if (shadowSink) shadowSink(m);
   else pending.push(m);
+}
+
+/**
+ * Rendimiento: convierte las copias (InstancedMesh) estáticas de una malla base en "thin instances".
+ * Se dibujan igual, pero sin coste de CPU por copia en cada fotograma. Se agrupan por padre y por
+ * celdas de `cell` metros para que la cámara siga descartando los grupos que no ve.
+ */
+export function bakeInstances(base: Mesh, cell = 40): Mesh[] {
+  const insts = base.instances.slice() as InstancedMesh[];
+  if (!insts.length) return [];
+  const groups = new Map<string, { parent: InstancedMesh['parent']; mats: Matrix[] }>();
+  for (const i of insts) {
+    const w = i.computeWorldMatrix(true);
+    const p = w.getTranslation();
+    const k = `${i.parent?.uniqueId ?? -1}:${Math.floor(p.x / cell)}:${Math.floor(p.z / cell)}`;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { parent: i.parent, mats: [] }));
+    const inv = i.parent ? i.parent.computeWorldMatrix(true).clone().invert() : Matrix.Identity();
+    g.mats.push(w.multiply(inv));
+  }
+  for (const i of insts) i.dispose();
+  // Primero los clones (mismo material) y luego los búferes, para no clonar copias.
+  const list = [...groups.values()];
+  // (Cada grupo con su propia geometría: el búfer de matrices de las thin instances va en ella.)
+  const hosts: Mesh[] = list.map((_, j) => {
+    if (!j) return base;
+    const c = base.clone(base.name + 'T' + j, null, true)!;
+    c.makeGeometryUnique();
+    return c;
+  });
+  for (const [j, g] of list.entries()) {
+    const host = hosts[j];
+    host.parent = g.parent;
+    host.position.setAll(0);
+    host.rotationQuaternion = null;
+    host.rotation.setAll(0);
+    host.scaling.setAll(1);
+    host.setPivotMatrix(Matrix.Identity(), false);
+    const buf = new Float32Array(g.mats.length * 16);
+    g.mats.forEach((m, j) => m.copyToArray(buf, j * 16));
+    host.thinInstanceSetBuffer('matrix', buf, 16, true);
+    host.isVisible = true;
+    host.thinInstanceRefreshBoundingInfo(false);
+  }
+  return hosts;
 }

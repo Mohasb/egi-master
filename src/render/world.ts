@@ -20,6 +20,9 @@ import {
   ImageProcessingConfiguration,
   VertexData,
   type AbstractMesh,
+  Frustum,
+  Quaternion,
+  Matrix,
   PBRMaterial,
   Light,
   ReflectionProbe,
@@ -37,7 +40,7 @@ import { ARMS, WALK_HALF, distToArm } from '../sim/quay';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
 import { Underwater, type Rope } from './underwater';
 import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
-import { pbr, roundedBox, setShadowSink, castShadow } from './look';
+import { pbr, roundedBox, setShadowSink, castShadow, bakeInstances } from './look';
 import { surfaceMaterial, type SurfKind } from './env/textures';
 import { noiseRock, bushMesh, pineMesh, lathe } from './env/shapes';
 
@@ -490,7 +493,10 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, public spot: Spot, quality: Quality) {
     this.engine = new Engine(canvas, true, { stencil: true, powerPreference: 'high-performance' }, true);
-    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25));
+    this.resMax = Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25);
+    this.resMin = Math.min(this.resMax, quality === 'alta' ? 1 : 0.8);
+    this.resRatio = this.resMax;
+    this.engine.setHardwareScalingLevel(1 / this.resRatio);
     const scene = new Scene(this.engine);
     this.scene = scene;
     this.quality = quality;
@@ -507,6 +513,10 @@ export class World {
     this.sun = new DirectionalLight('sun', new Vector3(0, -1, 1), scene);
     this.sun.position = new Vector3(0, 60, -40);
     this.setupShadows();
+    // Rendimiento: mientras se monta la escena, que los materiales no se marquen "sucios" uno a uno
+    // (con cientos de materiales y mallas era un bucle cuadrático de varios segundos al cargar).
+    scene.blockMaterialDirtyMechanism = true;
+    this.setupPost();
 
     this.glow = new GlowLayer('glow', scene, { blurKernelSize: 32 });
     this.glow.intensity = 0.8;
@@ -577,13 +587,17 @@ export class World {
     this.farBoat = this.buildFarBoat();
     this.coastLights = this.buildCoastLights();
 
-    this.setupPost();
+    this.bakeStatic();
+    scene.blockMaterialDirtyMechanism = false;
     this.setScene(this.sceneKind, spot);
 
-    window.addEventListener('resize', () => {
+    // El lienzo cambia de tamaño con la ventana y también al salir de la portada (media pantalla).
+    const onResize = () => {
       this.engine.resize();
       this.fitCamera();
-    });
+    };
+    window.addEventListener('resize', onResize);
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(onResize).observe(canvas);
   }
 
   fitCamera() {
@@ -639,6 +653,31 @@ export class World {
     }
     gen.transparencyShadow = false;
     this.shadowGen = gen;
+    // Rendimiento: cada cascada (o el mapa único) solo dibuja lo que cae dentro de su zona, y nada
+    // diminuto (anillas, pinchos de la jibionera...): su sombra no se ve y eran cientos de dibujos.
+    const sm = gen.getShadowMap()!;
+    const planes = Frustum.GetPlanes(Matrix.Identity());
+    const out: AbstractMesh[] = [];
+    sm.getCustomRenderList = (layer, list, len) => {
+      if (!list) return null;
+      const tm = gen instanceof CascadedShadowGenerator ? gen.getCascadeTransformMatrix(layer) : gen.getTransformMatrix();
+      if (!tm) return list as AbstractMesh[];
+      Frustum.GetPlanesToRef(tm, planes);
+      out.length = 0;
+      for (let i = 0; i < len; i++) {
+        const m = list[i] as AbstractMesh;
+        if (!m.isEnabled() || !m.isVisible) continue;
+        const bs = m.getBoundingInfo().boundingSphere;
+        // En las cascadas lejanas un texel de sombra mide varios cm: lo pequeño no se distingue.
+        if (bs.radiusWorld < (layer === 0 ? 0.035 : layer === 1 ? 0.12 : 0.3)) continue;
+        // Solo los 4 planos laterales: lo que queda entre el sol y la zona también le da sombra.
+        const c = bs.centerWorld;
+        const r = bs.radiusWorld;
+        if (planes[2].dotCoordinate(c) < -r || planes[3].dotCoordinate(c) < -r || planes[4].dotCoordinate(c) < -r || planes[5].dotCoordinate(c) < -r) continue;
+        out.push(m);
+      }
+      return out;
+    };
     setShadowSink((m) => gen.addShadowCaster(m, true));
   }
 
@@ -695,12 +734,21 @@ export class World {
       }
       return;
     }
-    if (this.envT > 3) {
+    // Solo se vuelve a capturar cuando el cielo ha cambiado de verdad (la captura y, sobre todo,
+    // recalcular la luz ambiente cuestan: lectura de la GPU y todos los materiales a revisar).
+    if (this.envT < 2) return;
+    const k = this.envKeyNow;
+    let diff = 0;
+    for (let i = 0; i < k.length; i++) diff = Math.max(diff, Math.abs(k[i] - (this.envKey[i] ?? 99)));
+    if (diff > 0.02 || this.envT > 120) {
       this.envT = 0;
+      this.envKey = k.slice();
       this.probe.cubeTexture.resetRefreshCounter();
       this.envPending = 2;
     }
   }
+  private envKey: number[] = [];
+  private envKeyNow: number[] = [];
 
   /** Dónde rompe la espuma en cada escenario (segmentos x0,z0,x1,z1 y radio de lo que sobresale). */
   private computeFoam(kind: SceneKind) {
@@ -1147,6 +1195,18 @@ export class World {
         p.material = top ? this.cloudMat : this.cloudShade;
         p.parent = node;
       }
+      // Rendimiento: cada nube, dos mallas (base sombreada y bolas de arriba) que miran a cámara,
+      // en vez de un plano suelto por bola. La base se dibuja antes que la parte de arriba.
+      for (const [mat, order] of [[this.cloudShade, 1], [this.cloudMat, 2]] as const) {
+        const ps = node.getChildMeshes(true).filter((m) => m.material === mat) as Mesh[];
+        if (!ps.length) continue;
+        ps.forEach((p) => (p.billboardMode = Mesh.BILLBOARDMODE_NONE));
+        const mg = Mesh.MergeMeshes(ps, true, true);
+        if (!mg) continue;
+        mg.parent = node;
+        mg.billboardMode = Mesh.BILLBOARDMODE_ALL;
+        mg.alphaIndex = order;
+      }
       node.position.set(rng.range(-700, 700), rng.range(90, 170), rng.range(150, 750));
       this.clouds.push({ mesh: node, mats: this.cloudMat });
     }
@@ -1222,8 +1282,8 @@ export class World {
     bladeMat.backFaceCulling = false;
     const blade = MeshBuilder.CreatePlane('blade', { width: 0.12, height: 1 }, s);
     blade.material = bladeMat;
-    blade.isVisible = false;
-    blade.setPivotPoint(new Vector3(0, -0.5, 0));
+    // Base de la cinta en el origen: se mece desde el fondo.
+    blade.bakeTransformIntoVertices(Matrix.Translation(0, 0.5, 0));
     this.weedBlades = [];
     for (let n = 0; n < 900; n++) {
       const x = rng.range(-60, 60);
@@ -1238,17 +1298,92 @@ export class World {
         st.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
       } else if (k === 'posidonia') {
         for (let b = 0; b < 3; b++) {
-          const bl = blade.createInstance('bl' + n + b);
           const h = rng.range(0.4, 0.9);
-          bl.position.set(x + rng.range(-0.3, 0.3), -d + h / 2, z + rng.range(-0.3, 0.3));
-          bl.scaling.set(1, h, 1);
-          bl.rotation.y = rng.range(0, 3);
-          this.weedBlades.push({ m: bl, ph: rng.range(0, 6) });
+          this.weedBlades.push({ x: x + rng.range(-0.3, 0.3), y: -d, z: z + rng.range(-0.3, 0.3), h, yaw: rng.range(0, 3), ph: rng.range(0, 6) });
         }
       }
     }
   }
-  private weedBlades: { m: AbstractMesh; ph: number }[] = [];
+  private weedBlades: { x: number; y: number; z: number; h: number; yaw: number; ph: number }[] = [];
+  private weedHost: Mesh | null = null;
+  private weedBuf = new Float32Array(0);
+  private weedM = new Matrix();
+  private weedQ = new Quaternion();
+  private weedS = new Vector3();
+  private weedP = new Vector3();
+
+  /** Cintas de posidonia del fondo: todas en una sola malla (thin instances) y meciéndose. */
+  private placeWeed(sway: number) {
+    const host = this.weedHost;
+    if (!host) return;
+    const buf = this.weedBuf;
+    this.weedBlades.forEach((b, i) => {
+      Quaternion.RotationYawPitchRollToRef(b.yaw, Math.sin(this.t * 1.2 + b.ph) * sway, 0, this.weedQ);
+      this.weedS.set(1, b.h, 1);
+      this.weedP.set(b.x, b.y, b.z);
+      Matrix.ComposeToRef(this.weedS, this.weedQ, this.weedP, this.weedM);
+      this.weedM.copyToArray(buf, i * 16);
+    });
+    host.thinInstanceBufferUpdated('matrix');
+  }
+
+  /**
+   * Rendimiento: las copias estáticas (rocas, piedras, matorral, luces del pueblo, posidonia...)
+   * pasan a thin instances; y la posidonia del fondo, a una sola malla que se mece.
+   */
+  private bakeStatic() {
+    const BASES = ['rockBase', 'shoreRockB', 'bush', 'mntBase', 'tl', 'stone', 'mblade', 'boulder'];
+    for (const m of [...this.scene.meshes]) {
+      if (!(m instanceof Mesh) || m.instances.length < 6 || !BASES.some((b) => m.name.startsWith(b))) continue;
+      const hosts = bakeInstances(m);
+      for (const h of hosts) h.freezeWorldMatrix();
+      if (m.name.startsWith('bush')) hosts.forEach((h) => castShadow(h));
+    }
+    // Piezas fijas del puerto repetidas (bolardos, argollas, peldaños, neumáticos, farolas, barandillas
+    // de los faros...): una malla por material en vez de una por pieza.
+    const MERGE = new Set(['lhPost', 'rung', 'bollard', 'ring', 'tyre', 'tyreR', 'pole', 'arm', 'head', 'walk', 'ladderR']);
+    const casters = new Set(this.shadowGen?.getShadowMap()?.renderList ?? []);
+    const glowOnly = new Set<AbstractMesh>(this.scene.meshes.filter((m) => this.glow.hasMesh(m)));
+    const byMat = new Map<unknown, Mesh[]>();
+    for (const m of this.harbour.getChildMeshes(true)) {
+      if (!(m instanceof Mesh) || !MERGE.has(m.name) || m.getChildren().length || m.instances.length || glowOnly.has(m) || !m.material) continue;
+      const g = byMat.get(m.material) ?? [];
+      g.push(m);
+      byMat.set(m.material, g);
+    }
+    for (const g of byMat.values()) {
+      if (g.length < 2) continue;
+      const cast = g.some((m) => casters.has(m));
+      const recv = g.some((m) => m.receiveShadows);
+      const name = g[0].name;
+      const merged = Mesh.MergeMeshes(g, true, true);
+      if (!merged) continue;
+      merged.name = name;
+      merged.parent = this.harbour;
+      merged.receiveShadows = recv;
+      merged.freezeWorldMatrix();
+      if (cast) castShadow(merged);
+    }
+
+    // Lo que cuelga directamente del puerto o de la costa no se mueve: matrices congeladas.
+    const MOVING = /^(windsock|flag|mrope|lhh|lhl|lhb)/;
+    for (const root of [this.harbour, this.shore, this.cala, this.punta])
+      for (const m of root.getChildMeshes(true)) if (!MOVING.test(m.name) && !m.billboardMode) {
+        m.freezeWorldMatrix();
+        m.doNotSyncBoundingInfo = true;
+      }
+    // El juego no usa el ratón sobre la escena 3D.
+    this.scene.skipPointerMovePicking = true;
+
+    const blade = this.scene.getMeshByName('blade') as Mesh | null;
+    if (blade && this.weedBlades.length) {
+      this.weedBuf = new Float32Array(this.weedBlades.length * 16);
+      blade.thinInstanceSetBuffer('matrix', this.weedBuf, 16, false);
+      this.weedHost = blade;
+      this.placeWeed(0);
+      blade.thinInstanceRefreshBoundingInfo(false);
+    }
+  }
 
   /** Barco de pesca que entra a puerto, amarra un rato y vuelve a salir. */
   private buildTraffic() {
@@ -1366,8 +1501,41 @@ export class World {
 
   // ---------------------------------------------------------------- actualización
 
+  // Resolución dinámica: si no llega a ~45 fps se baja un poco la resolución interna (sin tocar
+  // efectos) y se recupera cuando sobra. Si bajarla no ayuda (cuello de botella en CPU), se deshace.
+  private resMax = 1;
+  private resMin = 1;
+  private resRatio = 1;
+  private resT = 0;
+  private resN = 0;
+  private resPrev: { ratio: number; fps: number } | null = null;
+  private adaptResolution(dt: number) {
+    this.resT += dt;
+    this.resN++;
+    if (this.resT < 2) return;
+    const fps = this.resN / this.resT;
+    this.resT = 0;
+    this.resN = 0;
+    let r = this.resRatio;
+    if (this.resPrev) {
+      if (fps < this.resPrev.fps * 1.06) {
+        r = this.resPrev.ratio;
+        this.resMin = r;
+      }
+      this.resPrev = null;
+    } else if (fps < 45 && r - 0.15 >= this.resMin - 1e-3) {
+      this.resPrev = { ratio: r, fps };
+      r -= 0.15;
+    } else if (fps > 57 && r < this.resMax) r = Math.min(this.resMax, r + 0.1);
+    if (r !== this.resRatio) {
+      this.resRatio = r;
+      this.engine.setHardwareScalingLevel(1 / r);
+    }
+  }
+
   update(dt: number, c: Conditions) {
     this.t += dt;
+    this.adaptResolution(dt);
     const t = this.t;
     const spot = this.spot;
     const day = 1 - c.night;
@@ -1404,6 +1572,7 @@ export class World {
       const focus = new Vector3(this.camera.position.x + fw.x * 14, 1.5, this.camera.position.z + Math.max(4, fw.z * 14));
       this.sun.position = focus.subtract(this.sun.direction.scale(80));
     }
+    this.envKeyNow = [sunDir.x, sunDir.y, sunDir.z, this.nightMat.alpha, this.sky.turbidity / 20, this.sky.luminance];
     this.updateEnv(dt);
 
     const dayHorizon = new Color3(0.66, 0.76, 0.86);
@@ -1546,7 +1715,7 @@ export class World {
     // Posidonia meciéndose con el mar de fondo y la corriente.
     if (transp > 0.05) {
       const sway = 0.12 + this.waveAmp * 0.6 + cs * 0.15;
-      for (const b of this.weedBlades) b.m.rotation.x = Math.sin(t * 1.2 + b.ph) * sway;
+      this.placeWeed(sway);
     }
 
     // Indicadores de viento: banderas y manga.
@@ -1641,6 +1810,16 @@ export class World {
 
   render() {
     this.scene.render();
+  }
+
+  /** Lista para pintarse: todo compilado (también los mapas de sombra). Mientras, no se dibuja. */
+  ready = false;
+  private readyP: Promise<void> | null = null;
+  whenReady(): Promise<void> {
+    this.readyP ??= this.scene.whenReadyAsync(true).then(() => {
+      this.ready = true;
+    });
+    return this.readyP;
   }
 
   addGlow(m: AbstractMesh) {

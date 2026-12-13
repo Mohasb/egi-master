@@ -6,69 +6,16 @@
     <meta name="theme-color" content="#0b1a26" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>%GAME_NAME% · %GAME_TAGLINE%</title>
+    <title>%GAME_NAME%</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-    <!-- Pantalla de carga: estilos en línea para que nunca se vea la página sin estilo. -->
+    <!-- La portada es también la pantalla de carga: se ve desde el primer momento y el resto espera. -->
     <style>
       html, body { margin: 0; height: 100%; background: #0b1a26; overflow: hidden; }
-      body:not(.ready) > :not(#boot) { visibility: hidden; }
-      #boot {
-        position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-        background: radial-gradient(120% 80% at 50% 100%, #12324a 0%, #0b1a26 60%, #070f17 100%);
-        color: #ffd9bf; font: 800 15px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.04em;
-        transition: opacity 0.5s ease;
-      }
-      #boot.out { opacity: 0; pointer-events: none; }
-      #boot h1 { margin: 0; font-size: clamp(2.6rem, 12vw, 4.5rem); color: #fff; letter-spacing: -0.03em; font-weight: 900; text-shadow: 0 0 40px rgba(255, 138, 61, 0.45); }
-      #boot .ink { position: relative; width: 64px; height: 64px; }
-      #boot .ink span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(79, 209, 165, 0.7); background: rgba(120, 60, 160, 0.25); opacity: 0; animation: ink 2.4s ease-out infinite; }
-      #boot .ink span:nth-child(2) { animation-delay: 0.8s; }
-      #boot .ink span:nth-child(3) { animation-delay: 1.6s; }
-      #boot .ink b { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #4fd1a5; box-shadow: 0 0 18px 6px rgba(79, 209, 165, 0.55); animation: glow 1.2s ease-in-out infinite alternate; }
-      #boot small { color: #9fb3bf; font-weight: 700; min-height: 1.2em; transition: opacity 0.3s; }
-      #boot .tip { position: absolute; left: 24px; right: 24px; bottom: calc(9vh + env(safe-area-inset-bottom, 0px)); margin: 0 auto; max-width: 420px; text-align: center; color: #eef4f7; font-weight: 600; font-size: 14px; line-height: 1.45; letter-spacing: 0; transition: opacity 0.4s; }
-      #boot .tip b { display: block; color: #4fd1a5; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 6px; }
-      @keyframes ink { 0% { transform: scale(0.2); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
-      @keyframes glow { from { opacity: 0.55; } to { opacity: 1; } }
+      body:not(.ready) > :not(#start):not(#scene):not(script) { visibility: hidden; }
     </style>
   </head>
-  <body>
-    <div id="boot">
-      <h1>%GAME_NAME%</h1>
-      <div class="ink"><span></span><span></span><span></span><b></b></div>
-      <small id="bootMsg"></small>
-      <p class="tip" id="bootTip"></p>
-    </div>
-    <script>
-      // Mientras carga: lo que hace un pescador antes de empezar y consejos de egging.
-      (function () {
-        var data = %GAME_TIPS%;
-        var en = false;
-        try {
-          var sv = JSON.parse(localStorage.getItem('egging-game.save.v1') || '{}');
-          var lg = (sv.settings && sv.settings.lang) || (navigator.language || 'es');
-          en = lg.indexOf('es') !== 0;
-        } catch (e) {}
-        var steps = en ? data.steps_en : data.steps, tips = en ? data.tips_en : data.tips;
-        var says = en ? '%GAME_MENTOR% says:' : '%GAME_MENTOR% dice:';
-        var msg = document.getElementById('bootMsg'), tip = document.getElementById('bootTip');
-        var i = Math.floor(Math.random() * steps.length), j = Math.floor(Math.random() * tips.length);
-        function show() {
-          msg.textContent = steps[i++ % steps.length];
-        }
-        function showTip() {
-          tip.style.opacity = 0;
-          setTimeout(function () {
-            tip.innerHTML = '<b>' + says + '</b>' + tips[j++ % tips.length];
-            tip.style.opacity = 1;
-          }, 300);
-        }
-        show();
-        tip.innerHTML = '<b>' + says + '</b>' + tips[j++ % tips.length];
-        window.__bootTimers = [setInterval(show, 1100), setInterval(showTip, 5000)];
-      })();
-    </script>
+  <body class="on-start">
     <canvas id="scene"></canvas>
 
     <div id="hud" class="hidden">
@@ -176,47 +123,20 @@
     </div>
 
     <div id="start" class="screen">
-      <div class="st-boat" aria-hidden="true"><canvas id="boatCanvas"></canvas><svg class="st-boat-svg" viewBox="0 0 200 300" preserveAspectRatio="xMaxYMid slice">
-          <defs>
-            <linearGradient id="bSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1630"/><stop offset="1" stop-color="#3a2f55"/></linearGradient>
-            <linearGradient id="bSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a55"/><stop offset="1" stop-color="#04131f"/></linearGradient>
-            <radialGradient id="bLamp"><stop offset="0" stop-color="#fff3c4" stop-opacity="0.95"/><stop offset="0.25" stop-color="#ffd27a" stop-opacity="0.5"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
-            <radialGradient id="bPool" cx="0.5" cy="0"><stop offset="0" stop-color="#6fe0d0" stop-opacity="0.45"/><stop offset="1" stop-color="#6fe0d0" stop-opacity="0"/></radialGradient>
-          </defs>
-          <rect width="200" height="140" fill="url(#bSky)"/>
-          <circle cx="182" cy="40" r="9" fill="#f4efe0"/><circle cx="186" cy="37" r="8" fill="#1a2140" opacity="0.35"/>
-          <g fill="#fff" opacity="0.7"><circle cx="30" cy="20" r="0.9"/><circle cx="70" cy="40" r="0.7"/><circle cx="110" cy="16" r="0.8"/><circle cx="135" cy="60" r="0.6"/><circle cx="20" cy="70" r="0.7"/></g>
-          <rect y="138" width="200" height="162" fill="url(#bSea)"/>
-          <ellipse cx="160" cy="150" rx="55" ry="120" fill="url(#bPool)"/>
-          <g class="bt-boat">
-            <path d="M128 128 L206 128 L198 146 L138 146 Z" fill="#e9e4d8"/>
-            <path d="M138 146 L198 146 L202 139 L133 139 Z" fill="#2c6aa0"/>
-            <rect x="176" y="106" width="22" height="22" rx="2" fill="#f2efe6"/><rect x="180" y="111" width="7" height="7" fill="#7fb8d6"/><rect x="189" y="111" width="7" height="7" fill="#7fb8d6"/>
-            <path d="M166 128 V86" stroke="#333" stroke-width="2"/>
-            <circle cx="166" cy="86" r="30" fill="url(#bLamp)"/><circle cx="166" cy="86" r="3" fill="#fff6d2"/>
-            <g fill="#20262c"><circle cx="146" cy="102" r="4.6"/><path d="M140 108 h12 l3 20 h-18 z"/><path d="M144 112 l-2 -6 l3 -1 l2 6 z"/></g>
-            <path d="M144 107 L156 64" stroke="#2a2a2a" stroke-width="1.6"/>
-          </g>
-          <path class="bt-line" d="M156 64 L140 238" stroke="#cfe8d8" stroke-width="0.8" fill="none"/>
-          <circle cx="141" cy="226" r="2.2" fill="#7dffb0"/><circle cx="141" cy="226" r="7" fill="#7dffb0" opacity="0.25"/>
-          <path d="M136 236 l8 0 l-4 10 z" fill="#ff8a3d"/>
-          <g class="bt-squid" transform="translate(160 262) rotate(-30)"><path d="M0 0 C6 -4 18 -4 22 0 C18 4 6 4 0 0 Z" fill="#e7a6b7" opacity="0.9"/><path d="M0 0 l-10 -3 M0 0 l-11 1 M0 0 l-9 4" stroke="#e7a6b7" stroke-width="1.2"/><circle cx="17" cy="-0.5" r="1.1" fill="#222"/></g>
-        </svg></div>
-      <svg class="st-split" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="38" y1="100" x2="68" y2="0" /></svg>
-      <span class="st-tag st-shore" data-en="From the shore">Desde costa</span>
-      <span class="st-tag st-boatlbl" data-en="By boat<small>prototype</small>">En barco<small>prototipo</small></span>
-      <div class="title-wrap">
-        <h1 id="gameTitle">%GAME_NAME%</h1>
-        <p class="tagline" data-en="Mediterranean egging">%GAME_TAGLINE%</p>
+      <div class="sx-half sx-shore">
+        <div class="sx-ph"><i class="sx-spin"></i><span data-en="Getting the harbour ready…">Preparando el puerto…</span></div>
+        <span class="sx-tag" data-en="From the shore">Desde costa</span>
       </div>
-      <div class="start-actions">
-        <button id="btnGo" class="big go-btn" data-en="Let's fish!">¡A Pescar!</button>
+      <div class="sx-half sx-boat">
+        <canvas id="boatCanvas"></canvas>
+        <div class="sx-ph"><i class="sx-spin"></i><span data-en="Launching the boat…">Botando la barca…</span></div>
+        <span class="sx-tag" data-en="By boat <small>prototype</small>">En barco <small>prototipo</small></span>
+      </div>
+      <div class="sx-line" aria-hidden="true"></div>
+      <h1 id="gameTitle" class="sx-title">%GAME_NAME%</h1>
+      <div class="sx-actions">
+        <button id="btnGo" class="big go-btn loading" disabled><span id="btnGoTxt">Cargando…</span></button>
         <p class="hint" id="iosHint" hidden data-en="On iPhone, to play full screen: Share button → «Add to Home Screen».">En iPhone, para jugar a pantalla completa: botón Compartir → «Añadir a pantalla de inicio».</p>
-        <div id="startTips" class="start-tips" role="button" aria-label="Siguiente consejo" data-en-title="Next tip">
-          <b data-en="%GAME_MENTOR% says: <span id='startTipN'></span>">%GAME_MENTOR% dice: <span id="startTipN"></span></b>
-          <p id="startTip"></p>
-          <div class="tip-dots" id="startTipDots"></div>
-        </div>
       </div>
     </div>
 
@@ -246,7 +166,7 @@
 
     <div id="home" class="screen hidden">
       <header class="home-top">
-        <div class="home-title"><b>%GAME_NAME%</b><small data-en="Mediterranean egging">%GAME_TAGLINE%</small></div>
+        <div class="home-title"><b>%GAME_NAME%</b></div>
         <div class="home-stats"><span id="homeRep"></span><span id="homeCoins"></span></div>
       </header>
       <div class="home-cards">

@@ -1026,6 +1026,25 @@ export class Angler {
     this.castT = 0;
   }
 
+  private frameN = 0;
+  private lodDone = false;
+
+  /**
+   * Rendimiento: las piezas pequeñas (anillas, carrete, botones, cierres...) dejan de dibujarse de lejos,
+   * donde no se distinguen; así un vecino a 30 m no cuesta lo mismo que el pescador propio.
+   */
+  private applyLod() {
+    this.lodDone = true;
+    for (const m of this.root.getChildMeshes(false)) {
+      if (!(m instanceof Mesh) || m.getClassName() !== 'Mesh' || /star|halo|line/.test(m.name)) continue;
+      m.computeWorldMatrix(true);
+      const r = m.getBoundingInfo().boundingSphere.radiusWorld;
+      if (r < 0.03) m.addLODLevel(9, null);
+      else if (r < 0.09) m.addLODLevel(20, null);
+      else if (r < 0.2) m.addLODLevel(45, null);
+    }
+  }
+
   update(dt: number, v: RigView, nightLevel: number) {
     this.t += dt;
     this.lift *= Math.exp(-7 * dt);
@@ -1041,7 +1060,20 @@ export class Angler {
     this.walkAmt += ((ws > 0.05 ? 1 : 0) - this.walkAmt) * Math.min(1, dt * 8);
     this.walkPh += dt * 7 * Math.sign(this.walkSpeed || 1) * Math.max(0.6, ws);
     if (ws > 0.05) this.act = this.act?.kind === 'wave' ? this.act : null;
-    this.poseLegs();
+    // Rendimiento: si no sale en cámara no se rehacen piernas, brazos ni caña (son mallas que se
+    // regeneran); y lejos, un fotograma de cada tres.
+    this.frameN++;
+    if (!this.lodDone) this.applyLod();
+    const cam = this.root.getScene().activeCamera;
+    let pose = true;
+    if (cam) {
+      const c = this.root.getAbsolutePosition();
+      const r = 3;
+      const vis = cam.isInFrustum({ isInFrustum: (pl) => pl.every((p) => p.dotCoordinate(c.add(new Vector3(0, 1, 0))) > -r), isCompletelyInFrustum: () => false });
+      const far = Vector3.DistanceSquared(c, cam.globalPosition) > 30 * 30;
+      pose = vis && (!far || this.frameN % 3 === 0);
+    }
+    if (pose) this.poseLegs();
     this.root.rotation.y = this.yaw;
     // Animaciones de espera: con el pescador sentado, va haciendo cosas (o saluda si se lo piden).
     if (this.act) {
@@ -1065,10 +1097,10 @@ export class Angler {
     this.torso.scaling.x = 1 + br * 0.012;
     this.torso.scaling.z = 1 + br * 0.02;
     this.lampLens.emissiveColor = new Color3(1, 0.95, 0.8).scale(0.15 + 0.85 * nightLevel);
-    this.poseArms(v.reelTurns);
+    if (pose) this.poseArms(v.reelTurns);
 
     this.rodPath = this.computeRodPath(v.bend, v.end);
-    MeshBuilder.CreateTube(this.name + 'rodTube', { path: this.rodPath, radiusFunction: rodRadius, instance: this.rod });
+    if (pose) MeshBuilder.CreateTube(this.name + 'rodTube', { path: this.rodPath, radiusFunction: rodRadius, instance: this.rod });
     this.dress.update(this.rodPath, this.rot(new Vector3(1, 0, 0)));
     const tip = this.tip();
 

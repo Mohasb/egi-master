@@ -11,6 +11,9 @@ import { Rng } from '../../sim/rng';
 export function noiseRock(scene: Scene, name: string, seed: number, o: { detail?: number; flat?: number; tint?: Color3 } = {}): Mesh {
   const rng = new Rng(seed * 13 + 5);
   const m = MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: o.detail ?? 5, flat: false }, scene);
+  // La icosfera viene con vértices repetidos por cara: compartirlos da normales suaves (sin facetas)
+  // y unas 6 veces menos vértices.
+  m.forceSharedVertices();
   const pos = m.getVerticesData('position')!;
   // Planos de rotura: la piedra de escollera tiene caras más o menos planas con aristas redondeadas.
   const planes: { n: Vector3; d: number }[] = [];

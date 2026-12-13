@@ -86,6 +86,11 @@ export class BoatMode {
     this.bs.engine.runRenderLoop(() => this.frame());
   }
 
+  /** Cuando la escena del barco ya tiene todo compilado y se puede mostrar. */
+  whenReady(): Promise<void> {
+    return this.bs.scene.whenReadyAsync();
+  }
+
   stop() {
     this.running = false;
     this.bs.engine.stopRenderLoop();

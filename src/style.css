@@ -92,21 +92,6 @@ button.icon {
   z-index: 50;
   text-align: center;
 }
-.title-wrap h1 {
-  font-size: clamp(3rem, 14vw, 6rem);
-  margin: 0;
-  letter-spacing: -0.03em;
-  font-weight: 900;
-  color: #fff;
-  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.25), 0 0 40px rgba(255, 138, 61, 0.45);
-}
-.tagline {
-  margin: 0.2em 0 0;
-  color: #ffd9bf;
-  font-size: 1.1rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 .start-actions {
   display: flex;
   flex-direction: column;
@@ -832,49 +817,7 @@ button.danger {
 }
 
 /* ------------------------------------------------ consejos en la pantalla de inicio */
-.start-tips {
-  margin-top: 6px;
-  padding: 12px 14px 10px;
-  border-radius: 14px;
-  background: rgba(8, 20, 30, 0.6);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--line);
-  text-align: center;
-  cursor: pointer;
-}
-.start-tips b {
-  display: block;
-  color: var(--accent2);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.start-tips b span {
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-.start-tips p {
-  margin: 6px 0 8px;
-  font-size: 0.9rem;
-  line-height: 1.4;
-  min-height: 3.8em;
-  transition: opacity 0.22s;
-}
-.tip-dots {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-}
-.tip-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
-}
-.tip-dots i.on {
-  background: var(--accent2);
-}
+
 
 /* ------------------------------------------------ zona de soltar hilo (debajo del cero del carrete) */
 #tutHand.hand-down {
@@ -2462,102 +2405,6 @@ body.with-brake {
 }
 .fb-zero { display: none; }
 
-/* ================================================ portada: costa (escena en vivo) | barco (próximamente) */
-#start {
-  overflow: hidden;
-  padding-top: calc(7vh + var(--safe-t));
-}
-#start > .title-wrap,
-#start > .start-actions {
-  position: relative;
-  z-index: 2;
-}
-.st-boat {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  clip-path: polygon(68% 0, 100% 0, 100% 100%, 38% 100%);
-  pointer-events: none;
-}
-.st-boat svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.st-boat .bt-boat {
-  animation: btRock 4s ease-in-out infinite;
-  transform-origin: 166px 140px;
-}
-.st-boat .bt-squid {
-  animation: btSquid 3.2s ease-in-out infinite;
-}
-@keyframes btRock {
-  0%, 100% { transform: rotate(-1.5deg) translateY(0); }
-  50% { transform: rotate(1.5deg) translateY(2px); }
-}
-@keyframes btSquid {
-  0%, 100% { opacity: 0.85; translate: 0 0; }
-  50% { opacity: 1; translate: -6px -4px; }
-}
-/* La línea diagonal que separa las dos formas de pescar. */
-.st-split {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
-}
-.st-split line {
-  stroke: #ffd9a0;
-  stroke-width: 3px;
-  vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 6px rgba(255, 190, 120, 0.9));
-}
-.st-tag {
-  position: absolute;
-  z-index: 2;
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(8, 20, 30, 0.7);
-  border: 1px solid rgba(255, 217, 160, 0.6);
-  pointer-events: none;
-}
-.st-tag small {
-  display: block;
-  font-size: 0.6rem;
-  letter-spacing: 0.1em;
-  color: var(--gold-soft);
-}
-.st-shore {
-  left: calc(14px + var(--safe-l));
-  top: 46%;
-}
-.st-boatlbl {
-  right: calc(14px + var(--safe-r));
-  top: 34%;
-  text-align: right;
-}
-.go-btn {
-  font-size: 1.6rem !important;
-  padding: 0.75em !important;
-  letter-spacing: 0.02em;
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 30px rgba(255, 138, 61, 0.55) !important;
-  animation: goPulse 1.8s ease-in-out infinite;
-}
-@keyframes goPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.04); }
-}
-#start .start-tips {
-  font-size: 0.85rem;
-}
-
 /* ================================================ menú principal */
 #home {
   justify-content: flex-start;
@@ -2705,10 +2552,6 @@ body.with-brake {
     flex: none;
     width: 100%;
     aspect-ratio: 3 / 1.4;
-  }
-  .st-shore {
-    top: auto;
-    bottom: 30%;
   }
 }
 
@@ -2996,46 +2839,6 @@ body.with-brake {
   }
 }
 
-/* ---- portada en apaisado: título más contenido y la barca entera a la derecha ---- */
-.st-boat {
-  background: linear-gradient(180deg, #0b1630, #3a2f55 46%, #123a55 46%, #04131f);
-}
-@media (orientation: landscape) {
-  .st-boat svg {
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: auto;
-    height: 100%;
-  }
-}
-@media (orientation: landscape) and (max-height: 600px) {
-  #start {
-    padding-top: calc(4vh + var(--safe-t));
-    padding-bottom: calc(4vh + var(--safe-b));
-  }
-  #start .title-wrap h1 {
-    font-size: clamp(2.2rem, 13vh, 4rem);
-  }
-  #start .tagline {
-    font-size: 0.85rem;
-  }
-  #start .start-actions {
-    width: min(320px, 100%);
-  }
-  #start .start-tips {
-    padding: 8px 10px;
-    font-size: 0.75rem;
-  }
-  #start .start-tips p {
-    margin: 4px 0;
-  }
-  .go-btn {
-    font-size: 1.3rem !important;
-    padding: 0.55em !important;
-  }
-}
-
 /* ---- barco en vivo (portada, tarjeta del menú y prototipo a pantalla completa) ---- */
 #boatCanvas {
   position: absolute;
@@ -3044,9 +2847,6 @@ body.with-brake {
   height: 100%;
   display: block;
   touch-action: none;
-}
-body.boat-live .st-boat-svg {
-  display: none;
 }
 #homeBoatArt {
   position: relative;
@@ -3062,4 +2862,223 @@ body.boat-live .st-boat-svg {
 }
 .home-card.boat .hc-soon {
   background: #ffc94d;
+}
+
+/* ================================================ portada (es también la pantalla de carga)
+   Título arriba; pesca desde costa en la mitad de arriba (la escena en vivo); pesca en barco
+   en la de abajo (el barco en vivo); «¡A Pescar!» abajo del todo. En apaisado, izquierda y derecha. */
+body.on-start #scene {
+  height: 50%;
+}
+#start {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: 1fr;
+  align-items: stretch;
+  justify-items: stretch;
+  justify-content: stretch;
+  align-content: stretch;
+  padding: 0;
+  background: none;
+  overflow: hidden;
+}
+.sx-half {
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sx-ph {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
+  color: #e6f1f6;
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.9s ease;
+}
+.sx-shore .sx-ph {
+  background: linear-gradient(180deg, #16223f 0%, #4a3a5c 34%, #c97a58 56%, #24566c 57%, #0c2736 100%);
+}
+.sx-boat .sx-ph {
+  background: radial-gradient(120% 90% at 50% 35%, #36a8b6 0%, #156078 55%, #0a3246 100%);
+}
+.sx-ph::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.13) 50%, transparent 65%);
+  animation: sxShimmer 1.8s ease-in-out infinite;
+}
+.sx-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #4fd1a5;
+  animation: sxSpin 0.9s linear infinite;
+}
+@keyframes sxSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes sxShimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+#start.shore-ready .sx-shore .sx-ph,
+#start.boat-ready .sx-boat .sx-ph {
+  opacity: 0;
+}
+/* Línea que separa las dos formas de pescar. */
+.sx-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  margin-top: -1.5px;
+  z-index: 3;
+  background: linear-gradient(90deg, transparent, #ffd9a0 12%, #ffd9a0 88%, transparent);
+  box-shadow: 0 0 12px rgba(255, 190, 120, 0.85);
+  pointer-events: none;
+}
+.sx-tag {
+  position: absolute;
+  z-index: 2;
+  left: calc(14px + var(--safe-l));
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(8, 20, 30, 0.7);
+  border: 1px solid rgba(255, 217, 160, 0.6);
+}
+.sx-tag small {
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  color: var(--gold-soft);
+  margin-left: 4px;
+}
+.sx-shore .sx-tag {
+  bottom: 14px;
+}
+.sx-boat .sx-tag {
+  top: 14px;
+}
+.sx-title {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  top: calc(4.5vh + var(--safe-t));
+  margin: 0;
+  font-size: clamp(2.8rem, 13vw, 5.5rem);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: #fff;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.25), 0 0 36px rgba(255, 138, 61, 0.5);
+  pointer-events: none;
+}
+.sx-actions {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: calc(3.5vh + var(--safe-b));
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.go-btn {
+  width: 100%;
+  font-size: 1.6rem !important;
+  padding: 0.7em !important;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 30px rgba(255, 138, 61, 0.55) !important;
+  animation: goPulse 1.8s ease-in-out infinite;
+}
+@keyframes goPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+/* Mientras carga: botón apagado con una barra que va y viene. */
+.go-btn.loading {
+  position: relative;
+  overflow: hidden;
+  animation: none;
+  background: rgba(8, 20, 30, 0.82) !important;
+  color: #cfe3ee;
+  font-size: 1.05rem !important;
+  box-shadow: 0 0 0 1px rgba(255, 217, 160, 0.35) !important;
+  opacity: 1 !important;
+}
+.go-btn.loading::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 40%;
+  background: #ff8a3d;
+  animation: goLoad 1.4s ease-in-out infinite;
+}
+@keyframes goLoad {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+#start .hint {
+  margin: 0;
+  background: rgba(8, 20, 30, 0.7);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+@media (orientation: landscape) {
+  body.on-start #scene {
+    width: 50%;
+    height: 100%;
+  }
+  #start {
+    grid-template-rows: 1fr;
+    grid-template-columns: 1fr 1fr;
+  }
+  .sx-line {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    right: auto;
+    width: 3px;
+    height: auto;
+    margin: 0 0 0 -1.5px;
+    background: linear-gradient(180deg, transparent, #ffd9a0 12%, #ffd9a0 88%, transparent);
+  }
+  .sx-shore .sx-tag,
+  .sx-boat .sx-tag {
+    top: auto;
+    bottom: calc(14px + var(--safe-b));
+  }
+  .sx-boat .sx-tag {
+    left: auto;
+    right: calc(14px + var(--safe-r));
+  }
+  .sx-title {
+    font-size: clamp(2.2rem, 12vh, 4.5rem);
+    top: calc(3vh + var(--safe-t));
+  }
+  .sx-actions {
+    width: min(300px, 40%);
+  }
+  .go-btn {
+    font-size: 1.3rem !important;
+    padding: 0.55em !important;
+  }
 }

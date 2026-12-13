@@ -215,10 +215,7 @@ export function buildBoatModel(scene: Scene, name: string, hullColor: Color3, si
   roof.position.set(0, deckY + ch + 0.05 * size, cz + 0.05 * size);
   roof.material = white;
   roof.parent = node;
-  const glass = new PBRMaterial(name + 'glass', scene);
-  glass.albedoColor = new Color3(0.02, 0.03, 0.04);
-  glass.roughness = 0.06;
-  glass.metallic = 0.1;
+  const glass = pbrM(scene, name + 'glass', new Color3(0.02, 0.03, 0.04), 0.06, 0.1);
   glass.environmentIntensity = 1.2;
   const win = (w: number, h: number, d: number, x: number, y: number, z: number, ry = 0) => {
     const g = roundedBoxMesh(name + 'win', w, h, d, Math.min(w, h, d) * 0.45, scene);
@@ -281,11 +278,35 @@ export function buildBoatModel(scene: Scene, name: string, hullColor: Color3, si
   light(new Color3(1, 0.15, 0.1), -(cw / 2 + 0.05 * size), deckY + ch + 0.05 * size, cz + cd / 2 - 0.1 * size);
   light(new Color3(0.15, 1, 0.3), cw / 2 + 0.05 * size, deckY + ch + 0.05 * size, cz + cd / 2 - 0.1 * size);
   light(new Color3(1, 0.97, 0.85), 0, deckY + mastH, mz);
+  // Rendimiento: las piezas fijas se unen por material (unas 7 mallas en vez de ~19 por barca).
+  // Las luces quedan sueltas: cada barca enciende las suyas y van al halo.
+  const groups = new Map<unknown, Mesh[]>();
+  for (const m of node.getChildMeshes(true) as Mesh[]) {
+    if (m.material && lights.includes(m.material as StandardMaterial)) continue;
+    const g = groups.get(m.material) ?? [];
+    g.push(m);
+    groups.set(m.material, g);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const nm = g[0].name;
+    const merged = Mesh.MergeMeshes(g, true, true);
+    if (merged) {
+      merged.name = nm;
+      merged.parent = node;
+    }
+  }
   return { node, lights, flagAnchor: new Vector3(0, deckY + mastH - 0.05, mz) };
 }
 
+const sharedM = new Map<string, PBRMaterial>();
+/** Materiales iguales entre barcas (madera, blanco, cristal...): uno solo para todas. */
 function pbrM(scene: Scene, name: string, c: Color3, rough: number, metal = 0): PBRMaterial {
+  const key = `${scene.uid}:${c.toHexString()}:${rough}:${metal}`;
+  const had = sharedM.get(key);
+  if (had) return had;
   const m = new PBRMaterial(name, scene);
+  sharedM.set(key, m);
   m.albedoColor = c;
   m.roughness = rough;
   m.metallic = metal;

@@ -594,7 +594,11 @@ export class Game {
 
   start() {
     const engine = this.world.engine;
+    void this.world.whenReady();
     engine.runRenderLoop(() => {
+      // Mientras carga (detrás de la cortina de la portada) no se dibuja: así los shaders y las
+      // texturas se preparan antes, sin pelearse con fotogramas que nadie ve.
+      if (!this.world.ready) return;
       const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
       this.frame(dt);
       this.world.render();
