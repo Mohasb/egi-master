@@ -176,7 +176,7 @@
     </div>
 
     <div id="start" class="screen">
-      <div class="st-boat" aria-hidden="true"><svg viewBox="0 0 200 300" preserveAspectRatio="xMaxYMid slice">
+      <div class="st-boat" aria-hidden="true"><canvas id="boatCanvas"></canvas><svg class="st-boat-svg" viewBox="0 0 200 300" preserveAspectRatio="xMaxYMid slice">
           <defs>
             <linearGradient id="bSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1630"/><stop offset="1" stop-color="#3a2f55"/></linearGradient>
             <linearGradient id="bSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a55"/><stop offset="1" stop-color="#04131f"/></linearGradient>
@@ -204,7 +204,7 @@
         </svg></div>
       <svg class="st-split" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="38" y1="100" x2="68" y2="0" /></svg>
       <span class="st-tag st-shore" data-en="From the shore">Desde costa</span>
-      <span class="st-tag st-boatlbl" data-en="By boat<small>coming soon</small>">En barco<small>próximamente</small></span>
+      <span class="st-tag st-boatlbl" data-en="By boat<small>prototype</small>">En barco<small>prototipo</small></span>
       <div class="title-wrap">
         <h1 id="gameTitle">%GAME_NAME%</h1>
         <p class="tagline" data-en="Mediterranean egging">%GAME_TAGLINE%</p>
@@ -257,7 +257,7 @@
         <button id="homeBoat" class="home-card boat">
           <span class="hc-art" id="homeBoatArt"></span>
           <span class="hc-txt"><b data-en="Fish from a boat">Pescar en barco</b><small data-en="Bottom fishing · handline · trolling">A fondo · con volantín · al curri</small></span>
-          <span class="hc-soon" data-en="Coming soon">Próximamente</span>
+          <span class="hc-soon" data-en="Prototype">Prototipo</span>
         </button>
       </div>
       <nav class="home-row">
@@ -292,6 +292,7 @@
         <button id="soonOk" class="big" data-en="Got it">Entendido</button>
       </div>
     </div>
+    <div id="boatScreen" class="hidden"></div>
     <div id="menu" class="modal hidden"><div class="panel wide" id="menuPanel"></div></div>
 
     <div id="spotPicker" class="screen hidden">

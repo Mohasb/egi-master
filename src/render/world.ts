@@ -20,6 +20,14 @@ import {
   ImageProcessingConfiguration,
   VertexData,
   type AbstractMesh,
+  PBRMaterial,
+  Light,
+  ReflectionProbe,
+  RenderTargetTexture,
+  ShadowGenerator,
+  CascadedShadowGenerator,
+  CubeMapToSphericalPolynomialTools,
+  ColorCurves,
 } from '@babylonjs/core';
 import { SkyMaterial } from '@babylonjs/materials/sky';
 import type { Conditions } from '../sim/conditions';
@@ -29,6 +37,26 @@ import { ARMS, WALK_HALF, distToArm } from '../sim/quay';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
 import { Underwater, type Rope } from './underwater';
 import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
+import { pbr, roundedBox, setShadowSink, castShadow } from './look';
+import { surfaceMaterial, type SurfKind } from './env/textures';
+import { noiseRock, bushMesh, pineMesh, lathe } from './env/shapes';
+
+/** Coordenadas de textura en metros según hacia dónde mira cada cara (fija la transformación en los vértices). */
+function worldUV(m: Mesh, tile: number) {
+  m.bakeCurrentTransformIntoVertices();
+  const p = m.getVerticesData('position')!;
+  const n = m.getVerticesData('normal')!;
+  const uv: number[] = [];
+  for (let i = 0; i < p.length; i += 3) {
+    const ax = Math.abs(n[i]);
+    const ay = Math.abs(n[i + 1]);
+    const az = Math.abs(n[i + 2]);
+    if (ay >= ax && ay >= az) uv.push(p[i] / tile, p[i + 2] / tile);
+    else if (ax >= az) uv.push(p[i + 2] / tile, p[i + 1] / tile);
+    else uv.push(p[i] / tile, p[i + 1] / tile);
+  }
+  m.setVerticesData('uv', uv);
+}
 
 export type Quality = 'alta' | 'baja';
 /** Escenario: el puerto o un sitio de costa (cala resguardada o punta rocosa). */
@@ -95,22 +123,59 @@ uniform float dayI;
 uniform vec3 current;
 uniform vec2 seamPt;
 uniform vec3 shallowColor;
+uniform samplerCube envTex;
+uniform float envMix;
+uniform vec4 foamSegs[8];
+uniform float foamR[8];
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Rizado fino del viento: varias ondas cortas en direcciones distintas, deformadas para que no se vea el patrón.
+vec2 ripples(vec2 p, float t, float fade) {
+  vec2 g = vec2(0.0);
+  p += 0.8 * vec2(sin(p.y * 0.21 + t * 0.15), cos(p.x * 0.19 - t * 0.12));
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float ang = fi * 2.39996 + 0.4;
+    vec2 d = vec2(cos(ang), sin(ang));
+    float k = 0.9 * pow(1.7, fi);
+    float ph = dot(d, p) * k + t * sqrt(9.8 * k) * 0.6 + fi * 1.7;
+    float amp = 0.16 / pow(1.45, fi) * mix(1.0, fade, smoothstep(1.0, 4.0, fi));
+    g += d * cos(ph) * amp;
+  }
+  return g;
+}
 
 void main() {
-  vec3 n = normalize(vNormal);
-  n = normalize(n + vec3(sin(vWorld.x * 2.3 + time * 1.7) * 0.035 + sin(vWorld.z * 5.1 - time * 2.3) * 0.02, 0.0,
-                         cos(vWorld.z * 2.9 + time * 1.3) * 0.035 + cos(vWorld.x * 4.7 + time * 2.1) * 0.02));
   vec3 v = normalize(camPos - vWorld);
   float dist = length(camPos - vWorld);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+  float fade = 1.0 / (1.0 + dist * 0.04);
+  vec2 rg = ripples(vWorld.xz, time, fade) * (0.55 + 0.45 * fade);
+  vec3 n = normalize(normalize(vNormal) + vec3(-rg.x, 0.0, -rg.y) * 0.5);
+  float ndv = max(dot(n, v), 0.0);
+  float fres = clamp(0.02 + 0.98 * pow(1.0 - ndv, 5.0), 0.0, 1.0);
+  fres = clamp(mix(fres, pow(1.0 - ndv, 3.0) * 0.9 + 0.05, 0.5), 0.0, 1.0);
+  vec3 rdir = reflect(-v, n);
+  rdir.y = abs(rdir.y);
+  vec3 envC = textureCube(envTex, rdir).rgb;
+  vec3 refl = mix(skyColor, envC, envMix);
   // Manchas: el agua no es de un solo color (zonas más verdes, más azules, más oscuras).
   float mottle = sin(vWorld.x * 0.045 + time * 0.03) * sin(vWorld.z * 0.06 - 0.7) + 0.5 * sin(vWorld.x * 0.13 + vWorld.z * 0.09 + 1.3);
   vec3 water = mix(deepColor, shallowColor, clamp(0.35 + mottle * 0.25, 0.0, 1.0) * transp * 1.4);
-  vec3 col = mix(water, skyColor, clamp(fres * 0.9 + 0.05, 0.0, 1.0));
-  // Brillo del sol y camino de luz.
+  // Luz que se mete en el agua (algo más clara en las crestas que miran al sol).
+  water *= 0.85 + 0.3 * clamp(dot(n, normalize(sunDir + vec3(0.0, 0.6, 0.0))), 0.0, 1.0) * dayI;
+  vec3 col = mix(water, refl, fres);
+  // Brillo del sol: reflejo, camino de luz y destellos sueltos (glitter).
   vec3 hs = normalize(sunDir + v);
   float sunUp = smoothstep(-0.05, 0.05, sunDir.y);
-  col += sunColor * (pow(max(dot(n, hs), 0.0), 220.0) * 3.0 + pow(max(dot(n, hs), 0.0), 18.0) * 0.12) * sunUp;
+  float nh = max(dot(n, hs), 0.0);
+  float glit = step(0.86, vnoise(vWorld.xz * 7.0 + vec2(time * 3.1, -time * 2.3))) * pow(nh, 60.0) * 5.0 * fade;
+  col += sunColor * (pow(nh, 400.0) * 5.0 + pow(nh, 40.0) * 0.35 + pow(nh, 8.0) * 0.06 + glit) * sunUp;
   // Reflejo de la luna.
   vec3 hm = normalize(moonDir + v);
   col += vec3(0.75, 0.82, 1.0) * pow(max(dot(n, hm), 0.0), 140.0) * moonI * 1.6;
@@ -120,7 +185,7 @@ void main() {
     float I = lamps[i].w;
     vec3 L = lp - vWorld;
     float d = length(L.xz);
-    col += lampCols[i] * I * 0.45 / (1.0 + d * d * 0.05);
+    col += lampCols[i] * I * 0.25 / (1.0 + d * d * 0.06);
     vec3 hl = normalize(normalize(L) + v);
     col += lampCols[i] * I * pow(max(dot(n, hl), 0.0), 70.0) * 1.4;
   }
@@ -139,11 +204,32 @@ void main() {
     float k = cs * (0.25 + 0.75 * dayI);
     col += vec3(0.75, 0.8, 0.8) * (streak * 0.12 + seam * 0.3) * k;
   }
+  // Espuma donde el agua rompe contra el muelle, la escollera y las piedras.
+  float dmin = 100.0;
+  for (int i = 0; i < 8; i++) {
+    if (foamR[i] > 0.0) {
+      vec2 a0 = foamSegs[i].xy;
+      vec2 ba = foamSegs[i].zw - a0;
+      vec2 pa = vWorld.xz - a0;
+      float hh = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+      dmin = min(dmin, length(pa - ba * hh) - foamR[i]);
+    }
+  }
+  float fz = 0.0;
+  if (dmin < 4.0) {
+    vec2 fp = vWorld.xz;
+    float fn = vnoise(fp * 1.6 + vec2(time * 0.25, -time * 0.2)) * 0.6 + vnoise(fp * 4.3 - vec2(time * 0.4, time * 0.3)) * 0.4;
+    float band = 1.0 - smoothstep(0.0, 2.2, dmin + (fn - 0.5) * 1.2);
+    float lap = 0.55 + 0.45 * sin(dmin * 2.2 - time * 1.4 + fn * 3.0);
+    fz = band * smoothstep(0.35, 0.75, fn * lap + band * 0.35);
+    col = mix(col, vec3(0.92, 0.95, 0.95) * (0.18 + 0.82 * clamp(dayI + 0.1, 0.0, 1.0)) * (0.8 + 0.2 * sunColor), fz * 0.85);
+  }
   float fd = dist * fogDensity;
   float f = 1.0 - exp(-fd * fd);
   col = mix(col, fogColor, clamp(f, 0.0, 1.0));
   // De día y con agua clara se intuye el fondo (más cerca, más transparente).
   float a = 1.0 - transp * (1.0 - fres * 0.8) * exp(-dist * 0.011);
+  a = max(a, fz * 0.9);
   gl_FragColor = vec4(col, clamp(a, 0.12, 1.0));
 }`;
 
@@ -219,6 +305,7 @@ export class World {
     this.cala.setEnabled(kind === 'cala');
     this.punta.setEnabled(kind === 'punta');
     for (const l of this.lampLights) l.setEnabled(kind === 'puerto');
+    this.computeFoam(kind);
   }
 
   /** Costa sin puerto: suelo de roca y matorral, una laja para el pescador, y una cala o una punta. */
@@ -228,39 +315,35 @@ export class World {
     this.shore = new TransformNode('shore', s);
     this.cala = new TransformNode('cala', s);
     this.punta = new TransformNode('punta', s);
-    const rockMat = this.mat('shoreRock', new Color3(0.5, 0.45, 0.38), 0.06);
-    const darkRock = this.mat('shoreRockD', new Color3(0.36, 0.33, 0.3), 0.06);
-    const base = MeshBuilder.CreateIcoSphere('shoreRockB', { radius: 1, subdivisions: 2 }, s);
-    const pos = base.getVerticesData('position')!;
-    for (let i = 0; i < pos.length; i += 3) {
-      const n = 1 + 0.22 * Math.sin(pos[i] * 5.1 + pos[i + 1] * 2.3) * Math.cos(pos[i + 2] * 4.7);
-      pos[i] *= n;
-      pos[i + 1] *= n * 0.8;
-      pos[i + 2] *= n;
-    }
-    base.updateVerticesData('position', pos);
-    base.material = rockMat;
-    base.isVisible = false;
-    base.parent = this.shore;
-    const dark = base.clone('shoreRockBD');
-    dark.material = darkRock;
-    dark.isVisible = false;
+    const rockMat = this.surf('shoreRock', 'rock', { color: new Color3(1.0, 0.92, 0.8), level: 1.2 });
+    const bases = [0, 1, 2, 3].map((i) => {
+      const m = noiseRock(s, 'shoreRockB' + i, 60 + i, { detail: this.quality === 'alta' ? 6 : 4, flat: 0.75, tint: i % 2 ? new Color3(0.78, 0.74, 0.7) : new Color3(1, 1, 1) });
+      m.material = rockMat;
+      m.isVisible = false;
+      m.receiveShadows = true;
+      m.parent = this.shore;
+      return m;
+    });
     const rock = (root: TransformNode, x: number, y: number, z: number, sc: number, d = false) => {
-      const r = (d ? dark : base).createInstance('sr');
+      const r = bases[(d ? 1 : 0) + (rng.chance(0.5) ? 2 : 0)].createInstance('sr');
       r.position.set(x, y, z);
       r.scaling.set(sc * rng.range(0.9, 1.5), sc * rng.range(0.6, 1), sc * rng.range(0.9, 1.4));
-      r.rotation.set(rng.range(-0.3, 0.3), rng.range(0, 3), rng.range(-0.3, 0.3));
+      r.rotation.set(rng.range(-0.3, 0.3), rng.range(0, 6.3), rng.range(-0.3, 0.3));
       r.parent = root;
     };
     // Tierra firme detrás (roca y tierra) y la laja donde se pone el pescador.
     const ground = MeshBuilder.CreateBox('shoreGround', { width: 220, height: 6, depth: 60 }, s);
     ground.position.set(0, -1.2, -31);
-    ground.material = this.mat('shoreGroundM', new Color3(0.55, 0.5, 0.4));
+    worldUV(ground, 6);
+    ground.material = this.surf('shoreGroundM', 'rock', { color: new Color3(0.95, 0.8, 0.6), level: 0.8 });
+    ground.receiveShadows = true;
     ground.parent = this.shore;
-    const slab = MeshBuilder.CreateBox('slab', { width: 4.5, height: 2.4, depth: 3.2 }, s);
+    const slab = roundedBox('slab', { width: 4.5, height: 2.4, depth: 3.2, radius: 0.45, seg: 6 }, s);
     slab.position.set(0, 0.8, -0.9);
     slab.rotation.y = 0.05;
+    worldUV(slab, 2.5);
     slab.material = rockMat;
+    slab.receiveShadows = true;
     slab.parent = this.shore;
     // Orilla de piedras a lo largo.
     for (let i = 0; i < 90; i++) {
@@ -268,29 +351,39 @@ export class World {
       if (Math.abs(x) < 2.6) continue;
       rock(this.shore, x, rng.range(-0.6, 0.9), rng.range(-2.5, 0.8), rng.range(1.2, 2.6), rng.chance(0.4));
     }
-    // Matorral (lentisco) y algún pino.
-    const bush = this.mat('bush', new Color3(0.22, 0.32, 0.16));
-    const trunk = this.mat('trunk', new Color3(0.35, 0.25, 0.17));
-    for (let i = 0; i < 40; i++) {
-      const b = MeshBuilder.CreateSphere('bush', { diameter: rng.range(1.2, 2.6), segments: 5 }, s);
-      b.scaling.y = 0.6;
-      b.position.set(rng.range(-80, 80), 2, rng.range(-30, -5));
-      b.material = bush;
+    // Matorral (lentisco): racimos de bolas con ruido, instanciados; y pinos piñoneros.
+    const leaf = this.surf('leafM', 'leaf', { level: 0.6 });
+    const bushes = [0, 1, 2].map((i) => {
+      const b = bushMesh(s, 'bush' + i, 70 + i);
+      b.material = leaf;
+      b.isVisible = false;
+      b.receiveShadows = true;
       b.parent = this.shore;
+      return b;
+    });
+    for (let i = 0; i < 60; i++) {
+      const b = rng.pick(bushes).createInstance('bush');
+      const sc = rng.range(0.8, 1.8);
+      b.scaling.set(sc, sc * rng.range(0.7, 1), sc);
+      b.rotation.y = rng.range(0, 6.3);
+      b.position.set(rng.range(-80, 80), 1.85, rng.range(-30, -4));
+      b.parent = this.shore;
+      if (Math.abs(b.position.x) < 25 && b.position.z > -16) castShadow(b);
     }
+    const bark = this.surf('barkM', 'bark', { level: 0.8 });
     for (let i = 0; i < 9; i++) {
       const x = rng.range(-60, 60);
       const z = rng.range(-30, -10);
-      const t = MeshBuilder.CreateCylinder('pt', { height: 6, diameterTop: 0.25, diameterBottom: 0.45, tessellation: 6 }, s);
-      t.position.set(x, 4.8, z);
-      t.rotation.z = rng.range(-0.2, 0.2);
-      t.material = trunk;
-      t.parent = this.shore;
-      const c = MeshBuilder.CreateSphere('pc', { diameter: 5, segments: 6 }, s);
-      c.scaling.y = 0.45;
-      c.position.set(x + rng.range(-0.5, 0.5), 8, z);
-      c.material = bush;
-      c.parent = this.shore;
+      const pine = pineMesh(s, 'pine' + i, 90 + i);
+      pine.trunk.material = bark;
+      pine.crown.material = leaf;
+      for (const m of [pine.trunk, pine.crown]) {
+        m.position.set(x, 1.8, z);
+        m.rotation.y = rng.range(0, 6.3);
+        m.parent = this.shore;
+        m.receiveShadows = true;
+        castShadow(m);
+      }
     }
     // Cala: dos brazos de roca que la cierran a los lados.
     for (const side of [-1, 1]) {
@@ -380,6 +473,17 @@ export class World {
   private coastLights: StandardMaterial;
   private farBoat: TransformNode;
   private pipeline: DefaultRenderingPipeline | null = null;
+  private quality: Quality;
+  private texSize: number;
+  /** Cielo capturado en un cubemap: da la luz ambiente y los reflejos (sigue la hora del día). */
+  private probe!: ReflectionProbe;
+  private envT = 99;
+  private envPending = 0;
+  private shadowGen: ShadowGenerator | null = null;
+  private concreteM!: PBRMaterial;
+  private rockM!: PBRMaterial;
+  private foamSegs: number[] = [];
+  private foamR: number[] = [];
   private t = 0;
   waveAmp = 0.1;
   fogColor = new Color3(0.6, 0.7, 0.8);
@@ -389,6 +493,8 @@ export class World {
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25));
     const scene = new Scene(this.engine);
     this.scene = scene;
+    this.quality = quality;
+    this.texSize = quality === 'alta' ? 512 : 256;
     scene.fogMode = Scene.FOGMODE_EXP2;
     scene.fogDensity = 0.0028;
 
@@ -399,6 +505,8 @@ export class World {
 
     this.hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
     this.sun = new DirectionalLight('sun', new Vector3(0, -1, 1), scene);
+    this.sun.position = new Vector3(0, 60, -40);
+    this.setupShadows();
 
     this.glow = new GlowLayer('glow', scene, { blurKernelSize: 32 });
     this.glow.intensity = 0.8;
@@ -438,6 +546,15 @@ export class World {
     this.moon.infiniteDistance = true;
     this.glow.addIncludedOnlyMesh(this.moon);
 
+    // Luz ambiente y reflejos a partir del cielo (se vuelve a capturar cada pocos segundos).
+    this.probe = new ReflectionProbe('skyProbe', quality === 'alta' ? 128 : 64, scene, true);
+    this.probe.renderList!.push(skyBox, dome);
+    this.probe.position = new Vector3(0, 3, 0);
+    this.probe.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+    scene.environmentTexture = this.probe.cubeTexture;
+    this.concreteM = this.surf('concrete', 'concrete', { level: 0.8 });
+    this.rockM = this.surf('rock', 'rock', { color: new Color3(0.98, 0.94, 0.86), level: 1.2 });
+
     this.seaMat = this.makeSea();
     this.harbour = new TransformNode('harbour', scene);
     this.collect(this.harbour, () => {
@@ -460,22 +577,8 @@ export class World {
     this.farBoat = this.buildFarBoat();
     this.coastLights = this.buildCoastLights();
 
-    if (quality === 'alta') {
-      const p = new DefaultRenderingPipeline('post', true, scene, [this.camera]);
-      p.fxaaEnabled = true;
-      p.bloomEnabled = true;
-      p.bloomThreshold = 0.7;
-      p.bloomWeight = 0.35;
-      p.bloomKernel = 48;
-      p.imageProcessingEnabled = true;
-      p.imageProcessing.toneMappingEnabled = true;
-      p.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-      p.imageProcessing.contrast = 1.12;
-      p.imageProcessing.exposure = 1.2;
-      p.imageProcessing.vignetteEnabled = true;
-      p.imageProcessing.vignetteWeight = 1.4;
-      this.pipeline = p;
-    }
+    this.setupPost();
+    this.setScene(this.sceneKind, spot);
 
     window.addEventListener('resize', () => {
       this.engine.resize();
@@ -493,6 +596,138 @@ export class World {
       // En horizontal la pantalla es baja: algo más de campo para no tener al pescador encima.
       this.camera.fov = aspect > 1.6 ? 1.0 : 0.85;
     }
+  }
+
+  /** Material PBR con textura procedural (hormigón, roca, arena, madera, pintura...). */
+  private surf(name: string, kind: SurfKind, o: { color?: Color3; u?: number; v?: number; tide?: number; level?: number } = {}): PBRMaterial {
+    return surfaceMaterial(this.scene, name, kind, { size: this.texSize, uScale: o.u, vScale: o.v, color: o.color, level: o.level, opts: o.tide !== undefined ? { tide: o.tide } : undefined });
+  }
+
+  /** Sombras del sol: en cascada y filtradas en 'alta'; un solo mapa alrededor del pescador en 'baja'. */
+  private setupShadows() {
+    const sun = this.sun;
+    let gen: ShadowGenerator;
+    if (this.quality === 'alta' && this.engine.webGLVersion >= 2) {
+      const csm = new CascadedShadowGenerator(1024, sun);
+      csm.numCascades = 3;
+      csm.lambda = 0.8;
+      csm.shadowMaxZ = 80;
+      csm.stabilizeCascades = true;
+      csm.cascadeBlendPercentage = 0.08;
+      csm.usePercentageCloserFiltering = true;
+      csm.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+      csm.bias = 0.004;
+      csm.normalBias = 0.02;
+      gen = csm;
+    } else {
+      const sg = new ShadowGenerator(1024, sun);
+      sun.autoUpdateExtends = false;
+      sun.autoCalcShadowZBounds = false;
+      sun.orthoLeft = -26;
+      sun.orthoRight = 26;
+      sun.orthoTop = 26;
+      sun.orthoBottom = -26;
+      sun.shadowMinZ = 1;
+      sun.shadowMaxZ = 160;
+      if (this.engine.webGLVersion >= 2) {
+        sg.usePercentageCloserFiltering = true;
+        sg.filteringQuality = ShadowGenerator.QUALITY_LOW;
+      } else sg.usePoissonSampling = true;
+      sg.bias = 0.003;
+      sg.normalBias = 0.02;
+      gen = sg;
+    }
+    gen.transparencyShadow = false;
+    this.shadowGen = gen;
+    setShadowSink((m) => gen.addShadowCaster(m, true));
+  }
+
+  /** Posproceso: tono ACES y contraste siempre; nitidez, bloom, viñeta y gradación cálida en 'alta'. */
+  private setupPost() {
+    const scene = this.scene;
+    const alta = this.quality === 'alta';
+    // (SSAO2 descartado: el mar transparente no entra en el prepass y lo aclaraba mucho; y cuesta en móvil.)
+    const p = new DefaultRenderingPipeline('post', alta, scene, [this.camera]);
+    p.fxaaEnabled = true;
+    p.imageProcessingEnabled = true;
+    const ip = p.imageProcessing;
+    ip.toneMappingEnabled = true;
+    ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    ip.contrast = 1.18;
+    ip.exposure = 1.15;
+    if (alta) {
+      p.bloomEnabled = true;
+      p.bloomThreshold = 0.75;
+      p.bloomWeight = 0.3;
+      p.bloomKernel = 64;
+      p.bloomScale = 0.5;
+      p.sharpenEnabled = true;
+      p.sharpen.edgeAmount = 0.22;
+      p.sharpen.colorAmount = 1;
+      ip.vignetteEnabled = true;
+      ip.vignetteWeight = 1.3;
+      // Gradación de color: luces cálidas, sombras algo frías (tarde mediterránea).
+      const cc = new ColorCurves();
+      cc.globalSaturation = 14;
+      cc.highlightsHue = 38;
+      cc.highlightsDensity = 22;
+      cc.highlightsSaturation = 18;
+      cc.shadowsHue = 205;
+      cc.shadowsDensity = 18;
+      cc.shadowsSaturation = 10;
+      ip.colorCurvesEnabled = true;
+      ip.colorCurves = cc;
+    }
+    this.pipeline = p;
+  }
+
+  /** Vuelve a capturar el cielo y recalcula la luz ambiente difusa (armónicos esféricos). */
+  private updateEnv(dt: number) {
+    this.envT += dt;
+    if (this.envPending > 0) {
+      this.envPending--;
+      if (this.envPending === 0) {
+        const tex = this.probe.cubeTexture;
+        const pr = CubeMapToSphericalPolynomialTools.ConvertCubeMapTextureToSphericalPolynomial(tex);
+        pr?.then((sp) => {
+          if (sp) tex.sphericalPolynomial = sp;
+        }).catch(() => {});
+      }
+      return;
+    }
+    if (this.envT > 3) {
+      this.envT = 0;
+      this.probe.cubeTexture.resetRefreshCounter();
+      this.envPending = 2;
+    }
+  }
+
+  /** Dónde rompe la espuma en cada escenario (segmentos x0,z0,x1,z1 y radio de lo que sobresale). */
+  private computeFoam(kind: SceneKind) {
+    const segs: number[] = [];
+    const rr: number[] = [];
+    const add = (x0: number, z0: number, x1: number, z1: number, r: number) => {
+      segs.push(x0, z0, x1, z1);
+      rr.push(r);
+    };
+    if (kind === 'puerto') {
+      add(-80, 0, 80, 0, 0.05);
+      for (const arm of ARMS) for (let i = 0; i < arm.pts.length - 1; i++) add(arm.pts[i][0], arm.pts[i][1], arm.pts[i + 1][0], arm.pts[i + 1][1], WALK_HALF + 3.2);
+      for (const z of this.rockZones) add(z.x, z.z, z.x, z.z, z.r * 0.75);
+    } else if (kind === 'cala') {
+      add(-90, -0.2, 90, -0.2, 1.4);
+      add(-13, 2, -45, 44, 3.5);
+      add(13, 2, 45, 44, 3.5);
+    } else {
+      add(-90, -0.2, 90, -0.2, 1.4);
+      for (const r of this.puntaRocks) add(r.x, r.z, r.x, r.z, r.r * 0.8);
+    }
+    while (rr.length < 8) {
+      segs.push(0, 0, 0, 0);
+      rr.push(0);
+    }
+    this.foamSegs = segs.slice(0, 32);
+    this.foamR = rr.slice(0, 8);
   }
 
   private mat(name: string, c: Color3, spec = 0.05): StandardMaterial {
@@ -542,54 +777,111 @@ export class World {
       { vertexSource: SEA_VS, fragmentSource: SEA_FS },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'time', 'waveAmp', 'windDir', 'camPos', 'sunDir', 'sunColor', 'moonDir', 'moonI', 'deepColor', 'skyColor', 'fogColor', 'fogDensity', 'lamps', 'lampCols', 'transp', 'dayI', 'current', 'seamPt', 'shallowColor'],
+        uniforms: ['world', 'viewProjection', 'time', 'waveAmp', 'windDir', 'camPos', 'sunDir', 'sunColor', 'moonDir', 'moonI', 'deepColor', 'skyColor', 'fogColor', 'fogDensity', 'lamps', 'lampCols', 'transp', 'dayI', 'current', 'seamPt', 'shallowColor', 'envMix', 'foamSegs', 'foamR'],
+        samplers: ['envTex'],
       },
     );
     m.backFaceCulling = false;
     m.needAlphaBlending = () => true;
     m.forceDepthWrite = true;
+    m.setTexture('envTex', this.probe.cubeTexture);
+    m.setFloat('envMix', 0.85);
     sea.material = m;
     return m;
   }
 
+
   private buildPort() {
     const s = this.scene;
-    const quay = MeshBuilder.CreateBox('quay', { width: 160, height: 6, depth: 40 }, s);
-    quay.position.set(0, -1, -20);
-    quay.material = this.mat('concrete', new Color3(0.62, 0.6, 0.56));
-    const kerb = MeshBuilder.CreateBox('kerb', { width: 160, height: 0.25, depth: 0.6 }, s);
+    const concrete = this.concreteM;
+    // Suelo del muelle: losas de hormigón con juntas, manchas y desgaste.
+    const top = MeshBuilder.CreateGround('quayTop', { width: 160, height: 39.4, subdivisions: 2 }, s);
+    top.position.set(0, 2, -20.3);
+    worldUV(top, 4);
+    top.material = concrete;
+    top.receiveShadows = true;
+    // Cara al agua: hormigón con chorretones, la franja mojada y las algas por debajo de la marea.
+    const face = MeshBuilder.CreatePlane('quayFace', { width: 160, height: 6 }, s);
+    face.position.set(0, -1, 0);
+    face.rotation.y = Math.PI;
+    face.material = this.surf('quayWall', 'wall', { u: 20, tide: 4 / 6 + 0.02 });
+    face.receiveShadows = true;
+    const back = MeshBuilder.CreateBox('quay', { width: 160, height: 6, depth: 40 }, s);
+    back.position.set(0, -1.02, -20.02);
+    back.material = concrete;
+    // Bordillo de piedra con canto redondeado (donde se pone el pescador).
+    const kerb = roundedBox('kerb', { width: 160, height: 0.25, depth: 0.6, radius: 0.07, seg: 4 }, s);
     kerb.position.set(0, 2.12, -0.3);
-    kerb.material = this.mat('kerb', new Color3(0.78, 0.76, 0.72));
-    // Defensa de goma y franja de algas junto al agua.
-    const algae = MeshBuilder.CreateBox('algae', { width: 160, height: 0.5, depth: 0.05 }, s);
-    algae.position.set(0, 0.05, 0.01);
-    algae.material = this.mat('algae', new Color3(0.13, 0.2, 0.12));
-    const bollardMat = this.mat('bollard', new Color3(0.15, 0.16, 0.18), 0.3);
-    for (const x of [-30, -15, 12, 28, 44]) {
-      const b = MeshBuilder.CreateCylinder('bollard', { height: 0.6, diameterTop: 0.5, diameterBottom: 0.35, tessellation: 10 }, s);
-      b.position.set(x, 2.3, -0.8);
-      b.material = bollardMat;
+    worldUV(kerb, 2);
+    kerb.material = this.surf('kerbM', 'concrete', { color: new Color3(1.1, 1.08, 1.04), level: 0.7 });
+    kerb.receiveShadows = true;
+    // Norays de fundición (perfil de revolución) pintados de negro, con su óxido.
+    const iron = this.surf('bollard', 'paint', { color: new Color3(0.06, 0.06, 0.065), level: 0.6 });
+    iron.metallic = 0.4;
+    const bollardProf: [number, number][] = [[0.001, 0], [0.32, 0], [0.32, 0.05], [0.22, 0.09], [0.17, 0.18], [0.16, 0.36], [0.2, 0.42], [0.27, 0.47], [0.28, 0.53], [0.24, 0.58], [0.12, 0.6], [0.001, 0.61]];
+    const bollardXs = [-30, -15, 12, 28, 44, 31, 34.5, 38];
+    for (const x of bollardXs) {
+      const b = lathe(s, 'bollard', bollardProf, 24);
+      const small = x > 30 && x < 40;
+      b.scaling.setAll(small ? 0.6 : 1);
+      b.position.set(x, 2, -0.95);
+      b.material = iron;
+      b.receiveShadows = true;
+      castShadow(b);
+    }
+    // Argollas de amarre en la cara del muelle.
+    const ringM = pbr(s, 'ringM', new Color3(0.18, 0.13, 0.1), 0.55, 0.7);
+    for (const x of [-22, -6, 20, 36]) {
+      const r = MeshBuilder.CreateTorus('ring', { diameter: 0.32, thickness: 0.045, tessellation: 20 }, s);
+      r.rotation.x = Math.PI / 2 - 0.3;
+      r.position.set(x, 1.45, 0.06);
+      r.material = ringM;
+    }
+    // Escalera de pates metálicos bajando al agua.
+    const steel = pbr(s, 'ladderM', new Color3(0.45, 0.44, 0.42), 0.45, 0.85);
+    const lx = 5.5;
+    for (const sx of [-0.25, 0.25]) {
+      const rail = MeshBuilder.CreateTube('ladderR', { path: [new Vector3(lx + sx, -1.8, 0.12), new Vector3(lx + sx, 2.0, 0.12), new Vector3(lx + sx, 2.75, -0.05), new Vector3(lx + sx, 2.75, -0.35), new Vector3(lx + sx, 2.25, -0.5)], radius: 0.025, tessellation: 8 }, s);
+      rail.material = steel;
+      castShadow(rail);
+    }
+    for (let y = -1.6; y < 2; y += 0.32) {
+      const rung = MeshBuilder.CreateCylinder('rung', { height: 0.5, diameter: 0.035, tessellation: 8 }, s);
+      rung.rotation.z = Math.PI / 2;
+      rung.position.set(lx, y, 0.12);
+      rung.material = steel;
+    }
+    // Neumáticos viejos colgados como defensa.
+    const rubber = pbr(s, 'tyreM', new Color3(0.035, 0.035, 0.04), 0.85);
+    const ropeM = pbr(s, 'tyreRope', new Color3(0.55, 0.5, 0.4), 0.9);
+    for (const x of [-36, -19, 17, 41]) {
+      const t = MeshBuilder.CreateTorus('tyre', { diameter: 0.85, thickness: 0.28, tessellation: 28 }, s);
+      t.rotation.x = Math.PI / 2;
+      t.rotation.y = 0.1;
+      t.scaling.y = 1.2;
+      t.position.set(x, 0.75, 0.2);
+      t.material = rubber;
+      castShadow(t);
+      const rope = MeshBuilder.CreateTube('tyreR', { path: [new Vector3(x, 1.1, 0.18), new Vector3(x, 1.7, 0.08), new Vector3(x, 2.0, -0.05), new Vector3(x + 0.3, 2.05, -0.5)], radius: 0.02, tessellation: 6 }, s);
+      rope.material = ropeM;
     }
   }
+
 
   private buildBreakwaters() {
     const s = this.scene;
     const rng = new Rng(7);
-    const rockMat = this.mat('rock', new Color3(0.45, 0.43, 0.4), 0.08);
-    // Piedras redondeadas (icosfera deformada) en vez de cajas.
-    const base = MeshBuilder.CreateIcoSphere('rockBase', { radius: 0.62, subdivisions: 2, flat: false }, s);
-    const pos = base.getVerticesData('position')!;
-    for (let i = 0; i < pos.length; i += 3) {
-      const n = 1 + 0.18 * Math.sin(pos[i] * 7.1 + pos[i + 1] * 3.3) * Math.cos(pos[i + 2] * 5.7);
-      pos[i] *= n;
-      pos[i + 1] *= n * 0.85;
-      pos[i + 2] *= n;
-    }
-    base.updateVerticesData('position', pos);
-    base.material = rockMat;
-    base.isVisible = false;
+    const rockMat = this.rockM;
+    // Escollera: varias piedras base (esferas deformadas con caras talladas), instanciadas.
+    const bases = [0, 1, 2, 3].map((i) => {
+      const b = noiseRock(s, 'rockBase' + i, 11 + i, { detail: this.quality === 'alta' ? 6 : 4, flat: 0.85 });
+      b.material = rockMat;
+      b.isVisible = false;
+      b.receiveShadows = true;
+      return b;
+    });
+    const R = 0.62;
     // Espigones: paseo de hormigón por encima (se puede pescar en ellos) y escollera a los dos lados.
-    const walkMat = this.mat('walk', new Color3(0.6, 0.58, 0.54));
     for (const arm of ARMS) {
       for (let si = 0; si < arm.pts.length - 1; si++) {
         const [x0, z0] = arm.pts[si];
@@ -597,10 +889,12 @@ export class World {
         const dx = x1 - x0;
         const dz = z1 - z0;
         const len = Math.hypot(dx, dz);
-        const walk = MeshBuilder.CreateBox('walk', { width: WALK_HALF * 2, height: 3, depth: len + WALK_HALF * 2 }, s);
-        walk.material = walkMat;
+        const walk = roundedBox('walk', { width: WALK_HALF * 2, height: 3, depth: len + WALK_HALF * 2, radius: 0.18, seg: 4 }, s);
         walk.position.set((x0 + x1) / 2, 0.5, (z0 + z1) / 2);
         walk.rotation.y = Math.atan2(dx, dz);
+        worldUV(walk, 4);
+        walk.material = this.concreteM;
+        walk.receiveShadows = true;
         const nx = dz / len;
         const nz = -dx / len;
         const n = Math.round(len * 2.4);
@@ -608,35 +902,70 @@ export class World {
           const k = i / n;
           const side = i % 2 ? 1 : -1;
           const off = WALK_HALF + 0.5 + rng.range(0, 3.4);
-          const r = base.createInstance('rock' + i);
-          const sc = rng.range(1.4, 3.0);
+          const r = rng.pick(bases).createInstance('rock' + i);
+          const sc = rng.range(1.4, 3.0) * R;
           r.position.set(lerp(x0, x1, k) + nx * off * side, rng.range(-0.9, 0.35) - (off - WALK_HALF) * 0.18, lerp(z0, z1, k) + nz * off * side);
           r.scaling.set(sc, sc * rng.range(0.6, 0.95), sc * rng.range(0.7, 1.2));
-          r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+          r.rotation.set(rng.range(-0.5, 0.5), rng.range(0, 6.3), rng.range(-0.5, 0.5));
         }
       }
     }
     // Bajo de piedras que asoma a media distancia: si lanzas ahí, a las piedras.
     for (const z of this.rockZones) {
       for (let i = 0; i < 16; i++) {
-        const r = base.createInstance('bajo' + i);
+        const r = rng.pick(bases).createInstance('bajo' + i);
         const a = rng.range(0, Math.PI * 2);
         const d = Math.sqrt(rng.next()) * z.r * 0.85;
-        const sc = rng.range(1.0, 2.4) * (1 - (d / z.r) * 0.5);
-        r.position.set(z.x + Math.cos(a) * d, rng.range(-0.7, 0.1) + sc * 0.25, z.z + Math.sin(a) * d);
+        const sc = rng.range(1.0, 2.4) * (1 - (d / z.r) * 0.5) * R;
+        r.position.set(z.x + Math.cos(a) * d, rng.range(-0.7, 0.1) + sc * 0.4, z.z + Math.sin(a) * d);
         r.scaling.set(sc, sc * rng.range(0.5, 0.9), sc * rng.range(0.8, 1.2));
-        r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
+        r.rotation.set(rng.range(-0.4, 0.4), rng.range(0, 6.3), rng.range(-0.4, 0.4));
       }
     }
 
+    // Faros: torre troncocónica pintada, puerta, balconcillo con barandilla, linterna acristalada y cúpula.
+    const white = this.surf('lhWhite', 'paint', { color: new Color3(0.92, 0.92, 0.9), level: 0.5 });
+    const steel = pbr(s, 'lhRail', new Color3(0.85, 0.85, 0.82), 0.4, 0.6);
+    const glass = pbr(s, 'lhGlass', new Color3(0.05, 0.07, 0.08), 0.05, 0.2);
+    glass.alpha = 0.55;
+    const darkM = pbr(s, 'lhDoor', new Color3(0.08, 0.1, 0.12), 0.5, 0.3);
     const mkLight = (x: number, z: number, color: Color3, band: Color3, period: number, offset: number) => {
-      const tower = MeshBuilder.CreateCylinder('lh', { height: 7, diameterTop: 1.3, diameterBottom: 1.8, tessellation: 12 }, s);
-      tower.position.set(x, 4.5, z);
-      tower.material = this.mat('lhw', new Color3(0.92, 0.92, 0.9));
-      const b = MeshBuilder.CreateCylinder('lhb', { height: 1.6, diameter: 1.85, tessellation: 12 }, s);
-      b.position.set(x, 3.5, z);
-      b.material = this.mat('lhb', band);
-      const lamp = MeshBuilder.CreateSphere('lhl', { diameter: 1.3, segments: 8 }, s);
+      const y0 = 2;
+      const base = lathe(s, 'lhBase', [[0.001, 0], [1.9, 0], [1.9, 0.6], [1.75, 0.75], [0.001, 0.75]], 32);
+      base.position.set(x, y0, z);
+      base.material = this.concreteM;
+      const tower = lathe(s, 'lh', [[0.001, 0], [1.05, 0], [1.0, 1.2], [0.86, 4.0], [0.78, 5.6], [0.95, 5.75], [0.001, 5.75]], 32);
+      tower.position.set(x, y0 + 0.7, z);
+      tower.material = white;
+      tower.receiveShadows = true;
+      const bandM = this.surf('lhb' + period, 'paint', { color: band, level: 0.5 });
+      const b = lathe(s, 'lhb', [[1.03, 0], [0.97, 1.5], [0.9, 3.2], [0.001, 3.2]], 32, false);
+      b.scaling.set(1.01, 1, 1.01);
+      b.position.set(x, y0 + 1.3, z);
+      b.material = bandM;
+      const door = roundedBox('lhDoor', { width: 0.7, height: 1.3, depth: 0.2, radius: 0.08 }, s);
+      door.position.set(x, y0 + 1.4, z - 1.02);
+      door.material = darkM;
+      const gy = y0 + 0.7 + 5.75;
+      const deck = MeshBuilder.CreateCylinder('lhDeck', { height: 0.12, diameter: 2.4, tessellation: 32 }, s);
+      deck.position.set(x, gy + 0.06, z);
+      deck.material = white;
+      const rail = MeshBuilder.CreateTorus('lhRail', { diameter: 2.3, thickness: 0.05, tessellation: 40 }, s);
+      rail.position.set(x, gy + 0.75, z);
+      rail.material = steel;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const post = MeshBuilder.CreateCylinder('lhPost', { height: 0.7, diameter: 0.04, tessellation: 6 }, s);
+        post.position.set(x + Math.cos(a) * 1.15, gy + 0.42, z + Math.sin(a) * 1.15);
+        post.material = steel;
+      }
+      const lantern = MeshBuilder.CreateCylinder('lhLan', { height: 1.1, diameter: 1.25, tessellation: 24 }, s);
+      lantern.position.set(x, gy + 0.7, z);
+      lantern.material = glass;
+      const dome = lathe(s, 'lhDome', [[0.72, 0], [0.7, 0.12], [0.55, 0.35], [0.3, 0.55], [0.08, 0.62], [0.08, 0.75], [0.001, 0.8]], 24);
+      dome.position.set(x, gy + 1.25, z);
+      dome.material = bandM;
+      const lamp = MeshBuilder.CreateSphere('lhl', { diameter: 0.7, segments: 16 }, s);
       lamp.position.set(x, 8.4, z);
       const m = new StandardMaterial('lhm', s);
       m.disableLighting = true;
@@ -655,25 +984,36 @@ export class World {
       this.lhPos.push(new Vector3(x, 8.4, z));
     };
     const haloTex = softTexture(s, 'lhTex', [[0, 1], [0.12, 0.6], [0.4, 0.15], [1, 0]]);
-    mkLight(-12, 124, new Color3(0.2, 1, 0.3), new Color3(0.1, 0.55, 0.2), 4, 0);
-    mkLight(32, 139, new Color3(1, 0.2, 0.15), new Color3(0.7, 0.12, 0.1), 5, 1.3);
+    mkLight(-12, 124, new Color3(0.2, 1, 0.3), new Color3(0.06, 0.4, 0.16), 4, 0);
+    mkLight(32, 139, new Color3(1, 0.2, 0.15), new Color3(0.62, 0.08, 0.06), 5, 1.3);
   }
+
 
   private buildLamps() {
     const s = this.scene;
-    const poleMat = this.mat('pole', new Color3(0.2, 0.22, 0.25), 0.3);
+    const poleMat = this.surf('pole', 'paint', { color: new Color3(0.12, 0.14, 0.16), level: 0.4 });
+    poleMat.metallic = 0.5;
     for (const x of [-24, -8, 8, 24]) {
-      const pole = MeshBuilder.CreateCylinder('pole', { height: 7, diameterTop: 0.12, diameterBottom: 0.22, tessellation: 8 }, s);
-      pole.position.set(x, 5.5, -1.2);
+      // Farola de puerto: fuste de revolución con basa, cuello de cisne y farol.
+      const pole = lathe(s, 'pole', [[0.001, 0], [0.2, 0], [0.2, 0.12], [0.15, 0.22], [0.14, 0.9], [0.11, 1.0], [0.085, 1.1], [0.055, 6.7], [0.07, 6.78], [0.001, 6.82]], 20);
+      pole.position.set(x, 2, -1.2);
       pole.material = poleMat;
-      const arm = MeshBuilder.CreateBox('arm', { width: 0.1, height: 0.1, depth: 1.2 }, s);
-      arm.position.set(x, 8.9, -0.7);
+      castShadow(pole);
+      const neck: Vector3[] = [];
+      for (let i = 0; i <= 10; i++) {
+        const a = (i / 10) * Math.PI * 0.85;
+        neck.push(new Vector3(x, 8.6 + Math.sin(a) * 0.35, -1.2 + (1 - Math.cos(a)) * 0.5));
+      }
+      const arm = MeshBuilder.CreateTube('arm', { path: neck, radius: 0.04, tessellation: 8 }, s);
       arm.material = poleMat;
-      const head = MeshBuilder.CreateBox('head', { width: 0.5, height: 0.2, depth: 0.7 }, s);
-      head.position.set(x, 8.85, -0.2);
+      castShadow(arm);
+      const head = lathe(s, 'head', [[0.001, 0.32], [0.06, 0.3], [0.12, 0.18], [0.3, 0.02], [0.32, -0.02], [0.28, -0.03], [0.001, -0.03]], 24);
+      head.position.set(x, 8.75, -0.2);
       head.material = poleMat;
-      const bulb = MeshBuilder.CreateBox('bulb', { width: 0.4, height: 0.05, depth: 0.55 }, s);
-      bulb.position.set(x, 8.73, -0.2);
+      castShadow(head);
+      const bulb = MeshBuilder.CreateSphere('bulb', { diameter: 0.42, segments: 12 }, s);
+      bulb.scaling.y = 0.3;
+      bulb.position.set(x, 8.71, -0.2);
       const bm = new StandardMaterial('bulbm', s);
       bm.disableLighting = true;
       bm.emissiveColor = new Color3(1, 0.75, 0.4);
@@ -686,57 +1026,64 @@ export class World {
         pl.diffuse = new Color3(1, 0.72, 0.42);
         pl.specular = new Color3(0.3, 0.2, 0.1);
         pl.range = 28;
+        pl.falloffType = Light.FALLOFF_STANDARD;
         this.lampLights.push(pl);
       }
     }
   }
 
+
   private buildBoats() {
     const s = this.scene;
     const rng = new Rng(11);
-    const hullColors = [new Color3(0.9, 0.9, 0.88), new Color3(0.15, 0.35, 0.6), new Color3(0.75, 0.2, 0.15), new Color3(0.2, 0.5, 0.4)];
-    const white = this.mat('boatw', new Color3(0.93, 0.93, 0.9));
-    const wood = this.mat('wood', new Color3(0.45, 0.3, 0.18));
+    const hullColors = [new Color3(0.86, 0.86, 0.84), new Color3(0.08, 0.22, 0.45), new Color3(0.6, 0.1, 0.07), new Color3(0.08, 0.35, 0.28), new Color3(0.86, 0.86, 0.84)];
+    const ropeM = pbr(s, 'mooringRope', new Color3(0.6, 0.55, 0.42), 0.9);
     for (let i = 0; i < 6; i++) {
-      const node = new TransformNode('boat' + i, s);
-      const hull = MeshBuilder.CreateCapsule('hull', { radius: 0.9, height: 6, tessellation: 8, subdivisions: 2 }, s);
-      hull.rotation.x = Math.PI / 2;
-      hull.scaling.set(1, 1, 0.55);
-      hull.position.y = 0.05;
-      hull.material = this.mat('hull' + i, rng.pick(hullColors), 0.2);
-      hull.parent = node;
-      const deck = MeshBuilder.CreateBox('deck', { width: 1.5, height: 0.1, depth: 5 }, s);
-      deck.position.y = 0.45;
-      deck.material = wood;
-      deck.parent = node;
-      if (rng.chance(0.6)) {
-        const cab = MeshBuilder.CreateBox('cab', { width: 1.1, height: 0.9, depth: 1.4 }, s);
-        cab.position.set(0, 0.9, -0.6);
-        cab.material = white;
-        cab.parent = node;
-      }
-      if (rng.chance(0.5)) {
-        const mast = MeshBuilder.CreateCylinder('mast', { height: rng.range(5, 9), diameter: 0.08, tessellation: 6 }, s);
-        mast.position.set(0, 3.5, 0.6);
-        mast.material = white;
-        mast.parent = node;
-      }
-      node.position.set(32 + (i % 3) * 3.2, 0, 6 + Math.floor(i / 3) * 8 + rng.range(-1, 1));
-      node.rotation.y = rng.range(-0.15, 0.15);
+      const size = rng.range(0.62, 0.82);
+      const bm = buildBoatModel(s, 'moored' + i, rng.pick(hullColors), size);
+      bm.lights.forEach((m) => (m.alpha = 0));
+      const node = bm.node;
+      const x = 32 + (i % 3) * 3.4;
+      const z = 6 + Math.floor(i / 3) * 8 + rng.range(-1, 1);
+      node.position.set(x, 0, z);
+      node.rotation.y = rng.range(-0.12, 0.12);
+      node.getChildMeshes().forEach((m) => castShadow(m));
       this.boats.push({ node, phase: rng.range(0, 6) });
+      // Cabo de popa al muelle (las de la primera fila).
+      if (i < 3) {
+        const a = new Vector3(x + rng.range(-0.3, 0.3), 2.3, -0.95);
+        const b = new Vector3(x, 0.55, z - 4 * size + 0.1);
+        const path: Vector3[] = [];
+        for (let k = 0; k <= 12; k++) {
+          const t = k / 12;
+          const p = Vector3.Lerp(a, b, t);
+          p.y -= Math.sin(t * Math.PI) * 0.6;
+          path.push(p);
+        }
+        const rope = MeshBuilder.CreateTube('mrope', { path, radius: 0.025, tessellation: 6 }, s);
+        rope.material = ropeM;
+      }
     }
   }
+
 
   private buildCoast() {
     const s = this.scene;
     const rng = new Rng(3);
-    const m = this.mat('mount', new Color3(0.35, 0.38, 0.36), 0);
+    // Sierra de la costa: lomas redondeadas con ruido (sin conos facetados), verde de pinar y roca.
+    const m = pbr(s, 'mount', new Color3(0.2, 0.25, 0.2), 0.95);
+    m.environmentIntensity = 0.6;
+    const bases = [0, 1, 2].map((i) => {
+      const b = noiseRock(s, 'mntBase' + i, 40 + i, { detail: 4, flat: 1, tint: new Color3(1, 1, 1) });
+      b.material = m;
+      b.isVisible = false;
+      return b;
+    });
     const add = (x: number, z: number, h: number, r: number) => {
-      const c = MeshBuilder.CreateCylinder('mnt', { height: h, diameterTop: 0, diameterBottom: r, tessellation: 6 }, s);
-      c.position.set(x, h / 2 - 2, z);
-      c.rotation.y = rng.range(0, 3);
-      c.scaling.z = rng.range(0.6, 1.2);
-      c.material = m;
+      const c = rng.pick(bases).createInstance('mnt');
+      c.position.set(x, -2 - h * 0.15, z);
+      c.rotation.y = rng.range(0, 6.3);
+      c.scaling.set(r * 0.5, h * 0.9, r * 0.5 * rng.range(0.6, 1.2));
     };
     // Cabo a la izquierda y costa lejana.
     for (let i = 0; i < 14; i++) add(-180 - i * 30 + rng.range(-10, 10), 150 + i * 28, rng.range(30, 90), rng.range(80, 150));
@@ -833,7 +1180,8 @@ export class World {
         let c = k === 'roca' ? rock : k === 'posidonia' ? weed : sand;
         c = c.scale(0.85 + 0.3 * rng.next());
         c = Color3.Lerp(c, waterTint, clamp(d / 13, 0, 0.85));
-        colors.push(c.r, c.g, c.b, 1);
+        // La textura de arena ya tiene su color: el vértice va relativo a ella.
+        colors.push(c.r / 0.74, c.g / 0.66, c.b / 0.47, 1);
       }
     }
     for (let j = 0; j < nz; j++)
@@ -850,16 +1198,24 @@ export class World {
     VertexData.ComputeNormals(positions, indices, normals);
     vd.normals = normals;
     vd.applyToMesh(bed);
-    const bm = new StandardMaterial('seabedM', s);
-    bm.diffuseColor = Color3.White();
-    bm.specularColor = Color3.Black();
+    // Arena con ondas y grano; el color por vértice (roca, posidonia, profundidad) la tiñe.
+    const uv: number[] = [];
+    for (let i = 0; i < positions.length; i += 3) uv.push(positions[i] / 5, positions[i + 2] / 5);
+    bed.setVerticesData('uv', uv);
+    const bm = this.surf('seabedM', 'sand', { level: 0.8 });
     bm.emissiveColor = new Color3(0.05, 0.08, 0.08);
+    bm.environmentIntensity = 0.4;
+    // Bajo el agua llega menos luz (si no, en HDR el fondo aclara demasiado el mar).
+    bm.albedoColor = new Color3(0.55, 0.6, 0.62);
     bed.material = bm;
     bed.useVertexColors = true;
+    bed.receiveShadows = true;
+    // Las farolas no tiñen el fondo (ya ponen su halo sobre el agua).
+    for (const pl of this.lampLights) pl.excludedMeshes.push(bed);
 
     // Piedras sueltas y matas de posidonia.
-    const stoneMat = this.mat('stone', new Color3(0.2, 0.27, 0.27));
-    const stone = MeshBuilder.CreateIcoSphere('stone', { radius: 1, subdivisions: 1 }, s);
+    const stoneMat = this.surf('stone', 'rock', { color: new Color3(0.5, 0.62, 0.6), level: 1 });
+    const stone = noiseRock(s, 'stone', 31, { detail: 3, flat: 0.8 });
     stone.material = stoneMat;
     stone.isVisible = false;
     const bladeMat = this.mat('blade', new Color3(0.08, 0.22, 0.12));
@@ -1040,7 +1396,15 @@ export class World {
     const sunCol = Color3.Lerp(warm, white, smoothstep(0, 0.45, sinEl));
     this.sun.direction = sunDir.scale(-1);
     this.sun.diffuse = sunCol;
-    this.sun.intensity = smoothstep(-0.02, 0.2, sinEl) * 1.5 * (1 - c.cloud * 0.5);
+    this.sun.intensity = smoothstep(-0.02, 0.2, sinEl) * 2.2 * (1 - c.cloud * 0.5);
+    this.sun.shadowEnabled = this.sun.intensity > 0.03;
+    if (this.shadowGen && !(this.shadowGen instanceof CascadedShadowGenerator)) {
+      // Mapa de sombras centrado delante del pescador (lo que se ve de cerca).
+      const fw = this.camera.getDirection(Vector3.Forward());
+      const focus = new Vector3(this.camera.position.x + fw.x * 14, 1.5, this.camera.position.z + Math.max(4, fw.z * 14));
+      this.sun.position = focus.subtract(this.sun.direction.scale(80));
+    }
+    this.updateEnv(dt);
 
     const dayHorizon = new Color3(0.66, 0.76, 0.86);
     const sunsetHorizon = new Color3(0.95, 0.55, 0.35);
@@ -1054,7 +1418,7 @@ export class World {
     this.scene.fogDensity = 0.0022 + (1 - c.clarity) * 0.001 + c.cloud * 0.0008;
 
     const moonLight = 0.12 + 0.25 * c.moonIllum * moonUp;
-    this.hemi.intensity = 0.25 + 0.55 * day + moonLight * c.night;
+    this.hemi.intensity = 0.18 + 0.32 * day + moonLight * c.night;
     this.hemi.diffuse = Color3.Lerp(new Color3(0.35, 0.42, 0.65), new Color3(0.85, 0.88, 0.95), day);
     this.hemi.groundColor = Color3.Lerp(new Color3(0.05, 0.05, 0.1), new Color3(0.35, 0.32, 0.3), day);
 
@@ -1108,6 +1472,10 @@ export class World {
     this.currentDir.set(cur.x, cur.z);
     this.currentKn = c.currentKn;
     sm.setVector3('current', new Vector3(cur.x, cur.z, c.currentKn));
+    // De noche el cubemap del cielo sale pardo: reflejo del color de cielo calculado.
+    sm.setFloat('envMix', 0.85 * smoothstep(0.2, 0.8, day));
+    sm.setArray4('foamSegs', this.foamSegs);
+    sm.setFloats('foamR', this.foamR);
     sm.setVector2('seamPt', SEAM_PT);
 
     // Nubes.

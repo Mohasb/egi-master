@@ -3035,3 +3035,31 @@ body.with-brake {
     padding: 0.55em !important;
   }
 }
+
+/* ---- barco en vivo (portada, tarjeta del menú y prototipo a pantalla completa) ---- */
+#boatCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+body.boat-live .st-boat-svg {
+  display: none;
+}
+#homeBoatArt {
+  position: relative;
+}
+#boatScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: #071521;
+}
+#boatScreen.hidden {
+  display: none;
+}
+.home-card.boat .hc-soon {
+  background: #ffc94d;
+}

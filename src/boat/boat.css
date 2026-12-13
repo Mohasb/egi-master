@@ -1,0 +1,378 @@
+/* Modo barco (prototipo). Todo cuelga de .bm-hud para no pisar estilos del juego. */
+.bm-hud {
+  --bm-gold: var(--gold, #e8b64c);
+  --bm-gold-soft: var(--gold-soft, rgba(232, 182, 76, 0.45));
+  --bm-panel: var(--panel, linear-gradient(180deg, rgba(20, 42, 60, 0.92), rgba(9, 20, 31, 0.92)));
+  --bm-line: var(--line, rgba(255, 255, 255, 0.12));
+  --bm-cta: var(--accent, #ff8a3d);
+  --st: var(--safe-t, 0px);
+  --sb: var(--safe-b, 0px);
+  --sl: var(--safe-l, 0px);
+  --sr: var(--safe-r, 0px);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 56;
+  color: #eef4f7;
+  font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bm-hud > * {
+  pointer-events: auto;
+}
+.bm-hud .bm-pass {
+  pointer-events: none;
+}
+.bm-panel {
+  background: var(--bm-panel);
+  border: 1.5px solid var(--bm-gold-soft);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.bm-btn {
+  appearance: none;
+  border: 1.5px solid var(--bm-gold-soft);
+  background: var(--bm-panel);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  border-radius: 12px;
+  padding: 9px 14px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bm-btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+.bm-cta {
+  background: linear-gradient(180deg, #ffa458, #ef6d1f);
+  border-color: #ffd29a;
+  color: #2a1404;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 6px 16px rgba(239, 109, 31, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.bm-back {
+  position: absolute;
+  top: calc(10px + var(--st));
+  left: calc(10px + var(--sl));
+}
+.bm-tag {
+  position: absolute;
+  top: calc(14px + var(--st));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--bm-gold);
+  background: rgba(9, 20, 31, 0.75);
+  border: 1px solid var(--bm-gold-soft);
+  border-radius: 999px;
+  padding: 4px 12px;
+  pointer-events: none;
+}
+.bm-map {
+  position: absolute;
+  top: calc(10px + var(--st));
+  right: calc(10px + var(--sr));
+  width: 96px;
+  height: 86px;
+  padding: 3px;
+  pointer-events: none;
+}
+.bm-map canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 10px;
+}
+/* Sonda: franja arriba en vertical; panel a la derecha en horizontal. */
+.bm-sonar {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  right: calc(10px + var(--sr));
+  top: calc(58px + var(--st));
+  height: min(24vh, 190px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bm-sonar-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 10px 4px;
+  font-size: 12px;
+  color: #9fb3bf;
+  border-bottom: 1px solid var(--bm-line);
+}
+.bm-sonar-head b {
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.bm-sonar-head .bm-title {
+  color: var(--bm-gold);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  font-size: 10px;
+  text-transform: uppercase;
+  margin-right: auto;
+}
+.bm-sonar-cv {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+  border-radius: 0 0 12px 12px;
+}
+.bm-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(150px + var(--sb));
+  background: rgba(9, 20, 31, 0.8);
+  border: 1px solid var(--bm-gold-soft);
+  color: #ffe7b0;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 6px 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+/* Joystick flotante: la mitad baja de la pantalla. */
+.bm-stickzone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52%;
+  touch-action: none;
+}
+.bm-ring {
+  position: absolute;
+  width: 128px;
+  height: 128px;
+  margin: -64px 0 0 -64px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: radial-gradient(circle, rgba(9, 20, 31, 0.15), rgba(9, 20, 31, 0.45));
+  box-shadow: 0 0 0 1.5px var(--bm-gold-soft) inset;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+.bm-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd9a8, #ef7a2a 70%);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.bm-anchor {
+  position: absolute;
+  right: calc(14px + var(--sr));
+  bottom: calc(22px + var(--sb));
+  font-size: 16px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.bm-anchor.bm-off {
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+}
+/* ----- Pesca fondeado ----- */
+.bm-fish {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bm-fish > * {
+  pointer-events: auto;
+}
+.bm-fishview {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  right: calc(10px + var(--sr));
+  top: calc(58px + var(--st) + min(24vh, 190px) + 8px);
+  bottom: calc(96px + var(--sb));
+  overflow: hidden;
+  padding: 0;
+  pointer-events: none !important;
+}
+.bm-fish-cv {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 12px;
+}
+.bm-fishbar {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  right: calc(96px + var(--sr));
+  bottom: calc(18px + var(--sb));
+  display: flex;
+  gap: 8px;
+}
+.bm-fishbar .bm-btn {
+  flex: 1;
+  padding: 14px 6px;
+  font-size: 15px;
+}
+.bm-reel {
+  position: absolute;
+  right: calc(10px + var(--sr));
+  bottom: calc(18px + var(--sb));
+  width: 76px;
+  height: min(46vh, 330px);
+  touch-action: none;
+  overflow: hidden;
+}
+.bm-reel-zone {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  background: rgba(79, 209, 165, 0.35);
+  border: 1.5px solid rgba(79, 209, 165, 0.9);
+  border-radius: 8px;
+  pointer-events: none;
+  transition: top 0.12s, height 0.12s;
+}
+.bm-reel-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(0deg, rgba(255, 138, 61, 0.75), rgba(255, 200, 120, 0.35));
+  pointer-events: none;
+}
+.bm-reel-lbl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--bm-gold);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.bm-reel-tick {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.bm-toast {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  max-width: 80vw;
+  background: rgba(9, 20, 31, 0.86);
+  border: 1.5px solid var(--bm-gold-soft);
+  border-radius: 14px;
+  padding: 10px 18px;
+  font-weight: 900;
+  font-size: 18px;
+  text-align: center;
+  pointer-events: none !important;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.bm-toast.bm-on {
+  opacity: 1;
+}
+.bm-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(86vw, 340px);
+  padding: 18px 18px 14px;
+  text-align: center;
+  border-width: 2px;
+  border-color: var(--bm-gold);
+}
+.bm-card h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--bm-gold);
+}
+.bm-card .bm-sp {
+  font-size: 24px;
+  font-weight: 900;
+  margin: 6px 0 2px;
+}
+.bm-card .bm-w {
+  font-size: 40px;
+  font-weight: 900;
+  color: #ffd88a;
+  line-height: 1.1;
+}
+.bm-card .bm-meta {
+  color: #9fb3bf;
+  font-size: 13px;
+  margin: 4px 0 14px;
+}
+.bm-card .bm-row {
+  display: flex;
+  gap: 8px;
+}
+.bm-card .bm-row .bm-btn {
+  flex: 1;
+}
+.bm-hidden {
+  display: none !important;
+}
+
+/* Horizontal: sonda a la derecha y pesca a la izquierda. */
+@media (orientation: landscape) {
+  .bm-sonar {
+    left: auto;
+    width: min(36vw, 340px);
+    top: calc(106px + var(--st));
+    height: min(46vh, 240px);
+  }
+  .bm-fishview {
+    top: calc(56px + var(--st));
+    right: calc(min(36vw, 340px) + 20px + var(--sr));
+    bottom: calc(80px + var(--sb));
+  }
+  .bm-fishbar {
+    right: calc(min(36vw, 340px) + 20px + var(--sr));
+  }
+  .bm-anchored .bm-sonar {
+    height: min(32vh, 150px);
+  }
+  .bm-reel {
+    top: calc(116px + min(32vh, 150px) + var(--st));
+    height: auto;
+  }
+  .bm-hint {
+    bottom: calc(24px + var(--sb));
+  }
+}

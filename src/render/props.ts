@@ -1,4 +1,5 @@
-import { Scene, Vector3, Quaternion, Color3, MeshBuilder, StandardMaterial, Mesh, TransformNode, DynamicTexture } from '@babylonjs/core';
+import { Scene, Vector3, Vector2, Quaternion, Color3, MeshBuilder, StandardMaterial, PBRMaterial, Mesh, TransformNode, DynamicTexture } from '@babylonjs/core';
+import { roundedBox } from './look';
 
 /** Textura de mancha suave (gradiente radial blanco) para halos y nubes. */
 export function softTexture(scene: Scene, name: string, stops: [number, number][] = [[0, 1], [0.45, 0.55], [1, 0]]): DynamicTexture {
@@ -130,49 +131,144 @@ export interface BoatModel {
   flagAnchor: Vector3;
 }
 
+/**
+ * Barca de pesca: casco de verdad (cuadernas a lo largo de la eslora, con arrufo, roda y espejo de popa),
+ * pintura de flotación, regala de madera, cabina redondeada con cristales, mástil y luces de navegación.
+ * La proa mira a +z. lights = [babor roja, estribor verde, tope blanca].
+ */
 export function buildBoatModel(scene: Scene, name: string, hullColor: Color3, size = 1): BoatModel {
   const node = new TransformNode(name, scene);
-  const mat = (n: string, c: Color3, spec = 0.1) => {
-    const m = new StandardMaterial(name + n, scene);
-    m.diffuseColor = c;
-    m.specularColor = new Color3(spec, spec, spec);
-    return m;
+  const L = 8 * size;
+  const B = 2.5 * size;
+  const NS = 22;
+  const NJ = 18;
+  const halfBeam = (t: number) => (t < 0.55 ? 0.84 + 0.16 * Math.sin((t / 0.55) * Math.PI * 0.5) : Math.pow(Math.max(0, Math.cos(((t - 0.55) / 0.45) * Math.PI * 0.5)), 0.75)) * (B / 2);
+  const sheer = (t: number) => (0.78 + 0.55 * Math.pow(t, 2.4)) * size;
+  const keel = (t: number) => (-0.45 + (t < 0.1 ? (0.1 - t) * 1.5 : 0) + (t > 0.72 ? Math.pow((t - 0.72) / 0.28, 1.6) * 1.05 : 0)) * size;
+  const zAt = (t: number) => (t - 0.5) * L;
+  const yMin = -0.6 * size;
+  const yMax = 1.5 * size;
+  const sec = (t: number): Vector3[] => {
+    const pts: Vector3[] = [];
+    const hb = halfBeam(t);
+    const k = keel(t);
+    const sh = sheer(t);
+    for (let j = 0; j <= NJ; j++) {
+      const sgn = j / NJ * 2 - 1;
+      const a = Math.abs(sgn) * Math.PI * 0.5;
+      const x = Math.sign(sgn) * hb * Math.pow(Math.sin(a), 0.8);
+      const y = k + (sh - k) * Math.pow(1 - Math.cos(a), 0.9);
+      pts.push(new Vector3(x, y, zAt(t)));
+    }
+    return pts;
   };
-  const hull = MeshBuilder.CreateCapsule(name + 'hull', { radius: 1.1 * size, height: 8 * size, tessellation: 10, subdivisions: 2 }, scene);
-  hull.rotation.x = Math.PI / 2;
-  hull.scaling.set(1, 1, 0.6);
-  hull.position.y = 0.1;
-  hull.material = mat('h', hullColor, 0.25);
+  const paths: Vector3[][] = [];
+  for (let i = 0; i <= NS; i++) paths.push(sec(i / NS));
+  const uvs: Vector2[] = [];
+  for (const p of paths) for (const v of p) uvs.push(new Vector2(v.z / L + 0.5, (v.y - yMin) / (yMax - yMin)));
+  const hull = MeshBuilder.CreateRibbon(name + 'hull', { pathArray: paths, sideOrientation: Mesh.DOUBLESIDE, uvs }, scene);
+  // Espejo de popa: de la cuaderna de popa a la línea de la borda.
+  const st = paths[0];
+  const top = st.map((v) => new Vector3(v.x, sheer(0), v.z));
+  const transom = MeshBuilder.CreateRibbon(name + 'tr', { pathArray: [st, top], sideOrientation: Mesh.DOUBLESIDE, uvs: [...st, ...top].map((v) => new Vector2(0, (v.y - yMin) / (yMax - yMin))) }, scene);
+  const hullM = new PBRMaterial(name + 'hm', scene);
+  hullM.albedoTexture = hullBands(scene, name, hullColor, yMin, yMax, size);
+  hullM.roughness = 0.38;
+  hullM.metallic = 0;
+  hullM.environmentIntensity = 0.9;
+  hull.material = hullM;
+  transom.material = hullM;
   hull.parent = node;
-  // Franja de flotación.
-  const band = MeshBuilder.CreateCapsule(name + 'band', { radius: 1.12 * size, height: 8.05 * size, tessellation: 10 }, scene);
-  band.rotation.x = Math.PI / 2;
-  band.scaling.set(1, 1, 0.12);
-  band.position.y = 0.05;
-  band.material = mat('b', new Color3(0.15, 0.15, 0.18));
-  band.parent = node;
-  const deck = MeshBuilder.CreateBox(name + 'deck', { width: 1.8 * size, height: 0.12, depth: 6.6 * size }, scene);
-  deck.position.y = 0.6 * size;
-  deck.material = mat('d', new Color3(0.5, 0.35, 0.2));
+  transom.parent = node;
+  // Cubierta de madera (un poco por debajo de la borda).
+  const deckY = 0.5 * size;
+  const dp: Vector3[] = [];
+  const ds: Vector3[] = [];
+  for (let i = 0; i <= NS; i++) {
+    const t = Math.min(i / NS, 0.93);
+    const w = halfBeam(t) * 0.9;
+    dp.push(new Vector3(-w, deckY + t * t * 0.35 * size, zAt(t)));
+    ds.push(new Vector3(w, deckY + t * t * 0.35 * size, zAt(t)));
+  }
+  const deck = MeshBuilder.CreateRibbon(name + 'deck', { pathArray: [dp, ds], sideOrientation: Mesh.DOUBLESIDE }, scene);
+  deck.material = pbrM(scene, name + 'dm', new Color3(0.42, 0.28, 0.16), 0.7);
   deck.parent = node;
-  const white = mat('w', new Color3(0.94, 0.94, 0.92));
-  const cab = MeshBuilder.CreateBox(name + 'cab', { width: 1.4 * size, height: 1.3 * size, depth: 1.8 * size }, scene);
-  cab.position.set(0, 1.3 * size, -0.8 * size);
+  // Regala: listón de madera por toda la borda, a los dos lados.
+  const wood = pbrM(scene, name + 'gw', new Color3(0.35, 0.22, 0.12), 0.55);
+  for (const side of [0, NJ]) {
+    const path = paths.map((p) => p[side].clone());
+    const g = MeshBuilder.CreateTube(name + 'gun', { path, radius: 0.06 * size, tessellation: 8, cap: Mesh.CAP_ALL }, scene);
+    g.material = wood;
+    g.parent = node;
+  }
+  const white = pbrM(scene, name + 'w', new Color3(0.86, 0.86, 0.84), 0.35);
+  // Cabina redondeada con techo que vuela un poco y cristales oscuros.
+  const cw = 1.45 * size;
+  const ch = 1.05 * size;
+  const cd = 1.8 * size;
+  const cz = -0.7 * size;
+  const cab = roundedBoxMesh(name + 'cab', cw, ch, cd, 0.16 * size, scene);
+  cab.position.set(0, deckY + ch / 2, cz);
   cab.material = white;
   cab.parent = node;
-  const win = MeshBuilder.CreateBox(name + 'win', { width: 1.42 * size, height: 0.35 * size, depth: 1.2 * size }, scene);
-  win.position.set(0, 1.55 * size, -0.7 * size);
-  win.material = mat('g', new Color3(0.1, 0.15, 0.2), 0.8);
-  win.parent = node;
+  const roof = roundedBoxMesh(name + 'roof', cw + 0.18 * size, 0.1 * size, cd + 0.3 * size, 0.05 * size, scene);
+  roof.position.set(0, deckY + ch + 0.05 * size, cz + 0.05 * size);
+  roof.material = white;
+  roof.parent = node;
+  const glass = new PBRMaterial(name + 'glass', scene);
+  glass.albedoColor = new Color3(0.02, 0.03, 0.04);
+  glass.roughness = 0.06;
+  glass.metallic = 0.1;
+  glass.environmentIntensity = 1.2;
+  const win = (w: number, h: number, d: number, x: number, y: number, z: number, ry = 0) => {
+    const g = roundedBoxMesh(name + 'win', w, h, d, Math.min(w, h, d) * 0.45, scene);
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+    g.material = glass;
+    g.parent = node;
+  };
+  win(cw * 0.82, 0.38 * size, 0.06 * size, 0, deckY + ch * 0.68, cz + cd / 2 + 0.005);
+  for (const sx of [-1, 1]) {
+    win(0.06 * size, 0.34 * size, 0.5 * size, sx * (cw / 2 + 0.005), deckY + ch * 0.68, cz + 0.42 * size);
+    win(0.06 * size, 0.34 * size, 0.5 * size, sx * (cw / 2 + 0.005), deckY + ch * 0.68, cz - 0.3 * size);
+  }
+  // Mástil (de revolución, se estrecha) con cruceta.
   const mastH = 4.2 * size;
-  const mast = MeshBuilder.CreateCylinder(name + 'mast', { height: mastH, diameter: 0.1 * size, tessellation: 6 }, scene);
-  mast.position.set(0, 0.6 * size + mastH / 2, 0.9 * size);
+  const mz = 0.9 * size;
+  const mast = MeshBuilder.CreateCylinder(name + 'mast', { height: mastH, diameterTop: 0.06 * size, diameterBottom: 0.12 * size, tessellation: 12 }, scene);
+  mast.position.set(0, deckY + mastH / 2, mz);
   mast.material = white;
   mast.parent = node;
+  const spreader = MeshBuilder.CreateCylinder(name + 'spr', { height: 1.1 * size, diameter: 0.05 * size, tessellation: 8 }, scene);
+  spreader.rotation.z = Math.PI / 2;
+  spreader.position.set(0, deckY + mastH * 0.72, mz);
+  spreader.material = white;
+  spreader.parent = node;
+  // Motor fueraborda en barcas pequeñas; en las grandes, un tubo de escape y un aro salvavidas.
+  if (size < 0.9) {
+    const cowl = roundedBoxMesh(name + 'ob', 0.42 * size, 0.6 * size, 0.55 * size, 0.14 * size, scene);
+    cowl.position.set(0, sheer(0) + 0.25 * size, -L / 2 - 0.3 * size);
+    cowl.material = pbrM(scene, name + 'obm', new Color3(0.05, 0.05, 0.06), 0.35);
+    cowl.parent = node;
+    const leg = MeshBuilder.CreateCylinder(name + 'obl', { height: 1.0 * size, diameter: 0.12 * size, tessellation: 10 }, scene);
+    leg.position.set(0, sheer(0) - 0.45 * size, -L / 2 - 0.3 * size);
+    leg.material = cowl.material;
+    leg.parent = node;
+  } else {
+    const ex = MeshBuilder.CreateCylinder(name + 'ex', { height: 1.0 * size, diameter: 0.12 * size, tessellation: 10 }, scene);
+    ex.position.set(cw / 2 - 0.15 * size, deckY + ch + 0.45 * size, cz - cd / 2 + 0.2 * size);
+    ex.material = pbrM(scene, name + 'exm', new Color3(0.08, 0.08, 0.08), 0.4, 0.6);
+    ex.parent = node;
+    const ring = MeshBuilder.CreateTorus(name + 'ring', { diameter: 0.6 * size, thickness: 0.12 * size, tessellation: 20 }, scene);
+    ring.rotation.z = Math.PI / 2;
+    ring.position.set(cw / 2 + 0.07 * size, deckY + ch * 0.45, cz - 0.2 * size);
+    ring.material = pbrM(scene, name + 'rm', new Color3(0.9, 0.25, 0.05), 0.5);
+    ring.parent = node;
+  }
   // Luces: babor roja, estribor verde y tope blanca.
   const lights: StandardMaterial[] = [];
   const light = (c: Color3, x: number, y: number, z: number) => {
-    const l = MeshBuilder.CreateSphere(name + 'l', { diameter: 0.28 * size, segments: 4 }, scene);
+    const l = MeshBuilder.CreateSphere(name + 'l', { diameter: 0.2 * size, segments: 8 }, scene);
     const m = new StandardMaterial(name + 'lm', scene);
     m.disableLighting = true;
     m.emissiveColor = c;
@@ -182,8 +278,42 @@ export function buildBoatModel(scene: Scene, name: string, hullColor: Color3, si
     lights.push(m);
     return l;
   };
-  light(new Color3(1, 0.15, 0.1), -0.75 * size, 1.95 * size, -0.2 * size);
-  light(new Color3(0.15, 1, 0.3), 0.75 * size, 1.95 * size, -0.2 * size);
-  light(new Color3(1, 0.97, 0.85), 0, 0.6 * size + mastH, 0.9 * size);
-  return { node, lights, flagAnchor: new Vector3(0, 0.6 * size + mastH - 0.05, 0.9 * size) };
+  light(new Color3(1, 0.15, 0.1), -(cw / 2 + 0.05 * size), deckY + ch + 0.05 * size, cz + cd / 2 - 0.1 * size);
+  light(new Color3(0.15, 1, 0.3), cw / 2 + 0.05 * size, deckY + ch + 0.05 * size, cz + cd / 2 - 0.1 * size);
+  light(new Color3(1, 0.97, 0.85), 0, deckY + mastH, mz);
+  return { node, lights, flagAnchor: new Vector3(0, deckY + mastH - 0.05, mz) };
+}
+
+function pbrM(scene: Scene, name: string, c: Color3, rough: number, metal = 0): PBRMaterial {
+  const m = new PBRMaterial(name, scene);
+  m.albedoColor = c;
+  m.roughness = rough;
+  m.metallic = metal;
+  m.environmentIntensity = 0.9;
+  return m;
+}
+
+function roundedBoxMesh(name: string, w: number, h: number, d: number, r: number, scene: Scene): Mesh {
+  return roundedBox(name, { width: w, height: h, depth: d, radius: r, seg: 5 }, scene);
+}
+
+/** Franjas del casco según la altura: patente (bajo el agua), línea de flotación oscura y el color del casco. */
+function hullBands(scene: Scene, name: string, hull: Color3, yMin: number, yMax: number, size: number): DynamicTexture {
+  const H = 256;
+  const tex = new DynamicTexture(name + 'bands', { width: 4, height: H }, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  const toHex = (c: Color3) => c.toGammaSpace().toHexString();
+  const vOf = (y: number) => (y - yMin) / (yMax - yMin);
+  const fill = (v0: number, v1: number, col: string) => {
+    ctx.fillStyle = col;
+    // El canvas va de arriba abajo; la textura (invertY) de abajo arriba.
+    ctx.fillRect(0, Math.round((1 - v1) * H), 4, Math.ceil((v1 - v0) * H) + 1);
+  };
+  fill(0, 1, toHex(hull));
+  fill(0, vOf(0.06), '#6e2a20');
+  fill(vOf(0.06), vOf(0.15), '#1d2024');
+  // Filete claro bajo la borda.
+  fill(vOf(0.6 * size), vOf(0.66 * size), '#e9e4d8');
+  tex.update();
+  return tex;
 }

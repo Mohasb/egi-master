@@ -7,6 +7,7 @@ import { Game } from './game';
 import tipsData from './data/tips.json';
 import { CAPTAIN, COIN } from './ui/icons';
 import { SHORE_ART, BOAT_ART } from './ui/homeArt';
+import { BoatMode } from './boat/BoatMode';
 import { tx, isEn, translateDom, LOCALE } from './i18n';
 
 translateDom();
@@ -63,6 +64,7 @@ async function startFishing() {
   game!.useMotion = useMotion;
   writeSave(save);
   showScreen(null);
+  boat?.stop();
   game!.beginPlay();
   if (useMotion && !save.calibThreshold) await game!.runCalibration();
 }
@@ -73,6 +75,7 @@ function showHome() {
   $('homeRep').innerHTML = `<b>${st.rep}</b>${st.title}`;
   $('homeCoins').innerHTML = `${COIN}<b>${st.coins.toLocaleString(LOCALE)}</b>`;
   showScreen('home');
+  boatTo('home');
 }
 
 /** Bienvenida (solo la primera vez): controles, mano y modo de juego. Se puede cambiar luego en Ajustes. */
@@ -163,7 +166,37 @@ $('homeShore').addEventListener('click', () => {
   void goFullscreen();
   void startFishing();
 });
-$('homeBoat').addEventListener('click', () => $('soonPop').classList.remove('hidden'));
+// Barco: el mismo lienzo se mueve entre la portada (cuña), la tarjeta del menú y la pantalla completa (prototipo).
+const boatCanvas = $('boatCanvas') as HTMLCanvasElement;
+let boat: BoatMode | null = null;
+try {
+  boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
+  boat.start();
+  document.body.classList.add('boat-live');
+} catch {
+  boat = null;
+}
+function boatTo(where: 'start' | 'home' | 'play') {
+  if (!boat) return;
+  const host = where === 'start' ? document.querySelector('.st-boat')! : where === 'home' ? $('homeBoatArt') : $('boatScreen');
+  host.prepend(boatCanvas);
+  boat.setAttract(where !== 'play');
+  boat.start();
+}
+if (boat)
+  boat.onExit = () => {
+    $('boatScreen').classList.add('hidden');
+    game!.resume();
+    showHome();
+  };
+$('homeBoat').addEventListener('click', () => {
+  if (!boat) return $('soonPop').classList.remove('hidden');
+  void goFullscreen();
+  showScreen(null);
+  game!.suspend();
+  $('boatScreen').classList.remove('hidden');
+  boatTo('play');
+});
 $('soonOk').addEventListener('click', () => $('soonPop').classList.add('hidden'));
 $('soonPop').addEventListener('click', (e) => {
   if (e.target === $('soonPop')) $('soonPop').classList.add('hidden');
@@ -173,5 +206,5 @@ document.querySelectorAll<HTMLButtonElement>('[data-home]').forEach((b) =>
 );
 game.onHome = showHome;
 $('homeShoreArt').innerHTML = SHORE_ART;
-$('homeBoatArt').innerHTML = BOAT_ART;
+if (!boat) $('homeBoatArt').innerHTML = BOAT_ART;
 $('soonArt').innerHTML = BOAT_ART;

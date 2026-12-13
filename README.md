@@ -23,7 +23,9 @@ Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 ## Qué hay en la fase 1 (prototipo)
 
 - Puerto (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes de bolas suaves que van con el viento, faros con destello y halo, un barco de pesca que entra a puerto, amarra y vuelve a salir, barcas meciéndose, lisas que saltan y vecinos que pescan de verdad (lanzan, dejan caer, recogen a tirones, clavan, sacan el calamar y a ratos se sientan).
-- **Portada y menú principal**: de fondo el pescador pesca solo en el muelle y, separada por una diagonal, una barca de noche anuncia la pesca en barco (próximamente). Un solo botón, «¡A Pescar!»; la primera vez pregunta cómo jugar (con movimiento o táctil, mano y modo) y luego lleva al **menú principal**: pescar desde costa, pescar en barco (próximamente: a fondo, con volantín o al curri), caja, tienda, cuaderno y ajustes. Desde el menú de la partida se vuelve al menú principal.
+- **Portada y menú principal**: de fondo el pescador pesca solo en el muelle y, separada por una diagonal, se ve en 3D la barca navegando sola por la costa. Un solo botón, «¡A Pescar!»; la primera vez pregunta cómo jugar (con movimiento o táctil, mano y modo) y luego lleva al **menú principal**: pescar desde costa, pescar en barco (prototipo, con la barca navegando en la tarjeta), caja, tienda, cuaderno y ajustes. Desde el menú de la partida se vuelve al menú principal.
+- **Pesca en barco (prototipo)**: no se elige un sitio. Se abre un trozo de costa (pueblo, puerto, faro, calas y rocas) visto desde arriba y se mueve la barca con un joystick (WASD en PC). La **sonda** dibuja el fondo y las manchas de calamar; hay mapa con la posición. Parado sobre al menos 3 m de agua aparece «Fondear y pescar» y se pesca con la misma simulación que en costa, en una vista lateral.
+- **Gráficos renovados**: cielo reflejado en los materiales, sombras, postproceso (antialias, tono ACES y, en calidad alta, bloom, nitidez, viñeta y color), texturas PBR generadas por código, mar con reflejos, brillo y espuma en la orilla, farolas de cuello de cisne, faros detallados y cascos de barco modelados. El pescador tiene cuerpo, cara y ropa de formas suaves; la caña lleva anillas, porta-carrete y un carrete detallado, y hay caja-asiento «TINTANEGRA», cubo, bandeja y móvil nuevos, además de calamar y jibioneras rehechos.
 - **Mapa de la costa**: el Puerto de las Farolas (con sus 31 puestos), la **Cala de la Posidonia** (resguardada, praderas de posidonia) y la **Punta de las Rocas** (expuesta, mucho fondo y calamares más grandes), cada una con su escenario. Próximamente: Playa Larga y tres zonas de barco.
 - **Agua transparente**: de día se ven el fondo, las piedras grandes a lo lejos, las praderas de posidonia y bancos de peces que pasan por delante. Cuando la jibionera ya está cerca se ve el starlite brillando bajo el agua.
 - **Cabos de fondeo**: las boyas del puerto tienen su cabo hasta el fondo; si la jibionera pasa por ahí, se lía (también se ven en el visor).
@@ -65,7 +67,8 @@ game.config.json        nombre del juego y del mentor
 src/data/               especies (latín, normativa) y material (marcas, hundimiento...)
 src/sim/                simulación pura, sin gráficos (testeada)
 src/input/              acelerómetro con calibración, deslizador del carrete y deslizar
-src/render/             Babylon.js (mundo 3D, pescador) y canvas 2D (visor)
+src/render/             Babylon.js (mundo 3D, pescador, env/ texturas y formas) y canvas 2D (visor)
+src/boat/               modo barco (motor propio: costa, barca, sonda, HUD); prueba aislada en /src/boat/dev.html
 src/audio/              sonido procedural (Web Audio)
 src/ui/                 HUD, mentor/tutorial, menús
 ```
@@ -81,6 +84,6 @@ Velocidades de hundimiento, pesos y «atracción» de cada jibionera, tallas y n
 ## Siguientes fases
 
 2. Más sitios de costa (Playa Larga) y que el mentor avise si hay sitios mejores. Sepia (solo fondo) y pulpo. Personalización del pescador. Supabase (cuenta y guardado en la nube).
-3. Barco: sonda del barco, moverse y pararse encima, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
+3. Barco (sobre el prototipo): costa definitiva, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
 4. Competiciones (material libre / igualado), modo arcade a una mano, «Mi zona» con meteo real (Open-Meteo).
 5. App con Capacitor (vibración nativa en iPhone, compras, anuncios no invasivos).

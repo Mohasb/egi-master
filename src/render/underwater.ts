@@ -1,5 +1,7 @@
 import { Scene, Vector3, Color3, MeshBuilder, StandardMaterial, Mesh, type InstancedMesh } from '@babylonjs/core';
 import { Rng, clamp } from '../sim/rng';
+import { pbr } from './look';
+import { noiseRock } from './env/shapes';
 
 /** Cabo de fondeo: va de una boya en superficie a un muerto en el fondo. Se puede enganchar la jibionera. */
 export interface Rope {
@@ -140,8 +142,9 @@ export class Underwater {
   private buildBoulders() {
     const s = this.scene;
     const rng = new Rng(57);
-    const m = this.mat('boulderM', new Color3(0.2, 0.27, 0.27), 0.04);
-    const base = MeshBuilder.CreateIcoSphere('boulder', { radius: 1, subdivisions: 1 }, s);
+    const m = pbr(s, 'boulderM', new Color3(0.2, 0.27, 0.27), 0.9);
+    m.emissiveColor = new Color3(0.02, 0.035, 0.035);
+    const base = noiseRock(s, 'boulder', 23, { detail: 3, flat: 0.8 });
     base.material = m;
     base.isVisible = false;
     for (let i = 0; i < 70; i++) {

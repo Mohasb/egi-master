@@ -582,6 +582,16 @@ export class Game {
     if (this.spotPlace) this.updateSpotBonus();
   }
 
+  /** Para el render del puerto (mientras se juega en barco). */
+  suspend() {
+    this.world.engine.stopRenderLoop();
+  }
+
+  resume() {
+    this.world.engine.stopRenderLoop();
+    this.start();
+  }
+
   start() {
     const engine = this.world.engine;
     engine.runRenderLoop(() => {
