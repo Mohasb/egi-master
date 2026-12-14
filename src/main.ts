@@ -11,7 +11,7 @@ import { tx, isEn, translateDom, LOCALE } from './i18n';
 import tipsData from './data/tips.json';
 import { texturesReady, startTextureWorkers, stopTextureWorkers } from './render/env/textures';
 import { initFeatures } from './ui/features';
-import { IS_MOBILE, autoQuality, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
+import { autoQuality, slowNetwork, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
 
 translateDom();
 
@@ -36,7 +36,7 @@ const SCREENS = ['start', 'loadScreen', 'setup', 'home'];
 function showScreen(id: string | null) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   // Fuera de la portada, la escena del puerto vuelve a ocupar toda la pantalla.
-  if (id !== 'start') document.body.classList.remove('on-start');
+  if (id !== 'start') demos.stop();
 }
 
 /** Pantalla completa donde el navegador lo permite (Android). En iPhone: «Añadir a pantalla de inicio». */
@@ -229,8 +229,6 @@ const loadScreen = {
   timer: 0 as number | undefined,
   show() {
     showScreen('loadScreen');
-    // El lienzo ya con el tamaño de la portada: así no se rehace al cambiar de pantalla.
-    document.body.classList.add('on-start');
     const tips = isEn ? tipsData.tips_en : tipsData.tips;
     const steps = isEn ? tipsData.steps_en : tipsData.steps;
     $('lsCaptain').innerHTML = CAPTAIN;
@@ -277,7 +275,7 @@ const loadScreen = {
   leave() {
     const ls = $('loadScreen');
     $('start').classList.remove('hidden');
-    document.body.classList.add('on-start');
+    demos.start();
     ls.classList.add('ls-out');
     setTimeout(() => {
       ls.classList.add('hidden');
@@ -285,6 +283,57 @@ const loadScreen = {
       warming = false;
       updateCovered();
     }, 650);
+  },
+};
+
+/**
+ * Portada: vídeos cortos de demostración en lugar de escenas 3D en vivo (desde costa en 3ª y 1ª
+ * persona, alternando, y en barco). Se piden solo cuando el juego ya está cargado; con conexión lenta
+ * o ahorro de datos se quedan las imágenes fijas.
+ */
+const demos = {
+  on: false,
+  shoreIdx: 0,
+  start() {
+    if (this.on) return;
+    this.on = true;
+    if (slowNetwork()) return;
+    const shore = [...document.querySelectorAll<HTMLVideoElement>('.sx-shore .sx-vid')];
+    const boatV = document.querySelector<HTMLVideoElement>('.sx-boat .sx-vid')!;
+    const view = $('sxView');
+    const label = (i: number) => (view.textContent = i === 0 ? tx('3ª persona', '3rd person') : tx('1ª persona', '1st person'));
+    const load = (v: HTMLVideoElement) => {
+      if (!v.src) {
+        v.src = v.dataset.src!;
+        v.preload = 'auto';
+        // Fundido: el vídeo que empieza a sonar se muestra y su pareja (si la hay) se apaga.
+        v.addEventListener('playing', () => {
+          v.parentElement!.querySelectorAll('.sx-vid').forEach((x) => x.classList.toggle('on', x === v));
+        });
+      }
+    };
+    const playShore = (i: number) => {
+      this.shoreIdx = i;
+      const v = shore[i];
+      load(v);
+      load(shore[1 - i]);
+      v.currentTime = 0;
+      void v.play().catch(() => undefined);
+      label(i);
+    };
+    shore.forEach((v, i) =>
+      (v.onended = () => {
+        if (this.on) playShore(1 - i);
+      }),
+    );
+    playShore(this.shoreIdx);
+    load(boatV);
+    void boatV.play().catch(() => undefined);
+  },
+  stop() {
+    if (!this.on) return;
+    this.on = false;
+    document.querySelectorAll<HTMLVideoElement>('.sx-vid').forEach((v) => v.pause());
   },
 };
 
@@ -406,7 +455,7 @@ $('homeBoatArt').innerHTML = '<img src="./poster-boat.jpg" alt="" />';
 // Pantallas opacas: mientras se ven, el puerto 3D no se dibuja (el lienzo conserva la última imagen).
 // (Mientras la entrada se despide, se deja pintar detrás para calentar la escena: «warming».)
 let warming = false;
-const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+const covers = ['start', 'coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
 function updateCovered() {
   document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden') && !(warming && e.id === 'loadScreen')));
 }
@@ -437,12 +486,11 @@ $('hbCapFace').innerHTML = CAPTAIN;
 
 /**
  * Arranque. Primero la entrada (logo y consejos); se monta el puerto detrás y, cuando está listo y
- * pintado, se pasa a la portada con las demostraciones. La barca en vivo solo en PC y después del
- * puerto (nunca las dos escenas montándose a la vez); en móvil, imagen fija hasta que se juegue.
+ * pintado, se pasa a la portada con los vídeos de demostración. La barca (segunda escena 3D) no se
+ * monta hasta que se juega en barco.
  */
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 async function boot() {
-  const startEl = $('start');
   $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
   loadScreen.show();
   if (!gfxIsManual() && save.settings.quality === 'baja') {
@@ -484,20 +532,9 @@ async function boot() {
   loadScreen.finish();
   await new Promise((r) => setTimeout(r, 350));
   document.body.classList.add('ready');
-  startEl.classList.add('shore-ready');
   bootDone = true;
   loadScreen.leave();
   watchFps();
-  // Barca en vivo en la portada: solo en PC, y una vez el puerto ya está montado.
-  if (!IS_MOBILE) {
-    await nextFrame();
-    const b = ensureBoat();
-    if (b && !startEl.classList.contains('hidden')) {
-      boatTo('start');
-      document.body.classList.add('boat-live');
-      void b.whenReady().then(() => startEl.classList.add('boat-ready'));
-    }
-  }
 }
 // Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
 initFeatures({ save, stats: () => game?.stats ?? null, openMenu: (tab) => game?.openMenu(tab, true) });

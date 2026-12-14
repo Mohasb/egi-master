@@ -35,7 +35,7 @@
       body:not(.ready) > :not(#start):not(#loadScreen):not(#scene):not(script) { visibility: hidden; }
     </style>
   </head>
-  <body class="on-start">
+  <body>
     <canvas id="scene"></canvas>
 
     <div id="hud" class="hidden">
@@ -145,11 +145,15 @@
     <div id="start" class="screen hidden">
       <div class="sx-half sx-shore">
         <div class="sx-ph"><img class="sx-poster" src="./poster-shore.jpg" alt="" /></div>
+        <video class="sx-vid" data-src="./demo/shore3.mp4" muted playsinline preload="none"></video>
+        <video class="sx-vid" data-src="./demo/shore1.mp4" muted playsinline preload="none"></video>
         <span class="sx-tag" data-en="From the shore">Desde costa</span>
+        <span class="sx-view" id="sxView"></span>
       </div>
       <div class="sx-half sx-boat">
         <canvas id="boatCanvas"></canvas>
         <div class="sx-ph"><img class="sx-poster" src="./poster-boat.jpg" alt="" /></div>
+        <video class="sx-vid" data-src="./demo/boat.mp4" muted playsinline loop preload="none"></video>
         <span class="sx-tag" data-en="By boat <small>in development</small>">En barco <small>en desarrollo</small></span>
       </div>
       <div class="sx-line" aria-hidden="true"></div>
