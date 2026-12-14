@@ -27,6 +27,17 @@ export const ICON = {
   box: svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M9 8V5.5h6V8M10 12v2h4v-2"/>'),
   /** Mano que señala (tutorial), rellena. */
   hand: `<svg viewBox="0 0 40 48" aria-hidden="true"><path d="M14 4c2.2 0 4 1.8 4 4v13l1.2-.4c2-.6 4 .4 4.6 2.3l.2.7 1-.3c2-.5 4 .6 4.5 2.6l.2.8.6-.1c2.1-.3 4 1.2 4.3 3.3.5 4.2.2 8-1 11.2C35.8 45 31.5 47 26 47h-4.5c-4.6 0-8.2-2.4-10.4-6.3L4.5 29.4c-1-1.8-.4-4.1 1.4-5.1 1.6-.9 3.6-.5 4.7.9l-.6-.8V8c0-2.2 1.8-4 4-4z" fill="#fff6dc" stroke="#2a2420" stroke-width="2.4" stroke-linejoin="round"/><path d="M18 21v6M23.5 23.5V29M29.3 26.4v4" stroke="#2a2420" stroke-width="2" stroke-linecap="round"/></svg>`,
+  /** Trofeo (torneos). */
+  trophy: svg('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5"/><path d="M12 14v3.5M8.5 20.5h7M9.5 17.5h5v3h-5z"/>'),
+  /** Diana (retos del día). */
+  target: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8"/>'),
+  /** Ancla (puerto, el menú principal). */
+  anchor: svg('<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10.5h8M4.5 13.5c0 4 3.5 7.5 7.5 7.5s7.5-3.5 7.5-7.5M4.5 13.5l-1.5 1.5M4.5 13.5l1.8 1"/><path d="M19.5 13.5l1.5 1.5M19.5 13.5l-1.8 1"/>'),
+  /** Tripulación (multijugador). */
+  crew: svg('<circle cx="9" cy="8.5" r="3"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M3.5 19.5c0-3.3 2.5-5.5 5.5-5.5s5.5 2.2 5.5 5.5M14.5 14.4c.6-.3 1.3-.4 2-.4 2.4 0 4 1.8 4 4.5"/>'),
+  /** Candado. */
+  lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/>'),
+  plus: svg('<path d="M12 6v12M6 12h12"/>'),
 };
 
 /** Doblón de oro (moneda pirata). */

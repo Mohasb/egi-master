@@ -6,7 +6,8 @@ import type { Catch } from '../sim/fishing';
 import { GAME } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
-import { COIN, ICON } from './icons';
+import { CAPTAIN, COIN, ICON } from './icons';
+import '../styles/menu.css';
 import { TRASH, catchReward, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
 import type { SpeciesId } from '../data/species';
 import { judgeCatch } from '../sim/reputation';
@@ -32,8 +33,12 @@ export interface MenuActions {
 }
 
 type Tab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
+/** Mismo orden que la barra de pestañas del puerto. */
+const TABS: Tab[] = ['tienda', 'caja', 'cuaderno', 'opciones'];
 const TAB_LABEL: Record<Tab, string> = { caja: tx('Caja', 'Tackle'), tienda: tx('Tienda', 'Shop'), opciones: tx('Ajustes', 'Settings'), cuaderno: tx('Cuaderno', 'Logbook') };
 const TAB_ICON: Record<Tab, string> = { caja: ICON.chest, tienda: ICON.shop, opciones: ICON.gear, cuaderno: ICON.book };
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const STAR_HEX: Record<StarliteColor, string> = { verde: '#5dff8a', amarillo: '#ffe45c', rojo: '#ff5a5a', azul: '#5ab8ff' };
 
 export class Menu {
   private modal = document.getElementById('menu')!;
@@ -45,39 +50,47 @@ export class Menu {
   private fromHome = false;
 
   constructor(private a: MenuActions) {
+    this.panel.classList.add('gmenu');
     this.modal.addEventListener('click', (e) => {
       if (e.target === this.modal) this.close();
     });
   }
 
+  /** Desde la partida, sin pestaña pedida, abre la Caja; siempre arriba del todo. */
   open(tab?: Tab, fromHome = false) {
-    if (tab) this.tab = tab;
+    this.tab = tab ?? 'caja';
     this.fromHome = fromHome;
-    this.render();
+    this.render(false);
     this.modal.classList.remove('hidden');
   }
 
   close() {
     this.modal.classList.add('hidden');
+    // El menú principal escucha esto para refrescar doblones y reputación.
+    document.dispatchEvent(new Event('menu-closed'));
   }
 
   get isOpen() {
     return !this.modal.classList.contains('hidden');
   }
 
-  private render() {
+  /** keepScroll: al repintar la misma pestaña (comprar, elegir) no se pierde la posición. */
+  private render(keepScroll = true) {
     const t = this.tab;
+    const prevScroll = keepScroll ? (this.panel.querySelector('#tabBody')?.scrollTop ?? 0) : 0;
+    this.panel.classList.toggle('from-home', this.fromHome);
     this.panel.innerHTML = `
       <header class="menu-head">
+        <span class="mh-ic">${TAB_ICON[t]}</span>
         <div class="menu-title"><small>${GAME.name}</small><b>${TAB_LABEL[t]}</b></div>
-        <div class="menu-coins">${coin(this.a.save.doblones)}</div>
-        <button id="menuX" class="icon round" aria-label="${tx('Cerrar', 'Close')}">${ICON.close}</button>
+        <div class="mh-coins" aria-label="${tx('Doblones', 'Doubloons')}">${COIN}<b>${this.a.save.doblones.toLocaleString(LOCALE)}</b></div>
+        <button id="menuX" class="mh-x" aria-label="${tx('Cerrar', 'Close')}">${ICON.close}</button>
       </header>
-      <nav class="gtabs">
-        ${(Object.keys(TAB_LABEL) as Tab[]).map((x) => `<button data-tab="${x}" class="${x === t ? 'on' : ''}"><span class="ti">${TAB_ICON[x]}</span><span>${TAB_LABEL[x]}</span></button>`).join('')}
+      <nav class="gtabs mtabs">
+        ${TABS.map((x) => `<button data-tab="${x}" class="${x === t ? 'on' : ''}"><span class="ti">${TAB_ICON[x]}</span><span class="tl">${TAB_LABEL[x]}</span></button>`).join('')}
       </nav>
-      <div id="tabBody"></div>
-      <div class="close-row">${this.fromHome ? '' : `<button id="menuHome" class="ghost">${tx('Menú principal', 'Main menu')}</button>`}<button id="menuClose" class="big-cta">${this.fromHome ? tx('Cerrar', 'Close') : tx('Volver a pescar', 'Back to fishing')}</button></div>`;
+      <div id="tabBody" class="mbody tab-${t}"></div>
+      ${this.fromHome ? '' : `<footer class="mfoot"><button id="menuHome" class="mbtn">${ICON.anchor}<span>${tx('Menú principal', 'Main menu')}</span></button><button id="menuClose" class="mbtn go">${ICON.reelIn}<span>${tx('Volver a pescar', 'Back to fishing')}</span></button></footer>`}`;
     this.panel.querySelector('#menuHome')?.addEventListener('click', () => {
       this.close();
       this.a.onHome?.();
@@ -85,16 +98,18 @@ export class Menu {
     this.panel.querySelector('#menuX')!.addEventListener('click', () => this.close());
     this.panel.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => {
+        if (b.dataset.tab === this.tab) return;
         this.tab = b.dataset.tab as Tab;
-        this.render();
+        this.render(false);
       }),
     );
-    this.panel.querySelector('#menuClose')!.addEventListener('click', () => this.close());
+    this.panel.querySelector('#menuClose')?.addEventListener('click', () => this.close());
     const body = this.panel.querySelector('#tabBody') as HTMLElement;
     if (t === 'caja') this.renderTackle(body);
     else if (t === 'tienda') this.renderShop(body);
     else if (t === 'opciones') this.renderOptions(body);
     else this.renderLog(body);
+    body.scrollTop = prevScroll;
   }
 
   private renderTackle(body: HTMLElement) {
@@ -103,6 +118,14 @@ export class Menu {
     const sel = s.tackle;
     const keys = ownedKeys(s.box);
     const curKey = jigKey(sel.jigId, sel.colorIdx);
+    /** Selector propio: el nombre se lee entero (los <select> nativos lo cortaban). */
+    const pick = (id: string, label: string, cur: string, opts: [string, string, string][]) => {
+      const c = opts.find((o) => o[0] === cur) ?? opts[0];
+      return `<div class="pick" data-pick="${id}">
+        <button class="pick-btn" ${locked ? 'disabled' : ''} aria-expanded="false"><span class="pk-txt"><small>${label}</small><b>${c[1]}</b></span><span class="pk-chev">${CHEVRON}</span></button>
+        <div class="pick-list">${opts.map(([v, n, d]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>
+      </div>`;
+    };
     body.innerHTML = `
       ${locked ? tx('<p class="legal warn">Recoge primero la jibionera para cambiar de material.</p>', '<p class="legal warn">Reel in the jig first to change your tackle.</p>') : ''}
       <div class="box-head"><span>${tx("Tu caja de jibioneras", "Your jig box")}</span>${coin(s.doblones)}</div>
@@ -125,10 +148,17 @@ export class Menu {
       </div>
       <p class="legal">${tx("Si la pierdes (enrocada, bajo roto, nudo en las anillas) se gasta una. Repón en la Tienda con doblones.", "If you lose one (snagged, leader snapped, knot in the guides) it is gone. Restock in the Shop with doubloons.")}</p>
       <h3>${tx("Línea y bajo", "Line and leader")}</h3>
-      <div class="opt">${tx("Línea madre", "Main line")} <select id="selLine">${LINES.map((l) => `<option value="${l.id}" ${l.id === sel.lineId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
-      <div class="opt">${tx("Bajo de línea", "Leader")} <select id="selLeader">${LEADERS.map((l) => `<option value="${l.id}" ${l.id === sel.leaderId ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
-      <div class="opt">${tx("Largo del bajo:", "Leader length:")} <b id="lenVal">${sel.leaderLen.toFixed(1)} m</b><input id="rngLen" type="range" min="1" max="3.5" step="0.1" value="${sel.leaderLen}"></div>
-      <div class="opt">${tx("Starlite en el nudo", "Starlite on the knot")} <select id="selStar">${(['verde', 'amarillo', 'rojo', 'azul'] as StarliteColor[]).map((c) => `<option value="${c}" ${c === sel.starlite ? 'selected' : ''}>${STAR_NAME[c]}</option>`).join('')}</select></div>
+      ${pick('line', tx('Línea madre', 'Main line'), sel.lineId, LINES.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
+      ${pick('leader', tx('Bajo de línea', 'Leader'), sel.leaderId, LEADERS.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
+      <div class="mrange">
+        <div class="mr-top"><span>${tx('Largo del bajo', 'Leader length')}</span><b id="lenVal">${sel.leaderLen.toFixed(1)} m</b></div>
+        <input id="rngLen" type="range" min="1" max="3.5" step="0.1" value="${sel.leaderLen}" style="--p:${(((sel.leaderLen - 1) / 2.5) * 100).toFixed(1)}%">
+        <div class="mr-ends"><span>1 m</span><span>3.5 m</span></div>
+      </div>
+      <div class="mstar">
+        <div class="mr-top"><span>${tx('Starlite en el nudo', 'Starlite on the knot')}</span><b>${STAR_NAME[sel.starlite]}</b></div>
+        <div class="stars">${(['verde', 'amarillo', 'rojo', 'azul'] as StarliteColor[]).map((c) => `<button data-star="${c}" class="${c === sel.starlite ? 'on' : ''}" style="--c:${STAR_HEX[c]}" aria-label="${STAR_NAME[c]}" ${locked ? 'disabled' : ''}><i></i><span>${STAR_NAME[c]}</span></button>`).join('')}</div>
+      </div>
       <p class="legal">${tx("El <b>freno</b> del carrete está junto al deslizador de recoger, para tocarlo en plena pelea. Para calamar, suave (0.5–1 kg): si lo aprietas mucho, se raja.", "The reel <b>drag</b> is on the reel pad itself: slide your finger sideways, even mid-fight. For squid keep it light (0.5–1 kg): too tight and it tears.")}</p>`;
 
     if (!locked) {
@@ -141,19 +171,36 @@ export class Menu {
         }),
       );
     }
-    const bind = (id: string, fn: (v: string) => void, live = false) => {
-      const el = body.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
-      el.disabled = locked;
-      el.addEventListener(live ? 'input' : 'change', () => fn(el.value));
-    };
-    bind('selLine', (v) => ((sel.lineId = v), this.changed()));
-    bind('selLeader', (v) => ((sel.leaderId = v), this.changed()));
-    bind('selStar', (v) => ((sel.starlite = v as StarliteColor), this.changed(false)));
-    bind('rngLen', (v) => {
-      sel.leaderLen = Number(v);
+    body.querySelectorAll<HTMLElement>('[data-pick]').forEach((p) => {
+      const btn = p.querySelector<HTMLButtonElement>('.pick-btn')!;
+      btn.addEventListener('click', () => {
+        const open = !p.classList.contains('open');
+        body.querySelectorAll('.pick.open').forEach((o) => o.classList.remove('open'));
+        p.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', String(open));
+      });
+      p.querySelectorAll<HTMLButtonElement>('.pick-list button').forEach((o) =>
+        o.addEventListener('click', () => {
+          if (p.dataset.pick === 'line') sel.lineId = o.dataset.v!;
+          else sel.leaderId = o.dataset.v!;
+          this.changed();
+        }),
+      );
+    });
+    body.querySelectorAll<HTMLButtonElement>('[data-star]').forEach((b) =>
+      b.addEventListener('click', () => {
+        sel.starlite = b.dataset.star as StarliteColor;
+        this.changed();
+      }),
+    );
+    const rng = body.querySelector<HTMLInputElement>('#rngLen')!;
+    rng.disabled = locked;
+    rng.addEventListener('input', () => {
+      sel.leaderLen = Number(rng.value);
+      rng.style.setProperty('--p', `${(((sel.leaderLen - 1) / 2.5) * 100).toFixed(1)}%`);
       body.querySelector('#lenVal')!.textContent = `${sel.leaderLen.toFixed(1)} m`;
       this.a.onChange();
-    }, true);
+    });
   }
 
   private renderShop(body: HTMLElement) {
@@ -175,14 +222,15 @@ export class Menu {
               const ci = Math.min(this.shopColor[j.id] ?? 0, j.colors.length - 1);
               const c = j.colors[ci];
               const have = s.box[jigKey(j.id, ci)] ?? 0;
-              const can = s.doblones >= priceFor(t, s.reputation);
+              const price = priceFor(t, s.reputation);
+              const can = s.doblones >= price;
               return `<div class="jig shop">
                 <div class="sw">${egiSvg(c.cloth, c.base)}</div>
                 <div class="info"><b>${brandName(j.brand)} ${j.model}</b> ${j.size.toFixed(1)}
                   <small>${TYPE_LABEL[j.type]} · ${j.weightG} g · ${j.secPerMeter.toFixed(1)} s/m${j.rattle ? tx(' · sonajero', ' · rattle') : ''}${have ? tx(` · tienes ${have}`, ` · you have ${have}`) : ''}</small>
                   ${j.colors.length > 1 ? `<div class="colors">${j.colors.map((cc, i) => `<button data-shopcolor="${j.id}#${i}" class="${i === ci ? 'on' : ''}">${cc.name}</button>`).join('')}</div>` : ''}
                 </div>
-                <button class="small buy" data-buy="${j.id}#${ci}" ${can ? '' : 'disabled'}>${tx("Comprar", "Buy")}</button>
+                <button class="buy ${can ? '' : 'locked'}" data-buy="${j.id}#${ci}" ${can ? '' : `disabled aria-label="${tx('Te faltan doblones', 'Not enough doubloons')}"`}><span class="by-l">${can ? tx('Comprar', 'Buy') : `${ICON.lock}`}</span><span class="by-p">${COIN}<b>${price.toLocaleString(LOCALE)}</b></span></button>
               </div>`;
             })
             .join('')}</div>`,
@@ -286,7 +334,12 @@ export class Menu {
     const sv = this.a.save;
     const c = sv.catches.filter((x) => !x.trash);
     if (!c.length) {
-      body.innerHTML = `<p class="legal">${tx("Todavía no has sacado nada. ¡Al agua!", "Nothing caught yet. Get fishing!")}</p>${sv.cleaned ? `<p class="legal">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</p>` : ''}`;
+      const who = tx(GAME.mentorName, GAME.mentorName.replace('Capitán', 'Captain'));
+      body.innerHTML = `<div class="m-empty">
+        <div class="me-cap">${CAPTAIN}</div>
+        <div class="me-say"><b>${who}</b><p>${tx('¡Este cuaderno está más vacío que la bodega de un pirata sin suerte! Lanza la jibionera y aquí apuntaremos cada calamar: especie, peso y dónde picó.', 'This logbook is emptier than an unlucky pirate\'s hold! Cast your jig and we will note every squid here: species, weight and where it bit.')}</p></div>
+        ${sv.cleaned ? `<div class="me-clean">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</div>` : ''}
+      </div>`;
       return;
     }
     const best = c.reduce((a, b) => (b.weightG > a.weightG ? b : a));

@@ -1,0 +1,26 @@
+<!-- Egi Master OG template (1200x630). Rendered by raster.cjs from scripts/brand/.
+     Paths: ../../public/poster-*.jpg (repo), out/logo.svg (output of gen.mjs),
+     fonts/Cinzel-Black.ttf (NOT in repo: Cinzel OFL from github.com/google/fonts ofl/cinzel, instanced at wght=900
+     with `fonttools varLib.instancer Cinzel[wght].ttf wght=900 -o fonts/Cinzel-Black.ttf`). -->
+<html><head><style>
+@font-face{font-family:Cz;src:url(fonts/Cinzel-Black.ttf)}
+body{margin:0;width:1200px;height:630px;overflow:hidden;background:#0b1a26;position:relative}
+.ph{position:absolute;top:0;height:630px;width:640px;background-size:cover;filter:saturate(.85) brightness(.72) contrast(1.05)}
+.l{left:0;background-image:url(../../public/poster-shore.jpg);background-position:30% 40%;
+  -webkit-mask-image:linear-gradient(90deg,#000 55%,transparent 100%)}
+.r{right:0;background-image:url(../../public/poster-boat.jpg);background-position:50% 45%;
+  -webkit-mask-image:linear-gradient(270deg,#000 55%,transparent 100%)}
+.tint{position:absolute;inset:0;background:
+  radial-gradient(ellipse 520px 360px at 50% 46%,rgba(6,13,20,.78),rgba(6,13,20,0) 100%),
+  linear-gradient(180deg,rgba(11,26,38,.55),rgba(11,26,38,.1) 40%,rgba(6,13,20,.85) 100%),
+  linear-gradient(90deg,rgba(255,138,61,.10),rgba(0,0,0,0) 30%,rgba(0,0,0,0) 70%,rgba(79,209,165,.10))}
+.logo{position:absolute;left:50%;top:14px;height:500px;transform:translateX(-50%);filter:drop-shadow(0 10px 24px rgba(0,0,0,.6))}
+.tag{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-family:Cz;font-size:31px;letter-spacing:.08em;color:#eef4f7;
+  text-shadow:0 2px 0 #05080c,0 0 18px rgba(0,0,0,.9)}
+.tag span{color:#4fd1a5}
+.line{position:absolute;left:50%;bottom:30px;width:420px;height:2px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#e3a93a,transparent)}
+</style></head><body>
+<div class="ph l"></div><div class="ph r"></div><div class="tint"></div>
+<img class="logo" src="out/logo.svg">
+<div class="tag">Pesca de calamares desde costa y en barco</div><div class="line"></div>
+</body></html>

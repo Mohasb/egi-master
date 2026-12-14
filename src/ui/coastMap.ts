@@ -3,6 +3,7 @@ import { windName } from '../sim/conditions';
 import { COAST_SPOTS, type CoastSpot, type CoastKind } from '../sim/coast';
 import { PLACES, placeInfo } from '../sim/quay';
 import { tx } from '../i18n';
+import { ICON } from './icons';
 
 const KIND_LABEL: Record<CoastKind, () => string> = {
   puerto: () => tx('Puerto', 'Harbour'),
@@ -54,7 +55,10 @@ export class CoastMap {
     this.cond = o.cond;
     this.onPick = o.onPick;
     this.onClose = o.onClose ?? null;
-    document.getElementById('cmBack')!.textContent = o.backLabel ?? tx('Volver', 'Back');
+    const back = document.getElementById('cmBack')!;
+    back.innerHTML = ICON.arrow;
+    back.setAttribute('aria-label', o.backLabel ?? tx('Volver', 'Back'));
+    back.title = o.backLabel ?? tx('Volver', 'Back');
     this.sel = COAST_SPOTS.find((s) => s.id === o.current) ?? COAST_SPOTS[0];
     this.draw(o.current);
     this.select(this.sel);
@@ -76,7 +80,7 @@ export class CoastMap {
         <circle class="cm-dot" r="4.6" />
         <g class="cm-ic">${KIND_ICON[s.kind]}</g>
         ${s.soon ? `<g class="cm-soon" transform="translate(0 -7.4)"><rect x="-6.6" y="-2" width="13.2" height="3.6" rx="1.8" /><text y="0.8">${tx('PRONTO', 'SOON')}</text></g>` : ''}
-        <text class="cm-name" y="8.8">${s.name}</text>
+        <text class="cm-name" y="8.8"${s.mx < 18 ? ' x="-4.6" style="text-anchor:start"' : s.mx > 80 ? ' x="4.6" style="text-anchor:end"' : ''}>${s.name}</text>
       </g>`;
     }).join('');
     this.svg.innerHTML = `

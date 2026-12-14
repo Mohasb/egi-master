@@ -14,7 +14,12 @@ const manifest = JSON.stringify(
     orientation: 'any',
     background_color: '#0b1a26',
     theme_color: '#0b1a26',
-    icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+    icons: [
+      { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
+    ],
   },
   null,
   2,
@@ -22,7 +27,7 @@ const manifest = JSON.stringify(
 
 const gameName = (): Plugin => ({
   name: 'nombre-del-juego',
-  transformIndexHtml: (html) => html.replaceAll('%GAME_NAME%', game.name).replaceAll('%GAME_TAGLINE%', game.tagline).replaceAll('%GAME_MENTOR%', game.mentorName).replaceAll('%GAME_TIPS%', JSON.stringify(tips)),
+  transformIndexHtml: (html) => html.replaceAll('%GAME_NAME%', game.name).replaceAll('%GAME_TAGLINE%', game.tagline).replaceAll('%GAME_URL%', game.url).replaceAll('%GAME_MENTOR%', game.mentorName).replaceAll('%GAME_TIPS%', JSON.stringify(tips)),
   configureServer(server) {
     server.middlewares.use('/manifest.webmanifest', (_req, res) => {
       res.setHeader('Content-Type', 'application/manifest+json');

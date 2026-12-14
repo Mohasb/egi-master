@@ -1,6 +1,7 @@
 import { GAME } from '../config/game';
 import { tx, LOCALE } from '../i18n';
 import { ICON, CAPTAIN, COIN, moonIcon } from './icons';
+import '../styles/play.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 

@@ -19,6 +19,9 @@ const Z1 = 152;
 const MARK_OFF = 15;
 /** Distancia máxima (px CSS) para dar por tocado un puesto. */
 const HIT = 34;
+/** Flecha de volver (mismo trazo que los iconos del juego). */
+const BACK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12H5M11 5.5L4.5 12l6.5 6.5"/></svg>';
 
 interface Particle {
   x: number;
@@ -113,16 +116,25 @@ export class SpotPicker {
       this.close();
       cb?.(p);
     });
-    document.getElementById('spCancel')!.addEventListener('click', () => {
-      const cb = this.onBack ?? this.onClose;
+    // Un solo botón atrás (redondo, arriba a la izquierda): «Volver» y «Mapa costa» llevaban
+    // al mismo sitio, el mapa de la costa (desde ahí también se cierra y se vuelve a pescar).
+    const back = document.getElementById('spCancel')!;
+    back.className = 'sp-back';
+    back.removeAttribute('data-en');
+    back.innerHTML = BACK_ICON;
+    back.title = tx('Volver al mapa', 'Back to the map');
+    back.setAttribute('aria-label', back.title);
+    this.root.appendChild(back);
+    back.addEventListener('click', () => {
+      const cb = this.onBack ?? this.onMap ?? this.onClose;
       this.close();
       cb?.();
     });
-    document.getElementById('spMap')!.addEventListener('click', () => {
-      const cb = this.onMap;
-      this.close();
-      cb?.();
-    });
+    document.getElementById('spMap')?.remove();
+    // Viento y corriente van en el panel: sobre el mapa tapaban las marcas de profundidad.
+    const legend = this.root.querySelector('.sp-legend');
+    const panel = this.root.querySelector('.sp-panel');
+    if (legend && panel) panel.prepend(legend);
   }
 
   get isOpen(): boolean {

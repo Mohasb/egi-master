@@ -13,6 +13,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?:
 }
 
 const MAP_Z0 = -170;
+/** Flecha de volver (mismo trazo que los iconos del juego). */
+const BACK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12H5M11 5.5L4.5 12l6.5 6.5"/></svg>';
 
 /** Interfaz del modo barco: botón de volver, mapa, sonda, joystick y controles de pesca. */
 export class BoatHud {
@@ -62,7 +65,10 @@ export class BoatHud {
   constructor() {
     const root = el('div', 'bm-hud');
     this.root = root;
-    const back = el('button', 'bm-btn bm-back', root, tx('Volver', 'Back'));
+    const back = el('button', 'bm-btn bm-back', root);
+    back.innerHTML = BACK_ICON;
+    back.title = tx('Volver', 'Back');
+    back.setAttribute('aria-label', back.title);
     back.addEventListener('click', () => this.onBack?.());
     el('div', 'bm-tag', root, tx('Barco · en desarrollo', 'Boat · in development'));
 
@@ -337,7 +343,10 @@ export class BoatHud {
     ctx.putImageData(img, 0, 0);
     this.mapCv.width = W;
     this.mapCv.height = H;
-    this.mapCv.parentElement!.style.height = `${(96 * H) / W + 6}px`;
+    const mapH = (96 * H) / W + 6;
+    this.mapCv.parentElement!.style.height = `${mapH}px`;
+    // La sonda se coloca debajo del mapa en vertical.
+    this.root.style.setProperty('--bm-map-h', `${Math.ceil(mapH)}px`);
     return cv;
   }
 

@@ -1,7 +1,7 @@
 import raw from '../../game.config.json';
 
 /** Configuración global. Para renombrar el juego basta con editar game.config.json. */
-export const GAME = raw as { name: string; tagline: string; mentorName: string; version: string };
+export const GAME = raw as { name: string; tagline: string; url: string; mentorName: string; version: string };
 
 /** Clave de guardado independiente del nombre, para no perder partidas al renombrar. */
 export const SAVE_KEY = 'egging-game.save.v1';

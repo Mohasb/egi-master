@@ -43,13 +43,16 @@ interface Step {
   tap?: boolean;
 }
 
+/** Mano elegida en Ajustes (game.ts marca el body con .zurdo según save.settings.hand). */
+const leftHanded = () => document.body.classList.contains('zurdo');
+
 const has = (k: Ctl, type: SimEvent['type']) => k.ev.some((e) => e.type === type);
 
 const STEPS: Step[] = [
   {
     id: 'intro',
     text: () =>
-      tx('¡Arrr, grumete! Bienvenido a bordo de este muelle. Hoy vamos a robarle al mar su tesoro más tierno: <b>calamares</b>, ¡por todos los krakens! Yo mando y tú obedeces. Todo se maneja con <b>una mano</b>, el pulgar abajo a la derecha, que la otra es para el ron. <i>Toca aquí para seguir.</i>', 'Arrr, deckhand! Welcome aboard this quay. Today we rob the sea of its most tender treasure: <b>squid</b>, by all the krakens! I give the orders and you obey. Everything works with <b>one hand</b>, thumb at the bottom right; the other one is for the rum. <i>Tap here to continue.</i>'),
+      tx(`¡Arrr, grumete! Bienvenido a bordo de este muelle. Hoy vamos a robarle al mar su tesoro más tierno: <b>calamares</b>, ¡por todos los krakens! Yo mando y tú obedeces. Todo se maneja con <b>una mano</b>, el pulgar abajo a la ${leftHanded() ? 'izquierda' : 'derecha'}, que la otra es para el ron.`, `Arrr, deckhand! Welcome aboard this quay. Today we rob the sea of its most tender treasure: <b>squid</b>, by all the krakens! I give the orders and you obey. Everything works with <b>one hand</b>, thumb at the bottom ${leftHanded() ? 'left' : 'right'}; the other one is for the rum.`),
     tap: true,
     allow: [],
   },

@@ -9,10 +9,30 @@
     <title>%GAME_NAME%</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="./brand/logo.svg" />
+    <meta name="description" content="%GAME_TAGLINE%" />
+    <!-- Tarjeta al compartir el enlace (WhatsApp, Telegram, redes). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="%GAME_NAME%" />
+    <meta property="og:title" content="%GAME_NAME%: Leyendas del Calamar" />
+    <meta property="og:description" content="%GAME_TAGLINE%" />
+    <meta property="og:url" content="%GAME_URL%" />
+    <meta property="og:image" content="%GAME_URL%og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Logo de %GAME_NAME% sobre escenas de pesca desde costa y en barca" />
+    <meta property="og:locale" content="es_ES" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="%GAME_NAME%: Leyendas del Calamar" />
+    <meta name="twitter:description" content="%GAME_TAGLINE%" />
+    <meta name="twitter:image" content="%GAME_URL%og-image.jpg" />
     <!-- La portada es también la pantalla de carga: se ve desde el primer momento y el resto espera. -->
     <style>
       html, body { margin: 0; height: 100%; background: #0b1a26; overflow: hidden; }
-      body:not(.ready) > :not(#start):not(#scene):not(script) { visibility: hidden; }
+      body:not(.ready) > :not(#start):not(#loadScreen):not(#scene):not(script) { visibility: hidden; }
     </style>
   </head>
   <body class="on-start">
@@ -124,18 +144,36 @@
 
     <div id="start" class="screen">
       <div class="sx-half sx-shore">
-        <div class="sx-ph"><img class="sx-poster" src="./poster-shore.jpg" alt="" /><span class="sx-load"><i class="sx-spin"></i><span data-en="Loading…">Cargando…</span></span></div>
+        <div class="sx-ph"><img class="sx-poster" src="./poster-shore.jpg" alt="" /></div>
         <span class="sx-tag" data-en="From the shore">Desde costa</span>
       </div>
       <div class="sx-half sx-boat">
         <canvas id="boatCanvas"></canvas>
-        <div class="sx-ph"><img class="sx-poster" src="./poster-boat.jpg" alt="" /><span class="sx-load"><i class="sx-spin"></i><span data-en="Loading…">Cargando…</span></span></div>
+        <div class="sx-ph"><img class="sx-poster" src="./poster-boat.jpg" alt="" /></div>
         <span class="sx-tag" data-en="By boat <small>in development</small>">En barco <small>en desarrollo</small></span>
       </div>
       <div class="sx-line" aria-hidden="true"></div>
-      <h1 id="gameTitle" class="sx-title">%GAME_NAME%</h1>
+      <h1 id="gameTitle" class="sx-title"><img src="./brand/logo.svg" alt="%GAME_NAME%" width="1032" height="824" /></h1>
       <div class="sx-actions">
-        <button id="btnGo" class="big go-btn loading" disabled><span id="btnGoTxt">¡A Pescar!</span></button>
+        <button id="btnGo" class="big go-btn"><span id="btnGoTxt">¡A Pescar!</span></button>
+      </div>
+    </div>
+
+    <!-- Pantalla intermedia: solo si se pulsa «¡A Pescar!» antes de que esté todo listo. -->
+    <div id="loadScreen" class="screen hidden">
+      <div class="ls-bg" aria-hidden="true"></div>
+      <div class="ls-logo"><h1 class="ls-title"><img src="./brand/logo.svg" alt="%GAME_NAME%" width="1032" height="824" /></h1><span class="hb-ribbon" data-en="Legends of the Squid">Leyendas del Calamar</span></div>
+      <div class="ls-tip" id="lsTip" role="button" tabindex="0">
+        <div class="ls-captain" id="lsCaptain"></div>
+        <div class="ls-bubble">
+          <small><span data-en="Captain's tip">Consejo del capitán</span><span id="lsTipN"></span></small>
+          <p id="lsTipTxt"></p>
+          <div class="ls-dots" id="lsDots"></div>
+        </div>
+      </div>
+      <div class="ls-progress">
+        <div class="ls-bar"><i id="lsFill"></i></div>
+        <p class="ls-step"><span id="lsStep"></span><b id="lsPct">0%</b></p>
       </div>
     </div>
 
@@ -159,56 +197,77 @@
           <button data-v="arcade" class="choice" data-en="<b>Arcade</b><small>Action: a squid on every cast, plus minigames</small>"><b>Arcade</b><small>Acción: calamar en cada lance y minijuegos</small></button>
           <button data-v="realista" class="choice" data-en="<b>Realistic</b><small>Like the real quay</small>"><b>Realista</b><small>Como en el muelle de verdad</small></button>
         </div>
-        <button id="setupGo" class="big" disabled data-en="Continue">Continuar</button>
+        <button id="setupGo" class="cta" disabled data-en="Continue">Continuar</button>
       </div>
     </div>
 
     <div id="home" class="screen hidden">
-      <header class="home-top">
-        <div class="home-title"><b>%GAME_NAME%</b></div>
-        <div class="home-stats"><span id="homeRep"></span><span id="homeCoins"></span></div>
+      <header class="hb-top">
+        <button class="hb-profile" id="hbProfile" data-home="cuaderno" aria-label="Reputación" data-en-title="Reputation">
+          <span class="hb-ring" id="hbRing"><b id="hbRep">50</b></span>
+          <span class="hb-who"><b id="hbTitle"></b><small data-en="Reputation">Reputación</small></span>
+        </button>
+        <button class="hb-coins" id="hbCoins" data-home="tienda"><span class="hb-coin" id="hbCoinIc"></span><b id="hbCoinVal">0</b><i class="hb-plus" id="hbPlus"></i></button>
+        <button class="hb-icon" id="hbGear" data-home="opciones" aria-label="Ajustes" data-en-title="Settings"></button>
       </header>
-      <div class="home-cards">
-        <button id="homeShore" class="home-card shore">
-          <span class="hc-art" id="homeShoreArt"></span>
-          <span class="hc-txt"><b data-en="Fish from the shore">Pescar desde costa</b><small data-en="Harbour, cove and rocky point">Puerto, cala y punta rocosa</small></span>
-        </button>
-        <button id="homeBoat" class="home-card boat">
-          <span class="hc-art" id="homeBoatArt"></span>
-          <span class="hc-txt"><b data-en="Fish from a boat">Pescar en barco</b><small data-en="Bottom fishing · handline · trolling">A fondo · con volantín · al curri</small></span>
-          <span class="hc-soon" data-en="In development">En desarrollo</span>
-        </button>
+
+      <div class="hb-brand">
+        <h1 class="hb-logo"><img src="./brand/logo.svg" alt="%GAME_NAME%" width="1032" height="824" /></h1>
       </div>
-      <nav class="home-row">
-        <button class="home-btn" data-home="caja" data-en="Tackle">Caja</button>
-        <button class="home-btn" data-home="tienda" data-en="Shop">Tienda</button>
-        <button class="home-btn" data-home="cuaderno" data-en="Logbook">Cuaderno</button>
-        <button class="home-btn" data-home="opciones" data-en="Settings">Ajustes</button>
+
+      <aside class="hb-side hb-left">
+        <button class="hb-side-btn soon" data-soon="torneo"><span class="hb-sic" data-ic="trophy"></span><span data-en="Tourney">Torneo</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn soon" data-soon="retos"><span class="hb-sic" data-ic="target"></span><span data-en="Challenges">Retos</span><em data-en="Soon">Pronto</em></button>
+      </aside>
+      <aside class="hb-side hb-right">
+        <button class="hb-side-btn hb-cap" id="hbCaptainBtn"><span class="hb-sic hb-capface" id="hbCapFace"></span><span data-en="Captain">Capitán</span></button>
+      </aside>
+      <div class="hb-say hidden" id="hbSay"><p id="hbSayTxt"></p></div>
+
+      <div class="hb-bottom">
+        <div class="hb-modes" role="radiogroup">
+          <button id="homeShore" class="hb-mode on" data-mode="costa" role="radio" aria-checked="true">
+            <span class="hb-art"><img src="./poster-shore.jpg" alt="" /></span>
+            <span class="hb-mtxt"><b data-en="From the shore">Desde costa</b><small data-en="Harbour · cove · point">Puerto · cala · punta</small></span>
+          </button>
+          <button id="homeBoat" class="hb-mode" data-mode="barco" role="radio" aria-checked="false">
+            <span class="hb-art" id="homeBoatArt"></span>
+            <span class="hb-mtxt"><b data-en="By boat">En barco</b><small data-en="Bottom · handline · trolling">Fondo · volantín · curri</small></span>
+            <span class="hb-flag" data-en="In development">En desarrollo</span>
+          </button>
+        </div>
+        <button class="hb-play" id="hbPlay"><span data-en="Let's fish!">¡A Pescar!</span></button>
+      </div>
+
+      <nav class="hb-tabs">
+        <button class="hb-tab" data-home="tienda"><span class="hb-tic" data-ic="shop"></span><span data-en="Shop">Tienda</span></button>
+        <button class="hb-tab" data-home="caja"><span class="hb-tic" data-ic="chest"></span><span data-en="Tackle">Caja</span></button>
+        <button class="hb-tab on" id="hbHarbour" aria-current="page"><span class="hb-tic" data-ic="anchor"></span><span data-en="Harbour">Puerto</span></button>
+        <button class="hb-tab locked" data-soon="tripulacion"><span class="hb-tic" data-ic="crew"></span><span data-en="Crew">Tripulación</span><i class="hb-lock" data-ic="lock"></i></button>
+        <button class="hb-tab" data-home="cuaderno"><span class="hb-tic" data-ic="book"></span><span data-en="Logbook">Cuaderno</span></button>
       </nav>
     </div>
 
     <div id="coastMap" class="screen hidden">
-      <h1 class="sp-title" data-en="Where do you want to fish?">¿Dónde quieres pescar?</h1>
+      <header class="cm-head"><button id="cmBack" class="round-back" aria-label="Volver" data-en-title="Back"></button><h1 class="sp-title" data-en="Where do you want to fish?">¿Dónde quieres pescar?</h1></header>
       <div class="cm-map"><svg id="cmSvg" viewBox="0 0 100 140" preserveAspectRatio="xMidYMid meet"></svg><div class="cm-legend" id="cmWind"></div></div>
       <div class="sp-panel">
         <div class="sp-selname"><span id="cmTag" class="cm-tag"></span><h2 id="cmName">-</h2></div>
         <p id="cmDesc" class="cm-desc"></p>
         <ul id="cmHints"></ul>
-        <div class="row"><button id="cmBack" class="ghost" data-en="Back">Volver</button><button id="cmGo" data-en="Fish here">Pescar aquí</button></div>
+        <button id="cmGo" class="cta" data-en="Fish here">Pescar aquí</button>
       </div>
     </div>
 
     <div id="soonPop" class="modal hidden">
       <div class="panel soon-panel">
+        <button id="soonX" class="round-x" aria-label="Cerrar" data-en-title="Close"></button>
+        <div class="soon-head"><div class="soon-cap" id="soonCap"></div><small class="soon-kicker" data-en="Coming soon">Próximamente</small></div>
         <div class="soon-art" id="soonArt"></div>
-        <h2 data-en="Boat fishing: coming soon">Pesca en barco: próximamente</h2>
-        <p data-en="Soon you will be able to go out by boat and fish in three ways:">Pronto podrás salir en barca y pescar de tres formas:</p>
-        <ul class="soon-list">
-          <li data-en="<b>Bottom fishing</b>: anchored over a shoal, with a heavy jig. Big squid and cuttlefish.">A <b>fondo</b>: fondeado sobre un bajo, con jibionera pesada. Calamar grande y sepia.</li>
-          <li data-en="<b>Handline</b>: at night, with a lamp and the line in your hand.">Con <b>volantín</b>: de noche, con luz y la línea en la mano.</li>
-          <li data-en="<b>Trolling</b>: sailing slowly along the coast with the jig behind.">Al <b>curri</b>: navegando despacio a lo largo de la costa con la jibionera detrás.</li>
-        </ul>
-        <button id="soonOk" class="big" data-en="Got it">Entendido</button>
+        <h2 id="soonTitle"></h2>
+        <p id="soonText"></p>
+        <ul class="soon-list" id="soonList"></ul>
+        <button id="soonOk" class="cta" data-en="Aye, captain!">¡A la orden!</button>
       </div>
     </div>
     <div id="boatScreen" class="hidden"></div>

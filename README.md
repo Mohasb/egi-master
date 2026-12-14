@@ -88,3 +88,4 @@ Velocidades de hundimiento, pesos y «atracción» de cada jibionera, tallas y n
 3. Barco (sobre el prototipo): costa definitiva, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
 4. Competiciones (material libre / igualado), modo arcade a una mano, «Mi zona» con meteo real (Open-Meteo).
 5. App con Capacitor (vibración nativa en iPhone, compras, anuncios no invasivos).
+6. **Multijugador online («Tripulación»)**: pescar con gente de todo el mundo o con amigos, clanes (tripulación con nombre, bandera y ranking), salir juntos de pesca desde costa o en barco, competiciones en vivo con marcador en tiempo real y chat. En el puerto ya hay pestaña «Tripulación» bloqueada y accesos «Torneo» y «Retos» con «Próximamente». Por decidir: backend en tiempo real (p. ej. Supabase Realtime o un servidor WebSocket propio) y moderación del chat.
