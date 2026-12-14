@@ -64,7 +64,7 @@ export class BoatHud {
     this.root = root;
     const back = el('button', 'bm-btn bm-back', root, tx('Volver', 'Back'));
     back.addEventListener('click', () => this.onBack?.());
-    el('div', 'bm-tag', root, tx('Prototipo · Barco', 'Prototype · Boat'));
+    el('div', 'bm-tag', root, tx('Barco · en desarrollo', 'Boat · in development'));
 
     // Mapa pequeño de la costa.
     const map = el('div', 'bm-panel bm-map', root);

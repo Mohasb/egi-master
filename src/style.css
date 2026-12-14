@@ -2904,13 +2904,42 @@ body.on-start #scene {
   transition: opacity 0.9s ease;
 }
 .sx-shore .sx-ph {
-  background: linear-gradient(180deg, #16223f 0%, #4a3a5c 34%, #c97a58 56%, #24566c 57%, #0c2736 100%);
+  background: #0c2736;
 }
 .sx-boat .sx-ph {
-  background: radial-gradient(120% 90% at 50% 35%, #36a8b6 0%, #156078 55%, #0a3246 100%);
+  background: #156078;
+}
+.sx-boat .sx-load {
+  bottom: calc(76px + var(--safe-b));
+}
+.sx-shore .sx-load {
+  bottom: 64px;
+}
+/* Imagen fija de cada demostración mientras carga la de verdad. */
+.sx-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sx-load {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(8, 20, 30, 0.72);
+  white-space: nowrap;
 }
 .sx-ph::after {
   content: '';
+  z-index: 1;
   position: absolute;
   inset: 0;
   background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.13) 50%, transparent 65%);
@@ -2988,21 +3017,22 @@ body.on-start #scene {
   text-shadow: 0 5px 0 rgba(0, 0, 0, 0.25), 0 0 36px rgba(255, 138, 61, 0.5);
   pointer-events: none;
 }
+/* Franja de abajo con el botón: deja ver la demostración del barco. */
 .sx-actions {
   position: absolute;
   z-index: 4;
-  left: 50%;
-  bottom: calc(3.5vh + var(--safe-b));
-  transform: translateX(-50%);
-  width: min(360px, calc(100% - 48px));
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  justify-content: center;
+  padding: 10px 16px calc(10px + var(--safe-b));
+  background: linear-gradient(180deg, rgba(5, 12, 20, 0), rgba(5, 12, 20, 0.75) 45%);
 }
 .go-btn {
-  width: 100%;
-  font-size: 1.6rem !important;
-  padding: 0.7em !important;
+  width: min(260px, 70%);
+  font-size: 1.2rem !important;
+  padding: 0.55em !important;
   letter-spacing: 0.02em;
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 30px rgba(255, 138, 61, 0.55) !important;
   animation: goPulse 1.8s ease-in-out infinite;
@@ -3017,8 +3047,7 @@ body.on-start #scene {
   overflow: hidden;
   animation: none;
   background: rgba(8, 20, 30, 0.82) !important;
-  color: #cfe3ee;
-  font-size: 1.05rem !important;
+  color: rgba(255, 255, 255, 0.55);
   box-shadow: 0 0 0 1px rgba(255, 217, 160, 0.35) !important;
   opacity: 1 !important;
 }
@@ -3035,12 +3064,6 @@ body.on-start #scene {
 @keyframes goLoad {
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }
-}
-#start .hint {
-  margin: 0;
-  background: rgba(8, 20, 30, 0.7);
-  border-radius: 10px;
-  padding: 6px 10px;
 }
 @media (orientation: landscape) {
   body.on-start #scene {
@@ -3063,8 +3086,11 @@ body.on-start #scene {
   }
   .sx-shore .sx-tag,
   .sx-boat .sx-tag {
-    top: auto;
-    bottom: calc(14px + var(--safe-b));
+    top: calc(14px + var(--safe-t));
+    bottom: auto;
+  }
+  .sx-shore .sx-load {
+    bottom: calc(76px + var(--safe-b));
   }
   .sx-boat .sx-tag {
     left: auto;
@@ -3074,11 +3100,9 @@ body.on-start #scene {
     font-size: clamp(2.2rem, 12vh, 4.5rem);
     top: calc(3vh + var(--safe-t));
   }
-  .sx-actions {
-    width: min(300px, 40%);
-  }
   .go-btn {
-    font-size: 1.3rem !important;
-    padding: 0.55em !important;
+    width: min(240px, 30%);
+    font-size: 1.1rem !important;
+    padding: 0.45em !important;
   }
 }

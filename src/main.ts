@@ -21,9 +21,6 @@ if (save.calibThreshold) motion.threshold = save.calibThreshold;
 
 let game: Game | null = null;
 
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
-if (isIOS && !standalone) document.getElementById('iosHint')!.hidden = false;
 
 const $ = (id: string) => document.getElementById(id)!;
 const SCREENS = ['start', 'setup', 'home'];
@@ -157,7 +154,7 @@ const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => set
 async function boot() {
   const startEl = $('start');
   const go = $('btnGo') as HTMLButtonElement;
-  $('btnGoTxt').textContent = tx('Cargando…', 'Loading…');
+  $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
   startTextureWorkers();
   await nextFrame();
   await nextFrame();
