@@ -10,6 +10,13 @@ import { CAPTAIN, COIN, ICON, moonIcon } from './icons';
 import type { SaveData } from '../save';
 import { SPECIES } from '../data/species';
 import * as D from '../data/features';
+// Retos del día, Logros y Personalizar: versiones iniciales funcionales.
+import { startTracker } from '../features/tracker';
+import { achievementsHtml, bindDaily, bindProfile, customizeHtml, dailyHtml, devTitle, lookBust } from '../features/view';
+// Mi zona: tiempo real de la costa del jugador (versión inicial).
+import { mountZone } from '../zone/view';
+// Arcade: minijuegos jugables (versión inicial).
+import { openArcadeGame, bestScore, PLAYABLE, type ArcadeId } from '../arcade';
 
 export type FeatId = 'crew' | 'tourney' | 'daily' | 'arcade' | 'zone' | 'profile' | 'mail';
 type MenuTab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
@@ -47,10 +54,6 @@ function nextFullMoon(from = Date.now()): number {
   const days = ((0.5 - ph + 1) % 1) * SYN;
   return from + (days < 0.3 ? days + SYN : days) * 86400000;
 }
-const moonName = (p: number) => {
-  const i = Math.round(p * 8) % 8;
-  return [tx('Luna nueva', 'New moon'), tx('Creciente', 'Waxing crescent'), tx('Cuarto creciente', 'First quarter'), tx('Gibosa creciente', 'Waxing gibbous'), tx('Luna llena', 'Full moon'), tx('Gibosa menguante', 'Waning gibbous'), tx('Cuarto menguante', 'Last quarter'), tx('Menguante', 'Waning crescent')][i];
-};
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const pad = (n: number) => String(n).padStart(2, '0');
 function countdown(ms: number) {
@@ -104,6 +107,7 @@ export class Features {
       if (e.key === 'Escape' && this.isOpen) this.close();
     });
     this.refreshMailDot();
+    startTracker(o.save);
   }
 
   get isOpen() {
@@ -162,7 +166,27 @@ export class Features {
       this.close();
       this.o.openMenu('cuaderno');
     });
+    this.bindLive(body);
     this.updateTimers();
+  }
+
+  /** Retos y Perfil: botones de reclamar y colores del pescador (src/features/view.ts). */
+  private bindLive(body: HTMLElement) {
+    if (this.cur !== 'daily' && this.cur !== 'profile') return;
+    const ctx = {
+      save: this.o.save,
+      rerender: () => {
+        const y = body.scrollTop;
+        this.renderBody();
+        body.scrollTop = y;
+      },
+    };
+    if (this.cur === 'daily') bindDaily(body, ctx);
+    else
+      bindProfile(body, ctx, (l) => {
+        const av = body.querySelector('.ft-meav');
+        if (av) av.innerHTML = lookBust(l);
+      });
   }
 
   private updateTimers() {
@@ -300,20 +324,13 @@ export class Features {
 
   /* ---------------------------------------------------------------- Retos */
   private daily() {
-    const mid = new Date();
-    mid.setHours(24, 0, 0, 0);
     const say = capSay(
       tx(
-        'Cada día te dejaré <b>tres encargos</b>. Cúmplelos y te pago en doblones. Si completas los tres, abres el cofre del día; si vienes muchos días seguidos, la racha da premio gordo.',
-        'Every day I will leave you <b>three jobs</b>. Do them and I pay you in doubloons. Finish all three to open the daily chest; come back many days in a row and the streak pays big.',
+        'Cada día te dejo <b>tres encargos</b>. Cúmplelos y te pago en doblones. Si cobras los tres, abres el cofre del día; si lo abres siete días seguidos, el séptimo da premio gordo.',
+        'Every day I leave you <b>three jobs</b>. Do them and I pay you in doubloons. Claim all three to open the daily chest; open it seven days in a row and the seventh pays big.',
       ),
     );
-    const inner = `
-      <div class="ft-renew">${ICON.clock}<span>${tx('Se renuevan en', 'New ones in')}</span><b data-until="${mid.getTime()}">--:--:--</b></div>
-      <div class="ft-list">${D.DAILY.map((d) => `<div class="ft-card ft-task ${d.done >= d.goal ? 'done' : ''}"><span class="ft-tic2">${ICON.target}</span><span class="ft-rt"><b>${t(d.t)}</b>${bar(d.done / d.goal)}<small>${d.done}/${d.goal}</small></span><span class="ft-rv">${coinN(d.reward)}</span></div>`).join('')}</div>
-      <div class="ft-card ft-chest"><span class="ft-chestic">${ICON.chest}</span><span class="ft-rt"><b>${tx('Cofre del día', 'Daily chest')}</b><small>${tx('Completa los 3 encargos', 'Finish all 3 jobs')}</small>${bar(1 / 3)}</span><span class="ft-rv">${coinN(300)}</span></div>
-      <div class="ft-card ft-streak"><b>${tx('Racha', 'Streak')}: 4 ${tx('días', 'days')}</b><div class="ft-dots">${Array.from({ length: 7 }, (_, i) => `<i class="${i < 4 ? 'on' : ''} ${i === 6 ? 'big' : ''}">${i === 6 ? ICON.gift : i + 1}</i>`).join('')}</div></div>`;
-    return say + soon(inner);
+    return say + dailyHtml(this.o.save);
   }
 
   /* ---------------------------------------------------------------- Arcade */
@@ -324,44 +341,38 @@ export class Features {
         'In <b>Arcade mode</b> the harbour turns into an amusement arcade: short rounds, high scores and doubloons for your box. Let\'s see who can dodge my ink!',
       ),
     );
-    const inner = `<div class="ft-games">${D.MINIGAMES.map((g, i) => `<div class="ft-game ${i === 0 ? 'big' : ''}"><div class="ft-gart">${miniArt(g.id)}</div><div class="ft-gtxt"><b>${t(g.name)}</b><small>${t(g.desc)}</small><div class="ft-gfoot"><span>${tx('Récord', 'Best')}: —</span><button class="ft-btn sm amber">${tx('Jugar', 'Play')}</button></div></div></div>`).join('')}</div>`;
-    return say + soon(inner);
+    // Los minijuegos hechos se juegan ya (versión en desarrollo); el resto sigue en «Próximamente».
+    const live = (id: string): id is ArcadeId => (PLAYABLE as string[]).includes(id);
+    const card = (g: D.MiniGame, i: number) => {
+      const on = live(g.id);
+      const best = on ? bestScore(g.id as ArcadeId) : 0;
+      return `<div class="ft-game ${i === 0 ? 'big' : ''} ${on ? 'arc-live' : 'arc-soon'}"><div class="ft-gart">${miniArt(g.id)}</div><div class="ft-gtxt"><b>${t(g.name)}</b><small>${t(g.desc)}</small><div class="ft-gfoot"><span>${on ? `${tx('Récord', 'Best')}: ${best ? best.toLocaleString(LOCALE) : '—'}` : SOON_TXT()}</span>${on ? `<button class="ft-btn sm amber" data-arcade="${g.id}">${tx('Jugar', 'Play')}</button>` : `<button class="ft-btn sm" disabled>${tx('Jugar', 'Play')}</button>`}</div></div></div>`;
+    };
+    queueMicrotask(() =>
+      this.el.querySelectorAll<HTMLButtonElement>('[data-arcade]').forEach((b) =>
+        b.addEventListener('click', () =>
+          openArcadeGame(b.dataset.arcade as ArcadeId, {
+            save: this.o.save,
+            onClose: () => {
+              const c = this.el.querySelector('.ft-coins b');
+              if (c) c.textContent = this.o.save.doblones.toLocaleString(LOCALE);
+              if (this.isOpen && this.cur === 'arcade') this.renderBody();
+            },
+          }),
+        ),
+      ),
+    );
+    return `${say}<section class="ft-prev arc-dev-sec"><span class="ft-stamp">${tx('En desarrollo', 'In development')}<small>${tx('versión inicial', 'early version')}</small></span><div class="ft-games">${D.MINIGAMES.map(card).join('')}</div></section>`;
   }
 
   /* ---------------------------------------------------------------- Mi zona */
   private zone() {
-    const ph = moonPhase(Date.now());
-    const say = capSay(
-      tx(
-        'Con <b>Mi zona</b> pescarás con el tiempo de verdad de tu costa: el viento, la luna y las mareas de hoy. Si en tu puerto sopla levante, aquí también. Así sabrás cuándo salir de verdad.',
-        'With <b>My area</b> you will fish with the real weather on your coast: today\'s wind, moon and tides. If it\'s blowing easterly at your harbour, it will here too. You will know when to really go out.',
-      ),
-    );
-    const hours = [
-      ['15h', 0.25],
-      ['18h', 0.45],
-      ['20h', 0.85],
-      ['22h', 1],
-      ['00h', 0.7],
-      ['03h', 0.4],
-      ['06h', 0.6],
-    ] as const;
-    const inner = `
-      <div class="ft-loc">${ICON.pin}<span class="ft-rt"><b>${tx('Tu costa', 'Your coast')}</b><small>${tx('Usa tu ubicación aproximada', 'Uses your approximate location')}</small></span><button class="ft-btn sm amber">${tx('Activar', 'Enable')}</button></div>
-      <div class="ft-wx">
-        <div class="ft-wxc"><span class="ft-wxic ft-arrow" style="--r:225deg">${ICON.arrow}</span><b>14 km/h</b><small>${tx('Viento NE', 'NE wind')}</small></div>
-        <div class="ft-wxc"><span class="ft-wxic">${moonIcon(ph)}</span><b>${Math.round((0.5 - 0.5 * Math.cos(ph * Math.PI * 2)) * 100)} %</b><small>${moonName(ph)}</small></div>
-        <div class="ft-wxc"><span class="ft-wxic">${ICON.wave}</span><b>0,4 m</b><small>${tx('Mar rizada', 'Slight sea')}</small></div>
-        <div class="ft-wxc"><span class="ft-wxic ft-temp">17°</span><b>17 °C</b><small>${tx('Agua', 'Water')}</small></div>
-      </div>
-      <div class="ft-card ft-tide"><b>${tx('Mareas de hoy', "Today's tides")}</b>
-        <svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 C25 40 30 10 55 10 S85 48 110 48 S140 12 165 12 S190 30 200 34 V60 H0z" fill="rgba(79,209,165,0.25)"/><path d="M0 40 C25 40 30 10 55 10 S85 48 110 48 S140 12 165 12 S190 30 200 34" stroke="#4fd1a5" stroke-width="2.5" fill="none"/><circle cx="128" cy="34" r="4.5" fill="#f2b33d" stroke="#05070d" stroke-width="2"/></svg>
-        <div class="ft-tidel"><span>${tx('Pleamar', 'High')} 08:14</span><span>${tx('Bajamar', 'Low')} 14:32</span><span>${tx('Pleamar', 'High')} 20:47</span></div>
-      </div>
-      <div class="ft-card ft-index"><span class="ft-rt"><b>${tx('Índice calamar', 'Squid index')}</b><small>${tx('Mejor rato: 20:00 – 23:30', 'Best window: 20:00 – 23:30')}</small></span><span class="ft-stars">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= 4 ? 'on' : ''}"></i>`).join('')}</span></div>
-      <div class="ft-hours">${hours.map(([h, v]) => `<div><i style="height:${Math.round(v * 100)}%"></i><small>${h}</small></div>`).join('')}</div>
-      <div class="ft-card ft-switch"><span class="ft-rt"><b>${tx('Usar mi tiempo en la partida', 'Use my weather in the game')}</b><small>${tx('Datos meteorológicos: Open-Meteo', 'Weather data: Open-Meteo')}</small></span><span class="ft-sw"><i></i></span></div>`;
-    return say + soon(inner);
+    // Vista real (en desarrollo) en src/zone: se monta en cuanto el HTML está en el cuerpo.
+    queueMicrotask(() => {
+      const root = this.el.querySelector<HTMLElement>('#znRoot');
+      if (root) mountZone(root, this.el.querySelector<HTMLElement>('#ftBody > .ft-cap .ft-say p'));
+    });
+    return capSay('') + '<div class="zn" id="znRoot"></div>';
   }
 
   /* ---------------------------------------------------------------- Perfil */
@@ -372,10 +383,9 @@ export class Features {
     const best = c.reduce((a, b) => Math.max(a, b.weightG), 0);
     const species = new Set(c.map((x) => x.species)).size;
     const total = Object.keys(SPECIES).length;
-    const sw = (cols: string[], on = 0) => `<span class="ft-sws">${cols.map((x, i) => `<i class="${i === on ? 'on' : ''}" style="--c:${x}"></i>`).join('')}</span>`;
     return `<div class="ft-col">
       <div class="ft-card ft-me">
-        <div class="ft-meav">${anglerSvg()}</div>
+        <div class="ft-meav">${lookBust(sv.look)}</div>
         <div class="ft-meid">
           <small>${tx('Pescador', 'Angler')}</small>
           <b>${st.title}</b>
@@ -391,20 +401,11 @@ export class Features {
       </div>
       <button class="ft-btn wide" data-go-log>${ICON.book}<span>${tx('Abrir el cuaderno', 'Open the logbook')}</span></button>
       </div><div class="ft-col">
-      ${secTitle(ICON.shirt, tx('Personalizar', 'Customise'))}
-      ${soon(
-        `<div class="ft-custom"><div class="ft-cav">${anglerSvg('#2c6fbb', '#e86a5a', '#3a2a22')}</div><div class="ft-copts">
-          <div class="ft-copt"><span>${tx('Gorra', 'Cap')}</span>${sw(['#d8573f', '#2c6fbb', '#1f1d24', '#4fb38a'], 1)}</div>
-          <div class="ft-copt"><span>${tx('Chaleco', 'Vest')}</span>${sw(['#f2b33d', '#e86a5a', '#4fb38a', '#e8eef2'], 1)}</div>
-          <div class="ft-copt"><span>${tx('Ropa', 'Clothes')}</span>${sw(['#2c6fbb', '#3a2a22', '#5a6470', '#7a3b6b'], 1)}</div>
-          <div class="ft-copt"><span>${tx('Caña', 'Rod')}</span>${sw(['#1f1d24', '#c0392b', '#2c6fbb', '#d9c27a'])}</div>
-          <div class="ft-copt"><span>Starlite</span>${sw(['#5dff8a', '#ffe45c', '#ff5a5a', '#5ab8ff'])}</div>
-        </div></div>`,
-        'sm',
-      )}
+      ${devTitle(ICON.shirt, tx('Personalizar', 'Customise'))}
+      ${customizeHtml(sv)}
 
-      ${secTitle(ICON.medal, tx('Logros', 'Achievements'))}
-      ${soon(`<div class="ft-medals">${D.ACHIEVEMENTS.map((a, i) => `<div class="ft-medal ${i < 2 ? 'got' : ''}"><span>${ICON.medal}</span><b>${t(a.t)}</b><small>${t(a.d)}</small></div>`).join('')}</div>`, 'sm')}
+      ${devTitle(ICON.medal, tx('Logros', 'Achievements'))}
+      ${achievementsHtml(sv)}
 
       ${secTitle(ICON.globe, tx('Ranking mundial', 'World ranking'))}
       ${soon(`<div class="ft-card ft-wr"><span class="ft-pos big">#12.408</span><span class="ft-rt"><b>${tx('Top 38 % del mundo', 'Top 38% worldwide')}</b><small>${tx('Por peso total de la temporada', 'By total weight this season')}</small></span></div>`, 'sm')}

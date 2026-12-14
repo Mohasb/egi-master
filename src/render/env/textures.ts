@@ -1,5 +1,6 @@
 import { Scene, DynamicTexture, PBRMaterial, Color3, Texture } from '@babylonjs/core';
 import { genSurface, type SurfKind, type SurfOpts } from './texgen';
+import { IS_MOBILE } from '../../device';
 
 export type { SurfKind, SurfOpts } from './texgen';
 
@@ -19,7 +20,8 @@ function pool(): Worker[] {
   if (workers) return workers;
   workers = [];
   try {
-    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    // En móvil, 2 como mucho: más hilos a la vez calientan el teléfono y le quitan memoria a la escena.
+    const n = Math.max(1, Math.min(IS_MOBILE ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1));
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL('./texWorker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<Gen & { id: number }>) => {
@@ -47,6 +49,13 @@ function generate(kind: SurfKind, size: number, opts: SurfOpts, bump: number): P
 /** Arranca los workers cuanto antes (tardan en ponerse en marcha si el hilo principal está ocupado). */
 export function startTextureWorkers() {
   if (typeof Worker !== 'undefined') pool();
+}
+
+/** Libera los workers cuando ya no hacen falta (si luego se piden más texturas, se vuelven a crear). */
+export function stopTextureWorkers() {
+  if (!workers || jobs.size) return;
+  for (const w of workers) w.terminate();
+  workers = null;
 }
 
 /** Cuando todas las texturas pedidas hasta ahora ya están calculadas y subidas. */

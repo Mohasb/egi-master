@@ -1,3 +1,4 @@
+import { setGfxManual } from '../device';
 import { JIGS, LINES, LEADERS, brandName, type Jig, type StarliteColor, type Tier } from '../data/tackle';
 import { tx, LOCALE, LANG } from '../i18n';
 import { SPECIES } from '../data/species';
@@ -293,7 +294,7 @@ export class Menu {
       <section class="opt-card">
         <h3>${tx("Pantalla y sonido", "Display and sound")}</h3>
         <div class="opt-row"><span>${tx('Cámara', 'Camera')}</span>${seg('camera', st.camera, [['tercera', tx('3ª persona', '3rd person')], ['primera', tx('1ª persona', '1st person')]])}</div>
-        <div class="opt-row"><span>${tx('Gráficos', 'Graphics')}</span>${seg('quality', st.quality, [['alta', tx('Altos', 'High')], ['baja', tx('Ligeros', 'Light')]])}</div>
+        <div class="opt-row"><span>${tx('Gráficos', 'Graphics')}</span>${seg('quality', st.quality, [['alta', tx('Altos', 'High')], ['media', tx('Medios', 'Medium')], ['baja', tx('Ligeros', 'Light')]])}</div>
         <p class="opt-help">${tx("Los gráficos se aplican al recargar la página.", "Graphics apply after reloading the page.")}</p>
         <div class="opt-row"><span>Idioma · Language</span>${seg('lang', LANG, [['es', 'Español'], ['en', 'English']])}</div>
         ${sw('music', tx('Música', 'Music'), st.music)}
@@ -344,6 +345,8 @@ export class Menu {
           }
           const k = g.dataset.seg as 'mode' | 'hand' | 'controls' | 'camera' | 'quality';
           (st as unknown as Record<string, string>)[k] = b.dataset.v!;
+          // Elegida a mano: el juego ya no la cambia solo.
+          if (k === 'quality') setGfxManual();
           this.changed();
         }),
       ),

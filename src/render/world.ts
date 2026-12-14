@@ -61,7 +61,8 @@ function worldUV(m: Mesh, tile: number) {
   m.setVerticesData('uv', uv);
 }
 
-export type Quality = 'alta' | 'baja';
+/** alta: PC. media: móviles (sin cascadas de sombra ni HDR, resolución algo menor). baja: móviles justos. */
+export type Quality = 'alta' | 'media' | 'baja';
 /** Escenario: el puerto o un sitio de costa (cala resguardada o punta rocosa). */
 export type SceneKind = 'puerto' | 'cala' | 'punta';
 
@@ -325,7 +326,7 @@ export class World {
     this.punta = new TransformNode('punta', s);
     const rockMat = this.surf('shoreRock', 'rock', { color: new Color3(1.0, 0.92, 0.8), level: 1.2 });
     const bases = [0, 1, 2, 3].map((i) => {
-      const m = noiseRock(s, 'shoreRockB' + i, 60 + i, { detail: this.quality === 'alta' ? 6 : 4, flat: 0.75, tint: i % 2 ? new Color3(0.78, 0.74, 0.7) : new Color3(1, 1, 1) });
+      const m = noiseRock(s, 'shoreRockB' + i, 60 + i, { detail: this.quality === 'baja' ? 4 : this.quality === 'media' ? 5 : 6, flat: 0.75, tint: i % 2 ? new Color3(0.78, 0.74, 0.7) : new Color3(1, 1, 1) });
       m.material = rockMat;
       m.isVisible = false;
       m.receiveShadows = true;
@@ -503,14 +504,14 @@ export class World {
     // Si el móvil se queda sin memoria gráfica y pierde el contexto, al recuperarlo los materiales
     // quedan en negro: se recarga la página (la partida está guardada).
     this.engine.onContextRestoredObservable.add(() => location.reload());
-    this.resMax = Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25);
-    this.resMin = Math.min(this.resMax, quality === 'alta' ? 1 : 0.8);
+    this.resMax = Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : quality === 'media' ? 1.5 : 1.25);
+    this.resMin = Math.min(this.resMax, quality === 'alta' ? 1 : quality === 'media' ? 0.9 : 0.8);
     this.resRatio = this.resMax;
     this.engine.setHardwareScalingLevel(1 / this.resRatio);
     const scene = new Scene(this.engine);
     this.scene = scene;
     this.quality = quality;
-    this.texSize = quality === 'alta' ? 512 : 256;
+    this.texSize = quality === 'baja' ? 256 : 512;
     scene.fogMode = Scene.FOGMODE_EXP2;
     scene.fogDensity = 0.0028;
 
@@ -695,6 +696,9 @@ export class World {
   private setupPost() {
     const scene = this.scene;
     const alta = this.quality === 'alta';
+    // 'media' (móviles): el mismo aspecto pero sin texturas de coma flotante (HDR), que en iPhone
+    // gastan mucha memoria y pueden dar manchas negras; bloom más corto.
+    const media = this.quality === 'media';
     // (SSAO2 descartado: el mar transparente no entra en el prepass y lo aclaraba mucho; y cuesta en móvil.)
     const p = new DefaultRenderingPipeline('post', alta, scene, [this.camera]);
     p.fxaaEnabled = true;
@@ -704,12 +708,12 @@ export class World {
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
     ip.contrast = 1.18;
     ip.exposure = 1.15;
-    if (alta) {
+    if (alta || media) {
       p.bloomEnabled = true;
-      p.bloomThreshold = 0.75;
+      p.bloomThreshold = media ? 0.8 : 0.75;
       p.bloomWeight = 0.3;
       // En móvil (pantalla táctil) un desenfoque más corto: se ve casi igual y cuesta la mitad.
-      p.bloomKernel = TOUCH ? 32 : 64;
+      p.bloomKernel = TOUCH || media ? 32 : 64;
       p.bloomScale = 0.5;
       p.sharpenEnabled = true;
       p.sharpen.edgeAmount = 0.22;
@@ -933,7 +937,7 @@ export class World {
     const rockMat = this.rockM;
     // Escollera: varias piedras base (esferas deformadas con caras talladas), instanciadas.
     const bases = [0, 1, 2, 3].map((i) => {
-      const b = noiseRock(s, 'rockBase' + i, 11 + i, { detail: this.quality === 'alta' ? 6 : 4, flat: 0.85 });
+      const b = noiseRock(s, 'rockBase' + i, 11 + i, { detail: this.quality === 'baja' ? 4 : this.quality === 'media' ? 5 : 6, flat: 0.85 });
       b.material = rockMat;
       b.isVisible = false;
       b.receiveShadows = true;

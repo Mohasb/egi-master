@@ -1,6 +1,6 @@
 /**
  * Datos de ejemplo para las pantallas de vista previa («Próximamente»): tripulación, torneos,
- * retos, minijuegos, Mi zona y buzón. Todo inventado: nombres y cifras de muestra, sin personas reales.
+ * minijuegos, Mi zona y buzón. (Retos y Logros ya son reales: src/features.) Todo inventado: nombres y cifras de muestra, sin personas reales.
  * Cada texto va en los dos idiomas: [español, inglés].
  */
 export type Bi = [string, string];
@@ -98,18 +98,6 @@ export const LIVE_BOARD: { name: string; kg: number; n: number; c: string }[] = 
   { name: 'Tú', kg: 1.37, n: 3, c: '#f2b33d' },
 ];
 
-export interface Daily {
-  t: Bi;
-  done: number;
-  goal: number;
-  reward: number;
-}
-export const DAILY: Daily[] = [
-  { t: ['Saca 3 calamares con jibionera naranja', 'Land 3 squid with an orange jig'], done: 2, goal: 3, reward: 120 },
-  { t: ['Suelta una pieza pequeña', 'Release a small one'], done: 0, goal: 1, reward: 80 },
-  { t: ['Pesca en la punta rocosa al anochecer', 'Fish the rocky point at dusk'], done: 0, goal: 1, reward: 150 },
-];
-
 export interface MiniGame {
   id: 'ink' | 'runner' | 'reflex' | 'duel' | 'clean';
   name: Bi;
@@ -135,15 +123,6 @@ export const MAIL: MailItem[] = [
   { t: ['Llega la Tripulación', 'The Crew is coming'], p: ['Clanes, amigos y chat para pescar juntos de todo el mundo.', 'Clans, friends and chat to fish together worldwide.'], date: '12/12', ic: 'crew' },
   { t: ['Torneo de luna llena', 'Full moon tourney'], p: ['La próxima luna llena, gran concurso nocturno con material igualado.', 'Next full moon, a big night contest with equal tackle.'], date: '10/12', ic: 'trophy' },
   { t: ['Nuevo: mapa de la costa', 'New: coast map'], p: ['Ya puedes elegir entre el puerto, la cala y la punta rocosa.', 'You can now choose the harbour, the cove or the rocky point.'], date: '02/12', ic: 'anchor' },
-];
-
-export const ACHIEVEMENTS: { t: Bi; d: Bi }[] = [
-  { t: ['Primera tinta', 'First ink'], d: ['Tu primer calamar', 'Your first squid'] },
-  { t: ['Mano de seda', 'Silk hands'], d: ['10 capturas sin romper', '10 catches, no break-offs'] },
-  { t: ['Guardián del mar', 'Sea guardian'], d: ['Suelta 25 pequeños', 'Release 25 small ones'] },
-  { t: ['Puerto limpio', 'Clean harbour'], d: ['Saca 20 piezas de basura', 'Remove 20 pieces of rubbish'] },
-  { t: ['Cazador nocturno', 'Night hunter'], d: ['50 capturas de noche', '50 catches at night'] },
-  { t: ['El Kraken', 'The Kraken'], d: ['Saca el calamar gigante', 'Land the giant squid'] },
 ];
 
 /** Packs de la futura tienda de perlas (precios de muestra). */

@@ -1343,23 +1343,6 @@
   background: linear-gradient(180deg, #1a3a55, #0e2335);
   border: 2px solid var(--ink);
 }
-.ft-medal span {
-  width: 34px;
-  height: 34px;
-  padding: 5px;
-  border-radius: 50%;
-  color: #6f8796;
-  background: rgba(5, 7, 13, 0.55);
-  border: 2px solid var(--ink);
-}
-.ft-medal.got span {
-  color: #2a1606;
-  background: var(--amber);
-}
-.ft-medal span svg {
-  width: 100%;
-  height: 100%;
-}
 .ft-medal b {
   font-size: 0.72rem;
   font-weight: 900;
@@ -1370,6 +1353,31 @@
   font-weight: 700;
   color: #9fc1d4;
   line-height: 1.15;
+}
+.ft-medal .ft-msvg {
+  width: 46px;
+  height: 56px;
+  margin-bottom: 2px;
+}
+.ft-medal .ft-msvg svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ft-medal.got .ft-msvg {
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.45));
+}
+.ft-medal.locked b {
+  color: #b8cad5;
+}
+.ft-medal.ready {
+  border-color: #f2b33d;
+  box-shadow: 0 0 0 2px rgba(242, 179, 61, 0.35), 0 0 14px rgba(242, 179, 61, 0.35);
+}
+.ft-medal .ft-btn,
+.ft-medal .ft-paid,
+.ft-medal .ft-achp {
+  margin-top: auto;
 }
 .ft-login {
   display: grid;
@@ -1627,4 +1635,192 @@
 }
 .gmenu .plates.next {
   margin-top: 8px;
+}
+
+/* ---- versiones iniciales funcionales (Retos del día, Logros, Personalizar) */
+.ft-dev {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9fc1d4;
+  background: rgba(5, 7, 13, 0.35);
+  border: 1px dashed rgba(159, 193, 212, 0.55);
+  white-space: nowrap;
+}
+.ft-renew .ft-dev {
+  margin-left: 6px;
+}
+.ft-task .ft-rt,
+.ft-chest .ft-rt {
+  gap: 3px;
+}
+.ft-task.done:not(.claimed) {
+  border-color: #f2b33d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 2px rgba(242, 179, 61, 0.3), 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.ft-task.claimed,
+.ft-chest.claimed {
+  opacity: 0.72;
+}
+.ft-task.claimed .ft-tic2 {
+  color: #2a1606;
+  background: linear-gradient(180deg, #8ff0b8, #2f9e62);
+}
+.ft-chest.ready .ft-chestic {
+  animation: ft-wiggle 1.2s ease-in-out infinite;
+}
+@keyframes ft-wiggle {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-8deg) scale(1.06); }
+  40% { transform: rotate(7deg) scale(1.06); }
+  60% { transform: rotate(0); }
+}
+.ft-claim {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 10px;
+  line-height: 1.05;
+}
+.ft-claim .ft-coin {
+  font-size: 0.78rem;
+}
+.ft-medal .ft-claim {
+  flex-direction: row;
+  gap: 4px;
+  padding: 4px 10px;
+}
+.ft-paid {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  color: #8ff0b8;
+}
+.ft-paid svg {
+  width: 20px;
+  height: 20px;
+}
+.ft-paid small {
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.ft-medal .ft-paid {
+  flex-direction: row;
+  gap: 3px;
+}
+.ft-medal .ft-paid svg {
+  width: 14px;
+  height: 14px;
+}
+.ft-achp {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
+}
+.ft-achp .ft-bar {
+  height: 6px;
+}
+.ft-achsum {
+  margin: -4px 0 0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #9fc1d4;
+}
+.ft-achsum b {
+  color: #ffe08a;
+}
+.ft-achs .ft-medal {
+  padding: 8px 4px 7px;
+  min-width: 0;
+}
+.ft-streakn {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #9fc1d4;
+  line-height: 1.25;
+}
+.ft-custom.live .ft-cav {
+  height: auto;
+  min-height: 150px;
+  align-self: stretch;
+}
+.ft-custom.live .ft-cav svg {
+  height: 100%;
+}
+.ft-custom.live .ft-copts {
+  gap: 7px;
+}
+.ft-sws button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c);
+  border: 2px solid var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.ft-sws button.on {
+  box-shadow: 0 0 0 2px var(--amber);
+  transform: scale(1.12);
+}
+.ft-sws button:active {
+  transform: scale(0.9);
+}
+.ft-sws button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.ft-lookreset {
+  align-self: flex-end;
+}
+.ft-looknote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -4px;
+}
+.ft-looknote svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: #9fc1d4;
+}
+.ft-pop {
+  position: fixed;
+  z-index: 99;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -50%);
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: #ffe08a;
+  text-shadow: 0 2px 0 #05070d;
+  pointer-events: none;
+  animation: ft-pop 1.2s ease-out forwards;
+}
+.ft-pop svg {
+  width: 22px;
+  height: 22px;
+}
+@keyframes ft-pop {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.7); }
+  20% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -220%) scale(1); }
 }

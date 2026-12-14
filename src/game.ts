@@ -1,4 +1,5 @@
 import { Vector3, Matrix, MeshBuilder, StandardMaterial, Color3, type Mesh } from '@babylonjs/core';
+import { IS_MOBILE } from './device';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
 import { FishingSession, type SimEvent, type SnagKind } from './sim/fishing';
@@ -611,7 +612,9 @@ export class Game {
         return;
       }
       // Como mucho 60 fps: en pantallas de 90/120 Hz el móvil trabajaría el doble y se calentaría.
-      if (acc < 1000 / 61) return;
+      // En móvil, de fondo (portada y puerto) basta con 30, y con gráficos ligeros siempre 30.
+      const cap = IS_MOBILE && (this.demo || this.save.settings.quality === 'baja') ? 31 : 61;
+      if (acc < 1000 / cap) return;
       const dt = Math.min(0.05, acc / 1000);
       acc = 0;
       this.frame(dt);

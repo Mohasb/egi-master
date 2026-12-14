@@ -5,6 +5,7 @@ import { DEFAULT_LOOK, type AnglerLook } from './render/angler';
 import type { Quality } from './render/world';
 import type { KnowledgeData } from './sim/knowledge';
 import { START_DOBLONES, jigKey, starterBox } from './data/economy';
+import type { AchState, DailyState, FeatStats } from './features/state';
 
 export interface Settings {
   music: boolean;
@@ -43,6 +44,12 @@ export interface SaveData {
   cleaned: number;
   /** Último puesto de pesca elegido. */
   placeId?: string;
+  /** Retos del día en curso (src/features). Partidas viejas: se crea al vuelo. */
+  daily?: DailyState;
+  /** Contadores que no salen de las capturas: sueltas, zonas pescadas (src/features). */
+  fstats?: FeatStats;
+  /** Logros: id → 'got' (conseguido) o 'claimed' (recompensa cobrada). */
+  achievements?: Record<string, AchState>;
 }
 
 function defaults(): SaveData {

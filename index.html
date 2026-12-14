@@ -29,7 +29,7 @@
     <meta name="twitter:title" content="%GAME_NAME%: Leyendas del Calamar" />
     <meta name="twitter:description" content="%GAME_TAGLINE%" />
     <meta name="twitter:image" content="%GAME_URL%og-image.jpg" />
-    <!-- La portada es también la pantalla de carga: se ve desde el primer momento y el resto espera. -->
+    <!-- La entrada (logo y carga) se ve desde el primer momento y el resto espera. -->
     <style>
       html, body { margin: 0; height: 100%; background: #0b1a26; overflow: hidden; }
       body:not(.ready) > :not(#start):not(#loadScreen):not(#scene):not(script) { visibility: hidden; }
@@ -142,7 +142,7 @@
       <div id="catchCard" class="modal hidden"><div class="panel" id="catchPanel"></div></div>
     </div>
 
-    <div id="start" class="screen">
+    <div id="start" class="screen hidden">
       <div class="sx-half sx-shore">
         <div class="sx-ph"><img class="sx-poster" src="./poster-shore.jpg" alt="" /></div>
         <span class="sx-tag" data-en="From the shore">Desde costa</span>
@@ -159,8 +159,8 @@
       </div>
     </div>
 
-    <!-- Pantalla intermedia: solo si se pulsa «¡A Pescar!» antes de que esté todo listo. -->
-    <div id="loadScreen" class="screen hidden">
+    <!-- Entrada: el logo en grande mientras carga; luego, la portada con las demostraciones. -->
+    <div id="loadScreen" class="screen">
       <div class="ls-bg" aria-hidden="true"></div>
       <div class="ls-logo"><h1 class="ls-title"><img src="./brand/logo.svg" alt="%GAME_NAME%" width="1032" height="824" /></h1><span class="hb-ribbon" data-en="Legends of the Squid">Leyendas del Calamar</span></div>
       <div class="ls-tip" id="lsTip" role="button" tabindex="0">
@@ -171,6 +171,7 @@
           <div class="ls-dots" id="lsDots"></div>
         </div>
       </div>
+      <p class="ls-gfx" id="lsGfx" hidden></p>
       <div class="ls-progress">
         <div class="ls-bar"><i id="lsFill"></i></div>
         <p class="ls-step"><span id="lsStep"></span><b id="lsPct">0%</b></p>
@@ -218,12 +219,12 @@
 
       <aside class="hb-side hb-left">
         <button class="hb-side-btn soon" data-feat="tourney"><span class="hb-sic" data-ic="trophy"></span><span data-en="Tourney">Torneo</span><em data-en="Soon">Pronto</em></button>
-        <button class="hb-side-btn soon" data-feat="daily"><span class="hb-sic" data-ic="target"></span><span data-en="Challenges">Retos</span><em data-en="Soon">Pronto</em></button>
-        <button class="hb-side-btn soon" data-feat="arcade"><span class="hb-sic" data-ic="joystick"></span><span data-en="Arcade">Arcade</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn" data-feat="daily"><span class="hb-sic" data-ic="target"></span><span data-en="Challenges">Retos</span><em class="beta" data-en="Beta">Beta</em></button>
+        <button class="hb-side-btn" data-feat="arcade"><span class="hb-sic" data-ic="joystick"></span><span data-en="Arcade">Arcade</span><em class="beta" data-en="Beta">Beta</em></button>
       </aside>
       <aside class="hb-side hb-right">
         <button class="hb-side-btn hb-cap" id="hbCaptainBtn"><span class="hb-sic hb-capface" id="hbCapFace"></span><span data-en="Captain">Capitán</span></button>
-        <button class="hb-side-btn soon" data-feat="zone"><span class="hb-sic" data-ic="pin"></span><span data-en="My area">Mi zona</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn" data-feat="zone"><span class="hb-sic" data-ic="pin"></span><span data-en="My area">Mi zona</span><em class="beta" data-en="Beta">Beta</em></button>
       </aside>
       <div class="hb-say hidden" id="hbSay"><p id="hbSayTxt"></p></div>
 

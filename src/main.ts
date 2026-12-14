@@ -9,14 +9,21 @@ import { BOAT_ART } from './ui/homeArt';
 import { BoatMode } from './boat/BoatMode';
 import { tx, isEn, translateDom, LOCALE } from './i18n';
 import tipsData from './data/tips.json';
-import { texturesReady, startTextureWorkers } from './render/env/textures';
+import { texturesReady, startTextureWorkers, stopTextureWorkers } from './render/env/textures';
 import { initFeatures } from './ui/features';
+import { IS_MOBILE, autoQuality, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
 
 translateDom();
 
 document.title = GAME.name;
 
 const save = loadSave();
+// Calidad gráfica: la elige el juego según el dispositivo (PC altos, móvil medios, móvil justo o red
+// lenta ligeros) hasta que el jugador la cambie a mano en Ajustes. Si el vigilante de fps vio que no
+// tiraba, ligeros. Esto también corrige las partidas guardadas con «altos» en un móvil.
+const auto = autoQuality();
+if (!gfxIsManual()) save.settings.quality = gfxDowngraded() ? 'baja' : auto.quality;
+writeSave(save);
 const audio = new GameAudio();
 const motion = new MotionInput();
 if (save.calibThreshold) motion.threshold = save.calibThreshold;
@@ -213,15 +220,17 @@ function enterGame() {
   else showHome();
 }
 
-// ---- Pantalla intermedia de carga: consejos del capitán y mensajes de lo que se va preparando.
+// ---- Pantalla de entrada: el logo en grande mientras carga, con los consejos del capitán y lo que se
+// va preparando abajo del todo. Las animaciones son solo CSS (transform/opacity) para que sigan
+// moviéndose aunque el hilo principal esté ocupado montando la escena.
 let bootDone = false;
-let wantsIn = false;
 let loadProgress = 0;
 const loadScreen = {
   timer: 0 as number | undefined,
   show() {
     showScreen('loadScreen');
-    boat?.stop();
+    // El lienzo ya con el tamaño de la portada: así no se rehace al cambiar de pantalla.
+    document.body.classList.add('on-start');
     const tips = isEn ? tipsData.tips_en : tipsData.tips;
     const steps = isEn ? tipsData.steps_en : tipsData.steps;
     $('lsCaptain').innerHTML = CAPTAIN;
@@ -262,17 +271,81 @@ const loadScreen = {
     clearInterval(this.timer);
     ($('lsFill') as HTMLElement).style.transform = 'scaleX(1)';
     $('lsPct').textContent = '100%';
-    $('lsStep').textContent = tx('¡Listo! A pescar…', 'Ready! Let\'s fish…');
+    $('lsStep').textContent = tx('¡Listo! Zarpamos…', 'Ready! Setting sail…');
+  },
+  /** Funde la entrada con la portada (los vídeos de demostración y ¡A Pescar!). */
+  leave() {
+    const ls = $('loadScreen');
+    $('start').classList.remove('hidden');
+    document.body.classList.add('on-start');
+    ls.classList.add('ls-out');
+    setTimeout(() => {
+      ls.classList.add('hidden');
+      ls.classList.remove('ls-out');
+      warming = false;
+      updateCovered();
+    }, 650);
   },
 };
+
+/** Aviso del capitán abajo (gráficos ligeros, etc.), con un botón opcional. */
+function notice(html: string, action?: { label: string; run: () => void }, ms = 9000) {
+  document.getElementById('gfxNote')?.remove();
+  const el = document.createElement('div');
+  el.id = 'gfxNote';
+  el.innerHTML = `<span class="gn-cap">${CAPTAIN}</span><p>${html}</p>`;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      action.run();
+    };
+    el.append(b);
+  }
+  el.onclick = () => el.remove();
+  document.body.append(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+/**
+ * Vigilante de fluidez: si el juego va a tirones (menos de ~22 fps dos ratos seguidos de 8 s con la
+ * escena a la vista), se apunta bajar a gráficos ligeros y se ofrece recargar.
+ */
+function watchFps() {
+  if (gfxIsManual() || save.settings.quality === 'baja') return;
+  let frames = 0;
+  let t0 = performance.now();
+  let slow = 0;
+  const tick = () => {
+    const now = performance.now();
+    const covered = document.hidden || document.body.classList.contains('scene-covered') || !$('boatScreen').classList.contains('hidden');
+    if (covered) {
+      frames = 0;
+      t0 = now;
+    } else {
+      frames++;
+      if (now - t0 >= 8000) {
+        const fps = (frames * 1000) / (now - t0);
+        slow = fps < 22 ? slow + 1 : 0;
+        frames = 0;
+        t0 = now;
+        if (slow >= 2) {
+          setGfxDowngraded();
+          notice(tx('Arrr, tu móvil va justo con estos gráficos. Pasamos a <b>gráficos ligeros</b> para que vaya fluido.', 'Arrr, your phone is struggling. Switching to <b>light graphics</b> so it runs smoothly.'), { label: tx('Recargar', 'Reload'), run: () => location.reload() }, 20000);
+          return;
+        }
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 
 $('btnGo').addEventListener('click', () => {
   audio.start();
   void goFullscreen();
-  if (bootDone) return enterGame();
-  if (wantsIn) return;
-  wantsIn = true;
-  loadScreen.show();
+  if (bootDone) enterGame();
 });
 // Puerto: tocar una forma de pesca la elige; ¡A Pescar! sale con la elegida.
 document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
@@ -284,7 +357,7 @@ document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
 $('hbPlay').addEventListener('click', () => {
   void goFullscreen();
   if (homeMode === 'costa') return void startFishing();
-  if (!boat) return openSoon('barco');
+  if (!ensureBoat()) return openSoon('barco');
   showScreen(null);
   game!.suspend();
   $('boatScreen').classList.remove('hidden');
@@ -293,6 +366,24 @@ $('hbPlay').addEventListener('click', () => {
 // Barco: el mismo lienzo se mueve entre la portada, la tarjeta del menú y la pantalla completa (prototipo).
 const boatCanvas = $('boatCanvas') as HTMLCanvasElement;
 let boat: BoatMode | null = null;
+/**
+ * La barca es una segunda escena WebGL. En móvil no se crea hasta que se va a jugar en barco: dos
+ * escenas a la vez son demasiada memoria para un teléfono (en iPhone llegaban a colgarlo).
+ */
+function ensureBoat(): BoatMode | null {
+  if (boat) return boat;
+  try {
+    boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
+    boat.onExit = () => {
+      $('boatScreen').classList.add('hidden');
+      game!.resume();
+      showHome();
+    };
+  } catch {
+    boat = null;
+  }
+  return boat;
+}
 function boatTo(where: 'start' | 'home' | 'play') {
   if (!boat) return;
   // En el puerto la tarjeta del barco es una imagen fija: dos escenas WebGL a la vez en un móvil
@@ -313,12 +404,16 @@ $('soonX').innerHTML = ICON.close;
 $('homeBoatArt').innerHTML = '<img src="./poster-boat.jpg" alt="" />';
 
 // Pantallas opacas: mientras se ven, el puerto 3D no se dibuja (el lienzo conserva la última imagen).
+// (Mientras la entrada se despide, se deja pintar detrás para calentar la escena: «warming».)
+let warming = false;
+const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+function updateCovered() {
+  document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden') && !(warming && e.id === 'loadScreen')));
+}
 {
-  const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
-  const check = () => document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden')));
-  const mo = new MutationObserver(check);
+  const mo = new MutationObserver(updateCovered);
   for (const e of covers) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
-  check();
+  updateCovered();
 }
 $('soonPop').addEventListener('click', (e) => {
   if (e.target === $('soonPop')) $('soonPop').classList.add('hidden');
@@ -341,13 +436,21 @@ $('hbCapFace').innerHTML = CAPTAIN;
 }
 
 /**
- * Arranque. La portada ya se ve (es la pantalla de carga): se monta el puerto y la barca, y cada
- * mitad aparece cuando su escena está lista. El botón se activa cuando se puede jugar.
+ * Arranque. Primero la entrada (logo y consejos); se monta el puerto detrás y, cuando está listo y
+ * pintado, se pasa a la portada con las demostraciones. La barca en vivo solo en PC y después del
+ * puerto (nunca las dos escenas montándose a la vez); en móvil, imagen fija hasta que se juegue.
  */
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 async function boot() {
   const startEl = $('start');
   $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
+  loadScreen.show();
+  if (!gfxIsManual() && save.settings.quality === 'baja') {
+    $('lsGfx').innerHTML = auto.reason === 'red'
+      ? tx('Conexión lenta: jugarás con <b>gráficos ligeros</b> hasta que mejore.', 'Slow connection: you will play with <b>light graphics</b> until it improves.')
+      : tx('Tu dispositivo va justo: jugarás con <b>gráficos ligeros</b>. Puedes cambiarlo en Ajustes.', 'Your device is a bit slow: you will play with <b>light graphics</b>. You can change it in Settings.');
+    $('lsGfx').hidden = false;
+  }
   startTextureWorkers();
   await nextFrame();
   await nextFrame();
@@ -361,25 +464,6 @@ async function boot() {
   // Modo depuración: ?debug expone el juego en la consola (window.game).
   if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown as { game: Game }).game = game;
   await nextFrame();
-  // Barca.
-  try {
-    boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
-    performance.mark('boot:boat1');
-    boat.onExit = () => {
-      $('boatScreen').classList.add('hidden');
-      game!.resume();
-      showHome();
-    };
-    boat.start();
-    document.body.classList.add('boat-live');
-    void boat.whenReady().then(() => {
-      performance.mark('boot:boatReady');
-      startEl.classList.add('boat-ready');
-    });
-  } catch {
-    boat = null;
-    startEl.classList.add('boat-ready');
-  }
   loadProgress = 0.55;
   await Promise.all([
     game.world.whenReady().then(() => {
@@ -391,15 +475,28 @@ async function boot() {
       loadProgress += 0.2;
     }),
   ]);
-  // Un par de fotogramas más para que lo recién subido (texturas) ya esté pintado.
-  await nextFrame();
-  await nextFrame();
+  stopTextureWorkers();
+  // Se deja pintar el puerto detrás de la entrada unos fotogramas (sombreadores y texturas ya en la
+  // GPU) para que al aparecer no dé tirones.
+  warming = true;
+  updateCovered();
+  for (let i = 0; i < 4; i++) await nextFrame();
+  loadScreen.finish();
+  await new Promise((r) => setTimeout(r, 350));
   document.body.classList.add('ready');
   startEl.classList.add('shore-ready');
   bootDone = true;
-  if (wantsIn) {
-    loadScreen.finish();
-    setTimeout(enterGame, 450);
+  loadScreen.leave();
+  watchFps();
+  // Barca en vivo en la portada: solo en PC, y una vez el puerto ya está montado.
+  if (!IS_MOBILE) {
+    await nextFrame();
+    const b = ensureBoat();
+    if (b && !startEl.classList.contains('hidden')) {
+      boatTo('start');
+      document.body.classList.add('boat-live');
+      void b.whenReady().then(() => startEl.classList.add('boat-ready'));
+    }
   }
 }
 // Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
