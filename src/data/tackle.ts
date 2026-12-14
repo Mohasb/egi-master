@@ -41,7 +41,7 @@ export interface Jig {
 }
 
 /** Para publicar sin marcas reales: rellena y activa USE_BRAND_ALIASES. */
-export const USE_BRAND_ALIASES = false;
+export const USE_BRAND_ALIASES = true;
 export const BRAND_ALIASES: Record<string, string> = {
   Yamashita: 'Yamashito',
   Shimano: 'Shinamo',

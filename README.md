@@ -4,7 +4,7 @@ Juego de pesca de cefalópodos del Mediterráneo (egging) para móvil. Web prime
 
 > El nombre es provisional: se cambia **solo** en `game.config.json` (título, pantalla de inicio, manifiesto PWA y nombre del mentor).
 
-**Jugar:** https://mohasb.github.io/tintazo/ (mejor en el móvil; en iPhone, Compartir → «Añadir a pantalla de inicio» para pantalla completa). Cada push a `main` se publica solo con GitHub Actions.
+**Jugar:** https://mohasb.github.io/egi-master/ (mejor en el móvil; en iPhone, Compartir → «Añadir a pantalla de inicio» para pantalla completa). Cada push a `main` se publica solo con GitHub Actions.
 
 ## Arrancar
 
