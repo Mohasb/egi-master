@@ -105,6 +105,9 @@ void main() {
   gl_Position = viewProjection * wp;
 }`;
 
+/** Móvil o tableta (puntero táctil): algunos efectos se abaratan sin que se note. */
+const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
 const SEA_FS = `
 precision highp float;
 varying vec3 vWorld;
@@ -160,7 +163,7 @@ void main() {
   float fade = 1.0 / (1.0 + dist * 0.04);
   vec2 rg = ripples(vWorld.xz, time, fade) * (0.55 + 0.45 * fade);
   vec3 n = normalize(normalize(vNormal) + vec3(-rg.x, 0.0, -rg.y) * 0.5);
-  float ndv = max(dot(n, v), 0.0);
+  float ndv = clamp(dot(n, v), 0.0, 1.0);
   float fres = clamp(0.02 + 0.98 * pow(1.0 - ndv, 5.0), 0.0, 1.0);
   fres = clamp(mix(fres, pow(1.0 - ndv, 3.0) * 0.9 + 0.05, 0.5), 0.0, 1.0);
   vec3 rdir = reflect(-v, n);
@@ -233,6 +236,8 @@ void main() {
   // De día y con agua clara se intuye el fondo (más cerca, más transparente).
   float a = 1.0 - transp * (1.0 - fres * 0.8) * exp(-dist * 0.011);
   a = max(a, fz * 0.9);
+  // Sin NaN ni valores enormes: en GPUs de móvil un NaN se extiende con el bloom en manchas negras.
+  col = clamp(col, 0.0, 32.0);
   gl_FragColor = vec4(col, clamp(a, 0.12, 1.0));
 }`;
 
@@ -492,7 +497,12 @@ export class World {
   fogColor = new Color3(0.6, 0.7, 0.8);
 
   constructor(canvas: HTMLCanvasElement, public spot: Spot, quality: Quality) {
-    this.engine = new Engine(canvas, true, { stencil: true, powerPreference: 'high-performance' }, true);
+    // Sin MSAA en el lienzo (el posproceso ya hace FXAA: serían dos antialias) ni stencil (no se usa):
+    // menos memoria y menos trabajo, y se evitan rutas de MSAA problemáticas en iPhone.
+    this.engine = new Engine(canvas, false, { stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false }, true);
+    // Si el móvil se queda sin memoria gráfica y pierde el contexto, al recuperarlo los materiales
+    // quedan en negro: se recarga la página (la partida está guardada).
+    this.engine.onContextRestoredObservable.add(() => location.reload());
     this.resMax = Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : 1.25);
     this.resMin = Math.min(this.resMax, quality === 'alta' ? 1 : 0.8);
     this.resRatio = this.resMax;
@@ -518,7 +528,7 @@ export class World {
     scene.blockMaterialDirtyMechanism = true;
     this.setupPost();
 
-    this.glow = new GlowLayer('glow', scene, { blurKernelSize: 32 });
+    this.glow = new GlowLayer('glow', scene, { blurKernelSize: 32, mainTextureRatio: TOUCH ? 0.35 : 0.5 });
     this.glow.intensity = 0.8;
 
     // Cielo.
@@ -698,7 +708,8 @@ export class World {
       p.bloomEnabled = true;
       p.bloomThreshold = 0.75;
       p.bloomWeight = 0.3;
-      p.bloomKernel = 64;
+      // En móvil (pantalla táctil) un desenfoque más corto: se ve casi igual y cuesta la mitad.
+      p.bloomKernel = TOUCH ? 32 : 64;
       p.bloomScale = 0.5;
       p.sharpenEnabled = true;
       p.sharpen.edgeAmount = 0.22;
@@ -1510,9 +1521,12 @@ export class World {
   private resN = 0;
   private resPrev: { ratio: number; fps: number } | null = null;
   private adaptResolution(dt: number) {
+    // Los primeros segundos (shaders y texturas aún subiéndose) no cuentan: bajarían la resolución
+    // sin motivo. Cada cambio rehace los render targets, así que se mide en tramos largos.
+    if (this.t < 6) return;
     this.resT += dt;
     this.resN++;
-    if (this.resT < 2) return;
+    if (this.resT < 3) return;
     const fps = this.resN / this.resT;
     this.resT = 0;
     this.resN = 0;

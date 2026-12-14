@@ -203,11 +203,12 @@
 
     <div id="home" class="screen hidden">
       <header class="hb-top">
-        <button class="hb-profile" id="hbProfile" data-home="cuaderno" aria-label="Reputación" data-en-title="Reputation">
+        <button class="hb-profile" id="hbProfile" data-feat="profile" aria-label="Perfil" data-en-title="Profile">
           <span class="hb-ring" id="hbRing"><b id="hbRep">50</b></span>
           <span class="hb-who"><b id="hbTitle"></b><small data-en="Reputation">Reputación</small></span>
         </button>
         <button class="hb-coins" id="hbCoins" data-home="tienda"><span class="hb-coin" id="hbCoinIc"></span><b id="hbCoinVal">0</b><i class="hb-plus" id="hbPlus"></i></button>
+        <button class="hb-icon hb-mail" id="hbMail" data-feat="mail" aria-label="Buzón" data-en-title="Mailbox"><span data-ic="mail"></span><i class="hb-dot hidden" id="hbMailDot"></i></button>
         <button class="hb-icon" id="hbGear" data-home="opciones" aria-label="Ajustes" data-en-title="Settings"></button>
       </header>
 
@@ -216,11 +217,13 @@
       </div>
 
       <aside class="hb-side hb-left">
-        <button class="hb-side-btn soon" data-soon="torneo"><span class="hb-sic" data-ic="trophy"></span><span data-en="Tourney">Torneo</span><em data-en="Soon">Pronto</em></button>
-        <button class="hb-side-btn soon" data-soon="retos"><span class="hb-sic" data-ic="target"></span><span data-en="Challenges">Retos</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn soon" data-feat="tourney"><span class="hb-sic" data-ic="trophy"></span><span data-en="Tourney">Torneo</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn soon" data-feat="daily"><span class="hb-sic" data-ic="target"></span><span data-en="Challenges">Retos</span><em data-en="Soon">Pronto</em></button>
+        <button class="hb-side-btn soon" data-feat="arcade"><span class="hb-sic" data-ic="joystick"></span><span data-en="Arcade">Arcade</span><em data-en="Soon">Pronto</em></button>
       </aside>
       <aside class="hb-side hb-right">
         <button class="hb-side-btn hb-cap" id="hbCaptainBtn"><span class="hb-sic hb-capface" id="hbCapFace"></span><span data-en="Captain">Capitán</span></button>
+        <button class="hb-side-btn soon" data-feat="zone"><span class="hb-sic" data-ic="pin"></span><span data-en="My area">Mi zona</span><em data-en="Soon">Pronto</em></button>
       </aside>
       <div class="hb-say hidden" id="hbSay"><p id="hbSayTxt"></p></div>
 
@@ -243,7 +246,7 @@
         <button class="hb-tab" data-home="tienda"><span class="hb-tic" data-ic="shop"></span><span data-en="Shop">Tienda</span></button>
         <button class="hb-tab" data-home="caja"><span class="hb-tic" data-ic="chest"></span><span data-en="Tackle">Caja</span></button>
         <button class="hb-tab on" id="hbHarbour" aria-current="page"><span class="hb-tic" data-ic="anchor"></span><span data-en="Harbour">Puerto</span></button>
-        <button class="hb-tab locked" data-soon="tripulacion"><span class="hb-tic" data-ic="crew"></span><span data-en="Crew">Tripulación</span><i class="hb-lock" data-ic="lock"></i></button>
+        <button class="hb-tab locked" data-feat="crew"><span class="hb-tic" data-ic="crew"></span><span data-en="Crew">Tripulación</span><i class="hb-lock" data-ic="lock"></i></button>
         <button class="hb-tab" data-home="cuaderno"><span class="hb-tic" data-ic="book"></span><span data-en="Logbook">Cuaderno</span></button>
       </nav>
     </div>
@@ -258,6 +261,8 @@
         <button id="cmGo" class="cta" data-en="Fish here">Pescar aquí</button>
       </div>
     </div>
+
+    <div id="feat" class="screen hidden" role="dialog" aria-modal="true"></div>
 
     <div id="soonPop" class="modal hidden">
       <div class="panel soon-panel">

@@ -6,7 +6,9 @@ import type { Catch } from '../sim/fishing';
 import { GAME } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
-import { CAPTAIN, COIN, ICON } from './icons';
+import { CAPTAIN, COIN, ICON, PEARL } from './icons';
+import { installState, promptInstall } from './install';
+import { PEARL_PACKS } from '../data/features';
 import '../styles/menu.css';
 import { TRASH, catchReward, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
 import type { SpeciesId } from '../data/species';
@@ -236,7 +238,10 @@ export class Menu {
             .join('')}</div>`,
         )
         .join('')}
-      <p class="legal">${tx("Más adelante también se podrán conseguir con dinero real.", "Later on they will also be available for real money.")}</p>`;
+      <h3>${tx('Tienda de perlas', 'Pearl shop')}<span class="soon-tag">${tx('Próximamente', 'Coming soon')}</span></h3>
+      <p class="legal">${tx('Las <b>perlas</b> serán la moneda especial: ropa para tu pescador, colores de starlite y pases de temporada. Nada que dé ventaja al pescar y sin anuncios que molesten.', '<b>Pearls</b> will be the special currency: clothes for your angler, starlite colours and season passes. Nothing that gives an edge when fishing, and no annoying ads.')}</p>
+      <div class="pearls" aria-hidden="true">${PEARL_PACKS.map((p, i) => `<div class="pearl">${p.tag ? `<em>${tx(p.tag[0], p.tag[1])}</em>` : ''}<span class="pl-ic">${PEARL.repeat(i + 1)}</span><b>${p.n.toLocaleString(LOCALE)}</b><small>${p.price}</small></div>`).join('')}</div>
+      <ul class="pearl-perks"><li>${tx('Pase de temporada con premios cada semana', 'Season pass with weekly rewards')}</li><li>${tx('Sin anuncios para siempre', 'No ads, forever')}</li></ul>`;
     body.querySelectorAll<HTMLButtonElement>('[data-shopcolor]').forEach((b) =>
       b.addEventListener('click', () => {
         const { jigId, colorIdx } = parseKey(b.dataset.shopcolor!);
@@ -296,6 +301,31 @@ export class Menu {
         ${sw('vibration', tx('Vibración en las picadas', 'Vibrate on bites'), st.vibration)}
       </section>
       <section class="opt-card">
+        <h3>${tx('Cuenta y app', 'Account and app')}</h3>
+        ${(() => {
+          const ins = installState();
+          const right =
+            ins === 'installed'
+              ? `<button class="install-btn" disabled>${tx('Instalada', 'Installed')}</button>`
+              : ins === 'ready'
+                ? `<button class="install-btn" id="btnInstall">${tx('Instalar', 'Install')}</button>`
+                : `<span class="soon-tag">${tx('Desde el navegador', 'From the browser')}</span>`;
+          const help =
+            ins === 'ios'
+              ? tx('En iPhone: toca <b>Compartir</b> y luego <b>Añadir a pantalla de inicio</b>.', 'On iPhone: tap <b>Share</b> and then <b>Add to Home Screen</b>.')
+              : ins === 'installed'
+                ? tx('Ya la tienes en la pantalla de inicio. ¡Arrr!', 'It is already on your home screen. Arrr!')
+                : ins === 'ready'
+                  ? tx('Pantalla completa y un icono en tu móvil, sin pasar por la tienda.', 'Full screen and an icon on your phone, no app store needed.')
+                  : tx('Abre el menú del navegador y elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.', 'Open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.');
+          return `<div class="opt-row"><span class="opt-ic">${ICON.install}${tx('Instalar como app', 'Install as app')}</span>${right}</div><p class="opt-help">${help}</p>`;
+        })()}
+        <div class="opt-row off"><span class="opt-ic">${ICON.cloud}${tx('Cuenta y nube', 'Account and cloud')}</span><span class="soon-tag">${tx('Próximamente', 'Coming soon')}</span></div>
+        <p class="opt-help">${tx('Ahora la partida se guarda solo en este dispositivo.', 'Your game is saved on this device only for now.')}</p>
+        <label class="sw-row off"><span class="opt-ic">${ICON.bell}${tx('Notificaciones', 'Notifications')}<span class="soon-tag">${tx('Pronto', 'Soon')}</span></span><button class="switch" disabled aria-pressed="false"><i></i></button></label>
+        <p class="opt-help">${tx('Avisos de torneos, retos nuevos y cuando entran los calamares en tu zona.', 'Alerts for tourneys, new challenges and when squid are biting in your area.')}</p>
+      </section>
+      <section class="opt-card">
         <h3>${tx("Ayuda", "Help")}</h3>
         <button id="btnTut" class="small ghost wide">${tx("Repetir el tutorial", "Replay the tutorial")}</button>
       </section>
@@ -326,8 +356,17 @@ export class Menu {
         this.changed();
       }),
     );
+    body.querySelector('#btnInstall')?.addEventListener('click', () => void promptInstall().then(() => this.render()));
     body.querySelector('#btnCalib')?.addEventListener('click', () => (this.close(), this.a.onRecalibrate()));
     body.querySelector('#btnTut')!.addEventListener('click', () => (this.close(), this.a.onRestartTutorial()));
+  }
+
+  /** Especies que vendrán (sepia y pulpo): lámina en negro con «Próximamente». */
+  private nextPlates() {
+    const ids: SpeciesId[] = ['sepia', 'octopus'];
+    return `<h3>${tx('Por descubrir', 'Yet to discover')}</h3><div class="plates next">${ids
+      .map((id) => `<div class="plate locked">${speciesArt(id)}<b>${SPECIES[id].common}</b><i>${SPECIES[id].latin}</i><small>${tx('Playa Larga · a fondo', 'Playa Larga · bottom fishing')}</small><span class="soon-tag">${tx('Pronto', 'Soon')}</span></div>`)
+      .join('')}</div>`;
   }
 
   private renderLog(body: HTMLElement) {
@@ -339,7 +378,7 @@ export class Menu {
         <div class="me-cap">${CAPTAIN}</div>
         <div class="me-say"><b>${who}</b><p>${tx('¡Este cuaderno está más vacío que la bodega de un pirata sin suerte! Lanza la jibionera y aquí apuntaremos cada calamar: especie, peso y dónde picó.', 'This logbook is emptier than an unlucky pirate\'s hold! Cast your jig and we will note every squid here: species, weight and where it bit.')}</p></div>
         ${sv.cleaned ? `<div class="me-clean">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</div>` : ''}
-      </div>`;
+      </div>${this.nextPlates()}`;
       return;
     }
     const best = c.reduce((a, b) => (b.weightG > a.weightG ? b : a));
@@ -359,6 +398,7 @@ export class Menu {
           return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · ${tx('récord', 'record')} ${top.weightG} g</small></div>`;
         })
         .join('')}</div>
+      ${this.nextPlates()}
       <div class="log">${[...c]
         .reverse()
         .slice(0, 60)

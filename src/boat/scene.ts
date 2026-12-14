@@ -79,7 +79,7 @@ void main() {
   // Cáusticas suaves en lo somero.
   float ca = sin(p.x * 1.3 + time * 0.9 + sin(p.y * 1.1)) * sin(p.y * 1.5 - time * 0.7 + sin(p.x * 0.9));
   col += vec3(0.9, 1.0, 0.95) * pow(max(ca, 0.0), 3.0) * 0.18 * (1.0 - smoothstep(0.5, 6.0, d));
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
   col = mix(col, skyCol, fres * 0.55);
   vec3 r = reflect(-sunDir, n);
   float sp = pow(max(dot(r, v), 0.0), 160.0);
@@ -98,6 +98,7 @@ void main() {
   col = mix(col, fogCol, clamp(f, 0.0, 1.0));
   // Con el postproceso activo, los materiales salen en lineal: aquí también.
   col = mix(col, pow(col, vec3(2.2)), toLinear);
+  col = clamp(col, 0.0, 32.0);
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -139,6 +140,7 @@ export class BoatScene {
 
   constructor(canvas: HTMLCanvasElement, quality: 'alta' | 'baja', light: boolean) {
     this.engine = new Engine(canvas, true, { stencil: false, powerPreference: light ? 'low-power' : 'high-performance', preserveDrawingBuffer: false }, true);
+    this.engine.onContextRestoredObservable.add(() => location.reload());
     const dpr = window.devicePixelRatio || 1;
     this.engine.setHardwareScalingLevel(1 / Math.min(dpr, light ? 1 : quality === 'alta' ? 2 : 1.5));
     const scene = new Scene(this.engine);

@@ -38,7 +38,46 @@ export const ICON = {
   /** Candado. */
   lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/>'),
   plus: svg('<path d="M12 6v12M6 12h12"/>'),
+  /** Buzón (novedades). */
+  mail: svg('<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7l8.5 6.5L20.5 7"/>'),
+  /** Mando (minijuegos arcade). */
+  joystick: svg('<path d="M6.5 8.5h11a4 4 0 0 1 3.9 4.9l-1 4.3a2.4 2.4 0 0 1-4.2.9L14.5 16h-5l-1.7 2.6a2.4 2.4 0 0 1-4.2-.9l-1-4.3a4 4 0 0 1 3.9-4.9z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="16" cy="11.5" r="0.6"/><circle cx="17.5" cy="13.5" r="0.6"/>'),
+  /** Chincheta de mapa (Mi zona). */
+  pin: svg('<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),
+  /** Bocadillo (chat). */
+  chat: svg('<path d="M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17h-1A1.5 1.5 0 0 1 3 15.5V7a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M7.5 10h9M7.5 13h5.5"/>'),
+  /** Mundo (ranking mundial). */
+  globe: svg('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/>'),
+  /** Bandera (clan). */
+  flag: svg('<path d="M5.5 21V4M5.5 4.5h11l-2.2 3.8 2.2 3.7h-11"/>'),
+  /** Medalla (logros). */
+  medal: svg('<path d="M8 3.5l2.5 5M16 3.5l-2.5 5"/><circle cx="12" cy="14.5" r="5.5"/><path d="M12 11.8l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z"/>'),
+  /** Persona (perfil). */
+  user: svg('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c0-4.2 3.4-7 7.5-7s7.5 2.8 7.5 7"/>'),
+  /** Nube (guardado en la nube). */
+  cloud: svg('<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.3 4.6 4.6 0 0 0 7 18.5z"/><path d="M12 15.5v-4M10 13l2-2 2 2"/>'),
+  /** Campana (notificaciones). */
+  bell: svg('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
+  /** Descargar (instalar como app). */
+  install: svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7.5M9 11.8l3 3 3-3M10.5 18.5h3"/>'),
+  /** Camiseta (personalizar). */
+  shirt: svg('<path d="M8.5 3.5L3.5 6.5l2 4 2-1v11h9v-11l2 1 2-4-5-3c-.4 1.5-1.8 2.5-3.5 2.5S8.9 5 8.5 3.5z"/>'),
+  /** Calendario. */
+  calendar: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>'),
+  /** Ola (mareas, sitios). */
+  wave: svg('<path d="M2.5 9c2 0 2-1.8 4-1.8s2 1.8 4 1.8 2-1.8 4-1.8 2 1.8 4 1.8 2-1.8 3-1.8M2.5 14c2 0 2-1.8 4-1.8s2 1.8 4 1.8 2-1.8 4-1.8 2 1.8 4 1.8 2-1.8 3-1.8M2.5 19c2 0 2-1.8 4-1.8s2 1.8 4 1.8 2-1.8 4-1.8 2 1.8 4 1.8 2-1.8 3-1.8"/>'),
+  /** Viento. */
+  wind: svg('<path d="M3 9h11.5a2.8 2.8 0 1 0-2.8-2.8M3 13.5h15.5a2.8 2.8 0 1 1-2.8 2.8M3 18h7"/>'),
+  /** Rayo (en vivo / relámpago). */
+  bolt: svg('<path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z"/>'),
+  /** Regalo. */
+  gift: svg('<rect x="3.5" y="9" width="17" height="4" rx="1"/><path d="M5 13v7.5h14V13M12 9v11.5M12 9c-1.5-3-5.5-4-5.5-1.5S10 9 12 9zM12 9c1.5-3 5.5-4 5.5-1.5S14 9 12 9z"/>'),
+  /** Enviar (chat). */
+  send: svg('<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>'),
 };
+
+/** Perla (moneda premium de la futura tienda de perlas). */
+export const PEARL = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12.5" r="8.5" fill="#e9e4f6" stroke="#5b4f7a" stroke-width="1.6"/><circle cx="12" cy="12.5" r="8.5" fill="url(#pearlG)" opacity="0.6"/><defs><radialGradient id="pearlG" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#ffffff"/><stop offset="0.6" stop-color="#cfc4ea"/><stop offset="1" stop-color="#9f8fcf"/></radialGradient></defs><ellipse cx="9.2" cy="9.2" rx="2.6" ry="1.7" fill="#fff" opacity="0.9" transform="rotate(-35 9.2 9.2)"/></svg>`;
 
 /** Doblón de oro (moneda pirata). */
 export const COIN = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#f2b632" stroke="#8a5a12" stroke-width="1.6"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#b8801c" stroke-width="1.4"/><path d="M12 7.6v8.8M7.6 12h8.8" stroke="#8a5a12" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="#ffe08a"/><path d="M6 7.5a8 8 0 0 1 3-2.4" stroke="#fff3c4" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>`;

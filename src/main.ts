@@ -10,6 +10,7 @@ import { BoatMode } from './boat/BoatMode';
 import { tx, isEn, translateDom, LOCALE } from './i18n';
 import tipsData from './data/tips.json';
 import { texturesReady, startTextureWorkers } from './render/env/textures';
+import { initFeatures } from './ui/features';
 
 translateDom();
 
@@ -220,6 +221,7 @@ const loadScreen = {
   timer: 0 as number | undefined,
   show() {
     showScreen('loadScreen');
+    boat?.stop();
     const tips = isEn ? tipsData.tips_en : tipsData.tips;
     const steps = isEn ? tipsData.steps_en : tipsData.steps;
     $('lsCaptain').innerHTML = CAPTAIN;
@@ -293,7 +295,14 @@ const boatCanvas = $('boatCanvas') as HTMLCanvasElement;
 let boat: BoatMode | null = null;
 function boatTo(where: 'start' | 'home' | 'play') {
   if (!boat) return;
-  const host = where === 'start' ? document.querySelector('.sx-boat')! : where === 'home' ? $('homeBoatArt') : $('boatScreen');
+  // En el puerto la tarjeta del barco es una imagen fija: dos escenas WebGL a la vez en un móvil
+  // son lentas y, en iPhone, pueden perder el contexto (lienzo en negro).
+  if (where === 'home') {
+    boat.setAttract(true); // oculta el HUD del barco (joystick incluido)
+    boat.stop();
+    return;
+  }
+  const host = where === 'start' ? document.querySelector('.sx-boat')! : $('boatScreen');
   host.prepend(boatCanvas);
   boat.setAttract(where !== 'play');
   boat.start();
@@ -301,6 +310,16 @@ function boatTo(where: 'start' | 'home' | 'play') {
 $('soonOk').addEventListener('click', () => $('soonPop').classList.add('hidden'));
 $('soonX').addEventListener('click', () => $('soonPop').classList.add('hidden'));
 $('soonX').innerHTML = ICON.close;
+$('homeBoatArt').innerHTML = '<img src="./poster-boat.jpg" alt="" />';
+
+// Pantallas opacas: mientras se ven, el puerto 3D no se dibuja (el lienzo conserva la última imagen).
+{
+  const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+  const check = () => document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden')));
+  const mo = new MutationObserver(check);
+  for (const e of covers) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
+  check();
+}
 $('soonPop').addEventListener('click', (e) => {
   if (e.target === $('soonPop')) $('soonPop').classList.add('hidden');
 });
@@ -359,7 +378,6 @@ async function boot() {
     });
   } catch {
     boat = null;
-    $('homeBoatArt').innerHTML = BOAT_ART;
     startEl.classList.add('boat-ready');
   }
   loadProgress = 0.55;
@@ -384,4 +402,6 @@ async function boot() {
     setTimeout(enterGame, 450);
   }
 }
+// Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
+initFeatures({ save, stats: () => game?.stats ?? null, openMenu: (tab) => game?.openMenu(tab, true) });
 void boot();

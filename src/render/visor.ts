@@ -28,9 +28,22 @@ export class VisorView {
   private t = 0;
   private camX = 10;
   private camY = 2;
+  /** Tamaño en CSS px, leído con ResizeObserver: leer clientWidth cada fotograma fuerza un recálculo del diseño. */
+  private cssW = 0;
+  private cssH = 0;
+  /** El visor se dibuja a 30 fps como mucho: ahorra CPU y no se nota. */
+  private acc = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
+    this.cssW = canvas.clientWidth;
+    this.cssH = canvas.clientHeight;
+    if (typeof ResizeObserver !== 'undefined')
+      new ResizeObserver((ents) => {
+        const r = ents[0].contentRect;
+        this.cssW = r.width;
+        this.cssH = r.height;
+      }).observe(canvas);
     const r = new Rng(77);
     for (let i = 0; i < 40; i++) this.bait.push({ x: r.range(3, 15), y: r.range(0.5, 3), vx: 0, vy: 0 });
     for (let i = 0; i < 50; i++) this.snow.push({ x: r.next(), y: r.next(), s: r.range(0.5, 1.8) });
@@ -38,8 +51,8 @@ export class VisorView {
 
   private resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.round(this.canvas.clientWidth * dpr);
-    const h = Math.round(this.canvas.clientHeight * dpr);
+    const w = Math.round(this.cssW * dpr);
+    const h = Math.round(this.cssH * dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -51,6 +64,10 @@ export class VisorView {
   }
 
   draw(dt: number, s: FishingSession, k: Knowledge) {
+    this.acc += dt;
+    if (this.acc < 1 / 31 || this.cssW === 0) return;
+    dt = Math.min(0.1, this.acc);
+    this.acc = 0;
     this.resize();
     this.t += dt;
     const W = this.canvas.width;

@@ -176,13 +176,11 @@ export class BoatMode {
     if (!this.running) return;
     // Sin tamaño, oculta o fuera de pantalla: no se pinta (ni se gasta batería).
     if (!this.sized || !this.visible || document.hidden || !this.canvas.isConnected) return;
-    if (this.attract) {
-      // Portada: unos 30 FPS bastan.
-      this.acc += dt;
-      if (this.acc < 1 / 31) return;
-      dt = Math.min(0.1, this.acc);
-      this.acc = 0;
-    }
+    // Portada: unos 30 FPS bastan. Jugando, 60 como mucho (en pantallas de 120 Hz sobra).
+    this.acc += dt;
+    if (this.acc < (this.attract ? 1 / 31 : 1 / 61)) return;
+    dt = Math.min(0.1, this.acc);
+    this.acc = 0;
     this.step(dt);
     const cam: CamMode = this.attract ? 'attract' : this.mode === 'anchor' ? 'anchor' : 'sail';
     this.bs.update(dt, this.pose, cam, this.snapCam);

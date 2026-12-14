@@ -595,11 +595,25 @@ export class Game {
   start() {
     const engine = this.world.engine;
     void this.world.whenReady();
+    let last = performance.now();
+    let acc = 0;
     engine.runRenderLoop(() => {
       // Mientras carga (detrás de la cortina de la portada) no se dibuja: así los shaders y las
       // texturas se preparan antes, sin pelearse con fotogramas que nadie ve.
+      const now = performance.now();
+      acc += now - last;
+      last = now;
       if (!this.world.ready) return;
-      const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+      // Tapado por una pantalla opaca (mapa, selector de puesto, carga): el lienzo conserva la
+      // última imagen y no se gasta nada.
+      if (document.body.classList.contains('scene-covered')) {
+        acc = 0;
+        return;
+      }
+      // Como mucho 60 fps: en pantallas de 90/120 Hz el móvil trabajaría el doble y se calentaría.
+      if (acc < 1000 / 61) return;
+      const dt = Math.min(0.05, acc / 1000);
+      acc = 0;
       this.frame(dt);
       this.world.render();
     });

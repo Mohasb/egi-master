@@ -1070,8 +1070,10 @@ export class Angler {
       const c = this.root.getAbsolutePosition();
       const r = 3;
       const vis = cam.isInFrustum({ isInFrustum: (pl) => pl.every((p) => p.dotCoordinate(c.add(new Vector3(0, 1, 0))) > -r), isCompletelyInFrustum: () => false });
-      const far = Vector3.DistanceSquared(c, cam.globalPosition) > 30 * 30;
-      pose = vis && (!far || this.frameN % 3 === 0);
+      // Cerca (el propio pescador) cada fotograma; a media distancia uno de cada dos; lejos, uno de cada tres.
+      const d2 = Vector3.DistanceSquared(c, cam.globalPosition);
+      const every = d2 < 12 * 12 ? 1 : d2 < 30 * 30 ? 2 : 3;
+      pose = vis && this.frameN % every === 0;
     }
     if (pose) this.poseLegs();
     this.root.rotation.y = this.yaw;
