@@ -50,6 +50,8 @@ export interface SaveData {
   fstats?: FeatStats;
   /** Logros: id → 'got' (conseguido) o 'claimed' (recompensa cobrada). */
   achievements?: Record<string, AchState>;
+  /** Cuándo se guardó por última vez (ms). Sirve para decidir entre la partida local y la de la nube. */
+  savedAt?: number;
 }
 
 function defaults(): SaveData {
@@ -93,9 +95,12 @@ export function loadSave(): SaveData {
 }
 
 export function writeSave(s: SaveData) {
+  s.savedAt = Date.now();
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ ...s, catches: s.catches.slice(-300) }));
   } catch {
     /* almacenamiento lleno o modo privado: se juega sin guardar */
   }
+  // Aviso para la copia en la nube (src/cloud/sync.ts), si hay sesión.
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('save-written'));
 }

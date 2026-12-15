@@ -166,6 +166,7 @@ export class Features {
       this.close();
       this.o.openMenu('cuaderno');
     });
+    body.querySelector('[data-account]')?.addEventListener('click', () => void import('../cloud/view').then((m) => m.openAccount()));
     this.bindLive(body);
     this.updateTimers();
   }
@@ -411,8 +412,8 @@ export class Features {
       ${soon(`<div class="ft-card ft-wr"><span class="ft-pos big">#12.408</span><span class="ft-rt"><b>${tx('Top 38 % del mundo', 'Top 38% worldwide')}</b><small>${tx('Por peso total de la temporada', 'By total weight this season')}</small></span></div>`, 'sm')}
 
       ${secTitle(ICON.cloud, tx('Cuenta en la nube', 'Cloud account'))}
-      <p class="ft-note left">${tx('Ahora tu partida se guarda <b>solo en este dispositivo</b>. Con una cuenta podrás seguir en otro móvil sin perder nada.', 'Right now your game is saved <b>only on this device</b>. With an account you will be able to carry on from another phone without losing anything.')}</p>
-      ${soon(`<div class="ft-login"><button class="ft-btn">Google</button><button class="ft-btn">Apple</button><button class="ft-btn">${tx('Correo', 'Email')}</button></div>`, 'sm')}
+      <p class="ft-note left">${tx('Entra con <b>Google</b> o con tu email y tu partida se guardará en la nube: podrás seguir en otro móvil sin perder nada. La misma cuenta vale para <b>Pocopescas</b>.', 'Sign in with <b>Google</b> or your email and your game will be saved in the cloud: carry on from another phone without losing anything. The same account works in <b>Pocopescas</b>.')}</p>
+      <button class="ft-btn amber wide" data-account>${ICON.cloud}<span>${tx('Tu cuenta', 'Your account')}</span></button>
       </div>`;
   }
 

@@ -321,8 +321,8 @@ export class Menu {
                   : tx('Abre el menú del navegador y elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.', 'Open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.');
           return `<div class="opt-row"><span class="opt-ic">${ICON.install}${tx('Instalar como app', 'Install as app')}</span>${right}</div><p class="opt-help">${help}</p>`;
         })()}
-        <div class="opt-row off"><span class="opt-ic">${ICON.cloud}${tx('Cuenta y nube', 'Account and cloud')}</span><span class="soon-tag">${tx('Próximamente', 'Coming soon')}</span></div>
-        <p class="opt-help">${tx('Ahora la partida se guarda solo en este dispositivo.', 'Your game is saved on this device only for now.')}</p>
+        <div class="opt-row"><span class="opt-ic">${ICON.cloud}${tx('Cuenta y nube', 'Account and cloud')}</span><button class="install-btn" id="btnAccount">${tx('Tu cuenta', 'Your account')}</button></div>
+        <p class="opt-help">${tx('Entra con Google o con tu email para guardar la partida en la nube. La misma cuenta vale para Pocopescas.', 'Sign in with Google or your email to save your game in the cloud. The same account works in Pocopescas.')}</p>
         <label class="sw-row off"><span class="opt-ic">${ICON.bell}${tx('Notificaciones', 'Notifications')}<span class="soon-tag">${tx('Pronto', 'Soon')}</span></span><button class="switch" disabled aria-pressed="false"><i></i></button></label>
         <p class="opt-help">${tx('Avisos de torneos, retos nuevos y cuando entran los calamares en tu zona.', 'Alerts for tourneys, new challenges and when squid are biting in your area.')}</p>
       </section>
@@ -360,6 +360,7 @@ export class Menu {
       }),
     );
     body.querySelector('#btnInstall')?.addEventListener('click', () => void promptInstall().then(() => this.render()));
+    body.querySelector('#btnAccount')?.addEventListener('click', () => void import('../cloud/view').then((m) => m.openAccount()));
     body.querySelector('#btnCalib')?.addEventListener('click', () => (this.close(), this.a.onRecalibrate()));
     body.querySelector('#btnTut')!.addEventListener('click', () => (this.close(), this.a.onRestartTutorial()));
   }

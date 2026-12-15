@@ -92,3 +92,29 @@ create trigger egi_saves_touch before insert or update on public.egi_saves
   for each row execute function public.egi_touch();
 
 -- (Tripulaciones, torneos y chat se añadirán aquí cuando se monte el multijugador.)
+
+-- 3) Testers: cuentas con todo desbloqueado en el juego -------------------
+-- Nadie puede leer ni tocar esta tabla desde la web; el juego solo pregunta
+-- «¿soy tester?» con la función de abajo. Se gestiona desde el SQL Editor.
+create table if not exists public.egi_testers (
+  user_id  uuid primary key references auth.users (id) on delete cascade,
+  note     text,
+  added_at timestamptz not null default now()
+);
+alter table public.egi_testers enable row level security; -- sin políticas a propósito
+
+create or replace function public.egi_is_tester()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from egi_testers where user_id = auth.uid());
+$$;
+grant execute on function public.egi_is_tester() to authenticated;
+
+-- Para añadir testers (la persona tiene que haber creado ya su cuenta):
+--   insert into public.egi_testers (user_id, note)
+--   select id, 'yo' from auth.users where email = 'correo@ejemplo.com'
+--   on conflict do nothing;
+-- Para quitar uno:
+--   delete from public.egi_testers
+--   where user_id = (select id from auth.users where email = 'correo@ejemplo.com');
+-- Para ver la lista:
+--   select u.email, t.note, t.added_at from public.egi_testers t join auth.users u on u.id = t.user_id;

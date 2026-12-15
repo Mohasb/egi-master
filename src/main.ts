@@ -11,6 +11,7 @@ import { tx, isEn, translateDom, LOCALE } from './i18n';
 import tipsData from './data/tips.json';
 import { texturesReady, startTextureWorkers, stopTextureWorkers } from './render/env/textures';
 import { initFeatures } from './ui/features';
+import { applyTesterPerks } from './tester';
 import { autoQuality, slowNetwork, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
 
 translateDom();
@@ -23,6 +24,7 @@ const save = loadSave();
 // tiraba, ligeros. Esto también corrige las partidas guardadas con «altos» en un móvil.
 const auto = autoQuality();
 if (!gfxIsManual()) save.settings.quality = gfxDowngraded() ? 'baja' : auto.quality;
+applyTesterPerks(save);
 writeSave(save);
 const audio = new GameAudio();
 const motion = new MotionInput();
@@ -535,6 +537,8 @@ async function boot() {
   bootDone = true;
   loadScreen.leave();
   watchFps();
+  // Cuenta (común con Pocopescas): si hay sesión o se vuelve de Google, se recupera y se sincroniza.
+  void import('./cloud/view').then((m) => m.bootCloud((html) => notice(html)));
 }
 // Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
 initFeatures({ save, stats: () => game?.stats ?? null, openMenu: (tab) => game?.openMenu(tab, true) });

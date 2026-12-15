@@ -1,0 +1,281 @@
+/* Pantalla «Tu cuenta» y pregunta de qué partida conservar. */
+.acct-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(14px + var(--safe-t, 0px)) 14px calc(14px + var(--safe-b, 0px));
+  background: rgba(3, 8, 14, 0.72);
+  overflow-y: auto;
+  animation: acctFade 0.2s ease both;
+}
+@keyframes acctFade {
+  from { opacity: 0; }
+}
+.acct-panel {
+  position: relative;
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 22px 18px 18px;
+  border-radius: 22px;
+  color: #e6f1f6;
+  text-align: center;
+  background: radial-gradient(120% 60% at 50% 0%, #1b4566 0%, #0c2134 60%, #081624 100%);
+  border: 2px solid rgba(242, 179, 61, 0.65);
+  box-shadow: 0 0 0 3px #05070d, 0 20px 50px rgba(0, 0, 0, 0.6);
+  animation: acctIn 0.35s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+@keyframes acctIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+}
+.acct-panel button {
+  font-family: inherit;
+}
+.acct-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.acct-cap {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #2b5578, #0c2234);
+  border: 2px solid #f2b33d;
+}
+.acct-cap svg {
+  width: 100%;
+  height: 100%;
+}
+.acct-panel h2 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: #ffd27a;
+}
+.acct-p {
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: #cfe0ea;
+}
+.acct-p.small {
+  font-size: 0.78rem;
+  color: #9fb4c2;
+}
+.acct-google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #1f1f1f;
+  background: #fff;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.acct-google svg {
+  width: 20px;
+  height: 20px;
+}
+.acct-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8ea6b6;
+}
+.acct-or::before,
+.acct-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.acct-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.acct-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #b9cdd9;
+}
+.acct-form input {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(3, 10, 18, 0.65);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem; /* 16px: así el iPhone no hace zoom al escribir */
+  font-weight: 600;
+}
+.acct-form input:focus {
+  outline: 2px solid #f2b33d;
+  outline-offset: 0;
+}
+.acct-form input.bad {
+  border-color: #ff7a6b;
+}
+.acct-go {
+  margin-top: 4px;
+}
+.acct-go.busy,
+.acct-google.busy {
+  opacity: 0.6;
+}
+.acct-err {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #ffd9d4;
+  background: rgba(150, 30, 20, 0.45);
+  border: 1px solid rgba(255, 122, 107, 0.6);
+}
+.acct-err[hidden] {
+  display: none;
+}
+.acct-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+.acct-links button,
+.acct-sync button,
+.acct-out {
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #8fd3ff;
+  cursor: pointer;
+}
+.acct-links button:only-child {
+  margin: 0 auto;
+}
+.acct-sib {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: left;
+  color: #cfe0ea;
+  background: rgba(255, 255, 255, 0.05);
+}
+.acct-sib svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: #6fe0a0;
+}
+.acct-sync {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: rgba(111, 224, 160, 0.1);
+  border: 1px solid rgba(111, 224, 160, 0.4);
+}
+.acct-sync.error {
+  background: rgba(255, 122, 107, 0.1);
+  border-color: rgba(255, 122, 107, 0.4);
+}
+.acct-sync svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.acct-sync span {
+  flex: 1;
+}
+.acct-out {
+  margin-top: 14px;
+  color: #ff9e8f;
+}
+.acct-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid rgba(242, 179, 61, 0.5);
+  background: rgba(3, 10, 18, 0.55);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.acct-pick span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 900;
+  color: #ffd27a;
+}
+.acct-pick svg {
+  width: 20px;
+  height: 20px;
+}
+.acct-pick em {
+  font-style: normal;
+  font-size: 0.82rem;
+  color: #cfe0ea;
+}
+.acct-pick small {
+  display: block;
+  color: #8ea6b6;
+}
+.acct-links button,
+.acct-sync button,
+.acct-out {
+  box-shadow: none;
+  text-shadow: none;
+}
+.acct-tester {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #04210f;
+  background: #6fe0a0;
+}
