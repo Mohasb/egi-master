@@ -39,9 +39,25 @@ const gameName = (): Plugin => ({
   },
 });
 
+/**
+ * El JavaScript compilado, solo con caracteres de 1 byte: con que haya UNO fuera de Latin-1 (—, …, →, €)
+ * el navegador guarda TODO el código fuente (7,8 MB) en UTF-16, el doble de memoria (en Safari también).
+ * Esos caracteres (todos dentro de textos) se escriben como \uXXXX: mismo resultado, ~8 MB menos.
+ */
+const latin1Js = (): Plugin => ({
+  name: 'js-latin1',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_o, bundle) {
+    for (const f of Object.values(bundle)) {
+      if (f.type === 'chunk') f.code = f.code.replace(/[Ā-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    }
+  },
+});
+
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [...(mode === 'movil' ? [basicSsl()] : []), gameName()],
+  plugins: [...(mode === 'movil' ? [basicSsl()] : []), gameName(), latin1Js()],
   server: { host: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
 }));

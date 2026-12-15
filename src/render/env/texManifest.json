@@ -1,0 +1,82 @@
+{
+ "concrete|256|||3": {
+  "a": "concrete-256-3-a.9541b990.webp",
+  "n": "concrete-256-3-n.702ef881.webp",
+  "o": "concrete-256-3-o.99b918a5.webp"
+ },
+ "concrete|512|||3": {
+  "a": "concrete-512-3-a.98541aab.webp",
+  "n": "concrete-512-3-n.66c5397f.webp",
+  "o": "concrete-512-3-o.1117a07d.webp"
+ },
+ "rock|256|||3": {
+  "a": "rock-256-3-a.59d3a39a.webp",
+  "n": "rock-256-3-n.88ef8c78.webp",
+  "o": "rock-256-3-o.8ea8a6c1.webp"
+ },
+ "rock|512|||3": {
+  "a": "rock-512-3-a.46f632b3.webp",
+  "n": "rock-512-3-n.b59bdb10.webp",
+  "o": "rock-512-3-o.64324b7f.webp"
+ },
+ "sand|256|||3": {
+  "a": "sand-256-3-a.5f54b362.webp",
+  "n": "sand-256-3-n.b4bb1d75.webp",
+  "o": "sand-256-3-o.9e0bc917.webp"
+ },
+ "sand|512|||3": {
+  "a": "sand-512-3-a.5bbfc740.webp",
+  "n": "sand-512-3-n.bead59e6.webp",
+  "o": "sand-512-3-o.630d9dac.webp"
+ },
+ "paint|256|||3": {
+  "a": "paint-256-3-a.60e00ace.webp",
+  "n": "paint-256-3-n.0e98d341.webp",
+  "o": "paint-256-3-o.46d13092.webp"
+ },
+ "paint|512|||3": {
+  "a": "paint-512-3-a.95ff3837.webp",
+  "n": "paint-512-3-n.e9d0535a.webp",
+  "o": "paint-512-3-o.8543f716.webp"
+ },
+ "bark|256|||3": {
+  "a": "bark-256-3-a.8fdc1b1e.webp",
+  "n": "bark-256-3-n.12da5089.webp",
+  "o": "bark-256-3-o.b2666a60.webp"
+ },
+ "bark|512|||3": {
+  "a": "bark-512-3-a.ec88ac04.webp",
+  "n": "bark-512-3-n.2ba1a629.webp",
+  "o": "bark-512-3-o.aa62e39e.webp"
+ },
+ "leaf|256|||3": {
+  "a": "leaf-256-3-a.6f748406.webp",
+  "n": "leaf-256-3-n.e6dc0489.webp",
+  "o": "leaf-256-3-o.1a8cfc8d.webp"
+ },
+ "leaf|512|||3": {
+  "a": "leaf-512-3-a.ca0ed8b4.webp",
+  "n": "leaf-512-3-n.9dac6c98.webp",
+  "o": "leaf-512-3-o.dddc968f.webp"
+ },
+ "wood|256|||3": {
+  "a": "wood-256-3-a.c6465089.webp",
+  "n": "wood-256-3-n.0ce3a687.webp",
+  "o": "wood-256-3-o.b4ebbb6f.webp"
+ },
+ "wood|512|||3": {
+  "a": "wood-512-3-a.cd372867.webp",
+  "n": "wood-512-3-n.fc304586.webp",
+  "o": "wood-512-3-o.2a5d59c1.webp"
+ },
+ "wall|256|0.6866666666666666||3": {
+  "a": "wall-256-0.6866666666666666-3-a.71f03539.webp",
+  "n": "wall-256-0.6866666666666666-3-n.03f70a3c.webp",
+  "o": "wall-256-0.6866666666666666-3-o.0dc08791.webp"
+ },
+ "wall|512|0.6866666666666666||3": {
+  "a": "wall-512-0.6866666666666666-3-a.0a3720da.webp",
+  "n": "wall-512-0.6866666666666666-3-n.09a24075.webp",
+  "o": "wall-512-0.6866666666666666-3-o.ef2f5bd2.webp"
+ }
+}

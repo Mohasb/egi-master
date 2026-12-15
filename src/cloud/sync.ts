@@ -12,8 +12,11 @@
 import { SAVE_KEY } from '../config/game';
 import { supabase } from './client';
 import { profile } from './account';
+import { safeReload } from '../gfxRecovery';
 
 const META = 'egging-game.cloud.v1';
+/** Partida de la nube pendiente de aplicar al arrancar (main.ts la pasa a la partida antes de cargarla). */
+export const PENDING = 'egging-game.cloud.pending';
 type Meta = { uid: string; print: string; at: number };
 type Raw = Record<string, unknown> & { savedAt?: number; settings?: unknown; calibThreshold?: unknown; doblones?: number; catches?: unknown[]; reputation?: number; tutorialDone?: boolean };
 
@@ -78,14 +81,40 @@ export function summary(d: Raw) {
 
 export type Choice = (local: ReturnType<typeof summary>, cloud: ReturnType<typeof summary>) => Promise<'local' | 'cloud'>;
 
-/** Pone la partida de la nube en este dispositivo (respetando sus ajustes) y recarga. */
+/**
+ * Se ha bajado la partida de la nube pero aún no se ha recargado (ya hubo una recarga hace poco):
+ * mientras tanto no se sube nada, para no pisar la de la nube con la que sigue en memoria.
+ */
+let held = false;
+let onHeld: (() => void) | null = null;
+/** Qué hacer si la partida de la nube no se puede aplicar ya (aviso con botón «Recargar»). */
+export function onAdoptHeld(fn: () => void) {
+  onHeld = fn;
+}
+
+/**
+ * Pone la partida de la nube en este dispositivo (respetando sus ajustes) y recarga. La recarga es
+ * «segura» (suelta antes la memoria gráfica) y nunca dos veces seguidas: si ya se recargó hace poco,
+ * se avisa al jugador y recarga él cuando quiera (evita cualquier bucle de recargas).
+ */
 function adopt(remote: Raw, uid: string) {
   const local = readLocal();
   const merged = { ...remote, settings: local?.settings ?? remote.settings, calibThreshold: local?.calibThreshold ?? null };
-  localStorage.setItem(SAVE_KEY, JSON.stringify(merged));
-  localStorage.setItem(META, JSON.stringify({ uid, print: print(merged), at: Date.now() } satisfies Meta));
-  sessionStorage.setItem('egging-game.cloud.adopted', '1');
-  location.reload();
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(merged));
+    // Copia aparte: la partida que sigue en memoria hasta recargar podría volver a guardarse encima.
+    localStorage.setItem(PENDING, JSON.stringify(merged));
+    localStorage.setItem(META, JSON.stringify({ uid, print: print(merged), at: Date.now() } satisfies Meta));
+    sessionStorage.setItem('egging-game.cloud.adopted', '1');
+  } catch {
+    // Sin almacenamiento no hay forma de aplicarla tras recargar: se sigue con la de aquí.
+    return setState({ kind: 'error', msg: 'storage' });
+  }
+  held = true;
+  if (!safeReload()) {
+    setState({ kind: 'ok', at: Date.now() });
+    onHeld?.();
+  }
 }
 
 async function push(uid: string, local: Raw) {
@@ -97,6 +126,7 @@ async function push(uid: string, local: Raw) {
 
 /** Sincroniza ahora. `ask` se usa si hay que elegir entre dos partidas con progreso. */
 export async function syncNow(ask: Choice): Promise<void> {
+  if (held) return;
   const p = profile();
   if (!p) return setState({ kind: 'off' });
   setState({ kind: 'busy' });
@@ -144,7 +174,7 @@ export function startAutoSync() {
     const p = profile();
     const local = readLocal();
     const meta = readMeta();
-    if (!p || !local || meta?.uid !== p.id || print(local) === meta.print) return;
+    if (held || !p || !local || meta?.uid !== p.id || print(local) === meta.print) return;
     setState({ kind: 'busy' });
     try {
       await push(p.id, local);

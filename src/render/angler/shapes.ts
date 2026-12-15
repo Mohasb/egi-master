@@ -120,25 +120,32 @@ export function surface(secs: Section[], y: number, a: number, off = 0): { p: Ve
  */
 export const LIMB_PTS = 15;
 export function limbPath(a: Vector3, b: Vector3, c: Vector3, round = 0.06, out: Vector3[] = []): Vector3[] {
-  const d1 = b.subtract(a);
-  const d2 = c.subtract(b);
-  const l1 = d1.length();
-  const l2 = d2.length();
-  const r1 = Math.min(round, l1 * 0.4);
-  const r2 = Math.min(round, l2 * 0.4);
-  const p1 = b.subtract(d1.scale(r1 / Math.max(1e-5, l1)));
-  const p2 = b.add(d2.scale(r2 / Math.max(1e-5, l2)));
-  const pts: Vector3[] = [];
-  for (let i = 0; i < 6; i++) pts.push(Vector3.Lerp(a, p1, i / 6));
-  for (let i = 0; i < 3; i++) {
+  // Sin asignaciones (se llama cada fotograma por miembro): todo en escalares.
+  for (let i = 0; i < LIMB_PTS; i++) if (!out[i]) out[i] = new Vector3();
+  const d1x = b.x - a.x, d1y = b.y - a.y, d1z = b.z - a.z;
+  const d2x = c.x - b.x, d2y = c.y - b.y, d2z = c.z - b.z;
+  const l1 = Math.sqrt(d1x * d1x + d1y * d1y + d1z * d1z);
+  const l2 = Math.sqrt(d2x * d2x + d2y * d2y + d2z * d2z);
+  const k1 = Math.min(round, l1 * 0.4) / Math.max(1e-5, l1);
+  const k2 = Math.min(round, l2 * 0.4) / Math.max(1e-5, l2);
+  const p1x = b.x - d1x * k1, p1y = b.y - d1y * k1, p1z = b.z - d1z * k1;
+  const p2x = b.x + d2x * k2, p2y = b.y + d2y * k2, p2z = b.z + d2z * k2;
+  // Por si `out` comparte vectores con a/b/c: se leen todos antes de escribir.
+  const ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z, cx = c.x, cy = c.y, cz = c.z;
+  let n = 0;
+  for (let i = 0; i < 6; i++, n++) {
+    const t = i / 6;
+    out[n].set(ax + (p1x - ax) * t, ay + (p1y - ay) * t, az + (p1z - az) * t);
+  }
+  for (let i = 0; i < 3; i++, n++) {
     const t = i / 3;
     // Bézier cuadrática p1 → b → p2.
-    pts.push(p1.scale((1 - t) * (1 - t)).add(b.scale(2 * t * (1 - t))).add(p2.scale(t * t)));
+    const u = (1 - t) * (1 - t), v = 2 * t * (1 - t), w = t * t;
+    out[n].set(p1x * u + bx * v + p2x * w, p1y * u + by * v + p2y * w, p1z * u + bz * v + p2z * w);
   }
-  for (let i = 0; i < 6; i++) pts.push(Vector3.Lerp(p2, c, i / 5));
-  for (let i = 0; i < LIMB_PTS; i++) {
-    if (!out[i]) out[i] = pts[i].clone();
-    else out[i].copyFrom(pts[i]);
+  for (let i = 0; i < 6; i++, n++) {
+    const t = i / 5;
+    out[n].set(p2x + (cx - p2x) * t, p2y + (cy - p2y) * t, p2z + (cz - p2z) * t);
   }
   return out;
 }
@@ -146,6 +153,9 @@ export function limbPath(a: Vector3, b: Vector3, c: Vector3, round = 0.06, out: 
 // ------------------------------------------------------------------ texturas y materiales
 
 const texCache = new Map<string, Texture>();
+/** Patrón de relieve de cada mapa de normales (para fundir piezas por superficie). */
+export type BumpKey = 'weave' | 'ripstop' | 'pores' | 'cork';
+const bumpKeys = new WeakMap<Texture, BumpKey>();
 
 /** Mapa de normales a partir de una función de altura (0..1) en un lienzo de size×size, repetible. */
 function normalMap(scene: Scene, key: string, size: number, h: (x: number, y: number) => number, strength = 2): Texture {
@@ -172,7 +182,51 @@ function normalMap(scene: Scene, key: string, size: number, h: (x: number, y: nu
   tex.update(false);
   tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE;
   texCache.set(k, tex);
+  bumpKeys.set(tex, key as BumpKey);
   return tex;
+}
+
+const NORMAL_MAPS: Record<BumpKey, (s: Scene) => Texture> = {
+  weave: (s) => weaveNormal(s),
+  ripstop: (s) => ripstopNormal(s),
+  pores: (s) => poreNormal(s),
+  cork: (s) => corkNormal(s),
+};
+
+/** Copia propia (repetición y nivel independientes) del mapa de normales `key`. */
+export function normalMapFor(scene: Scene, key: BumpKey, name: string): DynamicTexture {
+  return copyNormal(scene, NORMAL_MAPS[key](scene) as DynamicTexture, name + 'nm');
+}
+
+function copyNormal(scene: Scene, src: DynamicTexture, name: string): DynamicTexture {
+  // (Clonar una DynamicTexture no copia su contenido y nunca queda lista: se copia el lienzo.)
+  const size = src.getSize();
+  const b = new DynamicTexture(name, { width: size.width, height: size.height }, scene, true);
+  (b.getContext() as CanvasRenderingContext2D).drawImage(src.getContext().canvas as HTMLCanvasElement, 0, 0);
+  b.update(false);
+  b.wrapU = b.wrapV = Texture.WRAP_ADDRESSMODE;
+  return b;
+}
+
+/**
+ * Mientras está activo, `mat()` no crea la copia del mapa de relieve (las piezas se van a fundir en
+ * materiales compartidos que ya lo llevan). Lo que no se funda lo recupera con `realizeBump()`.
+ */
+let deferBump = false;
+export function setDeferBump(v: boolean) {
+  deferBump = v;
+}
+
+/** Crea el relieve aplazado de un material que al final se dibuja por su cuenta. */
+export function realizeBump(m: PBRMaterial) {
+  const meta = m.metadata as { bumpKey?: BumpKey; uv?: number; level?: number; pendingBump?: boolean } | null;
+  if (!meta?.pendingBump || !meta.bumpKey) return;
+  const scene = m.getScene();
+  const b = copyNormal(scene, NORMAL_MAPS[meta.bumpKey](scene) as DynamicTexture, m.name + 'nm');
+  b.uScale = b.vScale = meta.uv ?? 4;
+  b.level = meta.level ?? 0.6;
+  m.bumpTexture = b;
+  meta.pendingBump = false;
 }
 
 function hash(x: number, y: number) {
@@ -243,16 +297,14 @@ export function mat(scene: Scene, name: string, color: string | Color3, o: MatOp
   }
   if (o.bump) {
     // Copia propia para poder escalar la repetición por material.
-    // (Clonar una DynamicTexture no copia su contenido y nunca queda lista: se copia el lienzo.)
-    const src = o.bump as DynamicTexture;
-    const size = src.getSize();
-    const b = new DynamicTexture(name + 'nm', { width: size.width, height: size.height }, scene, true);
-    (b.getContext() as CanvasRenderingContext2D).drawImage(src.getContext().canvas as HTMLCanvasElement, 0, 0);
-    b.update(false);
-    b.wrapU = b.wrapV = Texture.WRAP_ADDRESSMODE;
-    b.uScale = b.vScale = o.uv ?? 4;
-    m.bumpTexture = b;
-    b.level = o.bumpLevel ?? 0.6;
+    const key = bumpKeys.get(o.bump);
+    m.metadata = { bumpKey: key, uv: o.uv ?? 4, level: o.bumpLevel ?? 0.6, pendingBump: deferBump && !!key };
+    if (!(deferBump && key)) {
+      const b = copyNormal(scene, o.bump as DynamicTexture, name + 'nm');
+      b.uScale = b.vScale = o.uv ?? 4;
+      m.bumpTexture = b;
+      b.level = o.bumpLevel ?? 0.6;
+    }
   }
   if (o.clearCoat) {
     m.clearCoat.isEnabled = true;

@@ -1,15 +1,23 @@
 import { Scene, DynamicTexture, PBRMaterial, Color3, Texture } from '@babylonjs/core';
 import { genSurface, type SurfKind, type SurfOpts } from './texgen';
+import { texKey, SURFACES } from './texList';
+import baked from './texManifest.json';
 import { IS_MOBILE } from '../../device';
 
 export type { SurfKind, SurfOpts } from './texgen';
 
 /**
- * Texturas procedurales (generadas al arrancar, sin descargas): color, relieve (mapa de normales)
- * y rugosidad/oclusión. Se calculan en paralelo en workers para no bloquear la carga.
+ * Texturas procedurales de las superficies: color, relieve (mapa de normales) y rugosidad/oclusión.
+ *
+ * Se generan AL COMPILAR (scripts/bake-textures.mjs, mismo código de texgen.ts) y se descargan ya
+ * hechas de public/tex/ (WebP; el relieve sin pérdida). Antes se calculaban en el móvil al arrancar:
+ * eran ~3 s de procesador y un pico de memoria de decenas de MB (en iPhone, motivo de cierres).
+ * Si se pide una que no está pre-generada (texList.ts), se calcula aquí como antes, en workers.
  */
 
 type Gen = { alb: Uint8ClampedArray; nrm: Uint8ClampedArray; orm: Uint8ClampedArray };
+type Files = { a: string; n: string; o: string };
+const BAKED = baked as Record<string, Files>;
 const pending: Promise<void>[] = [];
 let workers: Worker[] | null = null;
 let nextW = 0;
@@ -27,6 +35,8 @@ function pool(): Worker[] {
       w.onmessage = (e: MessageEvent<Gen & { id: number }>) => {
         jobs.get(e.data.id)?.(e.data);
         jobs.delete(e.data.id);
+        // Sin trabajos pendientes, los hilos se cierran (su memoria vuelve al sistema).
+        if (!jobs.size) queueMicrotask(stopTextureWorkers);
       };
       workers.push(w);
     }
@@ -46,10 +56,8 @@ function generate(kind: SurfKind, size: number, opts: SurfOpts, bump: number): P
   });
 }
 
-/** Arranca los workers cuanto antes (tardan en ponerse en marcha si el hilo principal está ocupado). */
-export function startTextureWorkers() {
-  if (typeof Worker !== 'undefined') pool();
-}
+/** (Compatibilidad) Los workers solo se crean si hace falta calcular alguna textura en el móvil. */
+export function startTextureWorkers() {}
 
 /** Libera los workers cuando ya no hacen falta (si luego se piden más texturas, se vuelven a crear). */
 export function stopTextureWorkers() {
@@ -58,53 +66,126 @@ export function stopTextureWorkers() {
   workers = null;
 }
 
-/** Cuando todas las texturas pedidas hasta ahora ya están calculadas y subidas. */
+const texUrl = (file: string) => `${import.meta.env.BASE_URL}tex/${file}`;
+
+/**
+ * Empieza a descargar ya las texturas del puerto de este tamaño (solo a la caché del navegador, sin
+ * decodificarlas), para que lleguen mientras se monta la escena y no después.
+ */
+export function prefetchTextures(size: number) {
+  if (typeof fetch === 'undefined') return;
+  for (const s of SURFACES) {
+    if (s.early === false || !s.sizes.includes(size)) continue;
+    const f = BAKED[texKey(s.kind, size, s.opts ?? {}, s.bump ?? 3)];
+    if (!f) continue;
+    for (const file of [f.a, f.n, f.o]) void fetch(texUrl(file)).then((r) => r.arrayBuffer()).catch(() => undefined);
+  }
+}
+
+/** Cuando todas las texturas pedidas hasta ahora ya están descargadas (o calculadas) y subidas. */
 export function texturesReady(): Promise<void> {
   return Promise.all(pending).then(() => undefined);
 }
 
 interface SurfTex {
-  albedo: DynamicTexture;
-  normal: DynamicTexture;
-  orm: DynamicTexture;
+  albedo: Texture;
+  normal: Texture;
+  orm: Texture;
 }
 
 const cache = new Map<string, SurfTex>();
+/** Texturas que comparten la imagen de cada mapa (las de otra escala de repetición). */
+const sharers = new WeakMap<Texture, Texture[]>();
 
-/** Genera (o reutiliza) las tres texturas de una superficie. */
-export function surface(scene: Scene, kind: SurfKind, size: number, opts: SurfOpts = {}, bump = 3): SurfTex {
-  const key = `${kind}|${size}|${opts.tide ?? ''}|${opts.seed ?? ''}`;
-  const hit = cache.get(key);
-  if (hit && hit.albedo.getScene() === scene) return hit;
-  const mk = (name: string, fill: [number, number, number], gamma: boolean) => {
-    const t = new DynamicTexture(`${key}:${name}`, { width: size, height: size }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
-    // Mientras el worker la calcula: color plano (gris medio, normal recta, sin oclusión).
-    const ctx = t.getContext() as CanvasRenderingContext2D;
-    ctx.fillStyle = `rgb(${fill.join(',')})`;
-    ctx.fillRect(0, 0, size, size);
-    t.update(false);
-    t.gammaSpace = gamma;
-    t.wrapU = Texture.WRAP_ADDRESSMODE;
-    t.wrapV = Texture.WRAP_ADDRESSMODE;
-    t.anisotropicFilteringLevel = 4;
-    return t;
-  };
-  const out = { albedo: mk('a', [150, 150, 150], true), normal: mk('n', [128, 128, 255], false), orm: mk('o', [255, 200, 255], false) };
-  cache.set(key, out);
-  const put = (t: DynamicTexture, data: Uint8ClampedArray) => {
-    const ctx = t.getContext() as CanvasRenderingContext2D;
-    const img = ctx.createImageData(size, size);
-    img.data.set(data);
-    ctx.putImageData(img, 0, 0);
-    t.update(false);
+function setup(t: Texture, gamma: boolean) {
+  t.gammaSpace = gamma;
+  t.wrapU = Texture.WRAP_ADDRESSMODE;
+  t.wrapV = Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = 4;
+}
+
+/** Textura en blanco que se rellena con píxeles calculados en el móvil (camino antiguo). */
+function dynamic(scene: Scene, name: string, size: number, fill: [number, number, number], gamma: boolean): DynamicTexture {
+  const t = new DynamicTexture(name, { width: size, height: size }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
+  // Mientras el worker la calcula: color plano (gris medio, normal recta, sin oclusión).
+  const ctx = t.getContext() as CanvasRenderingContext2D;
+  ctx.fillStyle = `rgb(${fill.join(',')})`;
+  ctx.fillRect(0, 0, size, size);
+  t.update(false);
+  setup(t, gamma);
+  return t;
+}
+
+function put(t: DynamicTexture, size: number, data: Uint8ClampedArray) {
+  const ctx = t.getContext() as CanvasRenderingContext2D;
+  ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, size, size), 0, 0);
+  t.update(false);
+}
+
+function generated(scene: Scene, key: string, kind: SurfKind, size: number, opts: SurfOpts, bump: number): SurfTex {
+  const out = {
+    albedo: dynamic(scene, `${key}:a`, size, [150, 150, 150], true),
+    normal: dynamic(scene, `${key}:n`, size, [128, 128, 255], false),
+    orm: dynamic(scene, `${key}:o`, size, [255, 200, 255], false),
   };
   pending.push(
     generate(kind, size, opts, bump).then((r) => {
-      put(out.albedo, r.alb);
-      put(out.normal, r.nrm);
-      put(out.orm, r.orm);
+      put(out.albedo, size, r.alb);
+      put(out.normal, size, r.nrm);
+      put(out.orm, size, r.orm);
     }),
   );
+  return out;
+}
+
+/** Si una imagen pre-generada no se puede descargar: se calcula aquí y se cambia en todas sus copias. */
+function rescue(scene: Scene, key: string, kind: SurfKind, size: number, opts: SurfOpts, bump: number, out: SurfTex): Promise<void> {
+  const gen = generated(scene, key + ':rescate', kind, size, opts, bump);
+  return pending[pending.length - 1].then(() => {
+    for (const m of ['albedo', 'normal', 'orm'] as const) {
+      const src = gen[m].getInternalTexture();
+      for (const t of [out[m], ...(sharers.get(out[m]) ?? [])]) {
+        t._texture?.dispose();
+        t._texture = src;
+        src?.incrementReferences();
+      }
+    }
+  });
+}
+
+/** Las tres texturas de una superficie (descargadas si están pre-generadas; si no, calculadas). */
+export function surface(scene: Scene, kind: SurfKind, size: number, opts: SurfOpts = {}, bump = 3): SurfTex {
+  const key = texKey(kind, size, opts, bump);
+  const hit = cache.get(key);
+  if (hit && hit.albedo.getScene() === scene) return hit;
+  const files = BAKED[key];
+  if (!files) {
+    if (import.meta.env.DEV) console.warn(`[texturas] ${key} no está pre-generada: añádela a texList.ts y ejecuta node scripts/bake-textures.mjs`);
+    const out = generated(scene, key, kind, size, opts, bump);
+    cache.set(key, out);
+    return out;
+  }
+  let failed = false;
+  const loads: Promise<void>[] = [];
+  const load = (file: string, gamma: boolean) => {
+    let ok!: () => void;
+    loads.push(new Promise<void>((r) => (ok = r)));
+    const t = new Texture(texUrl(file), scene, {
+      noMipmap: false,
+      invertY: false, // como la DynamicTexture de antes (fila 0 de la imagen = v 0)
+      samplingMode: Texture.TRILINEAR_SAMPLINGMODE,
+      onLoad: () => ok(),
+      onError: () => {
+        failed = true;
+        ok();
+      },
+    });
+    setup(t, gamma);
+    return t;
+  };
+  const out = { albedo: load(files.a, true), normal: load(files.n, false), orm: load(files.o, false) };
+  cache.set(key, out);
+  pending.push(Promise.all(loads).then(() => (failed ? rescue(scene, key, kind, size, opts, bump, out) : undefined)));
   return out;
 }
 
@@ -117,15 +198,21 @@ export function surfaceMaterial(
 ): PBRMaterial {
   const t = surface(scene, kind, o.size, o.opts, o.bump ?? 3);
   const m = new PBRMaterial(name, scene);
-  const clone = (x: DynamicTexture): Texture => {
+  const clone = (x: Texture): Texture => {
     if ((o.uScale ?? 1) === 1 && (o.vScale ?? 1) === 1) return x;
     // Misma imagen, otra escala de repetición (comparte la textura en GPU).
     const c = new Texture(null, scene);
     c._texture = x.getInternalTexture();
     c._texture?.incrementReferences();
     c.gammaSpace = x.gammaSpace;
+    c.wrapU = x.wrapU;
+    c.wrapV = x.wrapV;
+    c.anisotropicFilteringLevel = x.anisotropicFilteringLevel;
     c.uScale = o.uScale ?? 1;
     c.vScale = o.vScale ?? 1;
+    const list = sharers.get(x) ?? [];
+    list.push(c);
+    sharers.set(x, list);
     return c;
   };
   m.albedoTexture = clone(t.albedo);

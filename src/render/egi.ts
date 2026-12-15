@@ -1,5 +1,6 @@
-import { Scene, Color3, MeshBuilder, TransformNode, PBRMaterial, Mesh, Vector3, VertexBuffer, Texture, Quaternion } from '@babylonjs/core';
+import { Scene, Color3, MeshBuilder, TransformNode, PBRMaterial, Mesh, Vector3, VertexBuffer, Texture, Quaternion, type AbstractMesh } from '@babylonjs/core';
 import { loft, mat, decal, type Section } from './angler/shapes';
+import { PartMerger } from './angler/rig';
 import { hex } from './look';
 
 /*
@@ -69,6 +70,8 @@ export class Egi3D {
   private cloth: PBRMaterial;
   private head: PBRMaterial;
   private keel: PBRMaterial;
+  /** Todo menos la tela, fundido en una malla (colores de vértice + atlas de superficie). */
+  private merged: PartMerger;
 
   constructor(scene: Scene, name: string, scale = 1.5) {
     const s = scene;
@@ -84,6 +87,8 @@ export class Egi3D {
     this.head = mat(s, name + 'head', '#ffd24a', { rough: 0.25, clearCoat: 1 });
     this.keel = mat(s, name + 'keel', '#ffd24a', { rough: 0.2, metal: 0.6, clearCoat: 1 });
     this.keel.emissiveColor = hex('#ffd24a').scale(0.12);
+    // En la malla fundida, la emisión de la quilla sale del atlas (emis = 1) por el color emisivo del material.
+    this.keel.metadata = { emis: 1 };
     const lead = mat(s, name + 'lead', '#6c7077', { rough: 0.45, metal: 0.8 });
     const steel = mat(s, name + 'steel', '#d3d7dc', { rough: 0.18, metal: 1 });
     const eyeW = mat(s, name + 'eyeW', '#f4f1e6', { rough: 0.15, clearCoat: 1 });
@@ -136,6 +141,7 @@ export class Egi3D {
     pin.material = steel;
     pin.parent = root;
     pin.isVisible = false;
+    const pins: AbstractMesh[] = [];
     for (let row = 0; row < 2; row++) {
       const n = 10;
       const spread = 0.5 - row * 0.22;
@@ -150,8 +156,21 @@ export class Egi3D {
         p.scaling.y = len;
         p.rotationQuaternion = new Quaternion();
         Quaternion.FromUnitVectorsToRef(Vector3.Up(), dir, p.rotationQuaternion);
+        pins.push(p);
       }
     }
+    // Rendimiento: de 16 mallas y 20 instancias a 2 mallas (la tela, con su dibujo, y el resto).
+    this.merged = new PartMerger(s, name, root, { ownSmooth: true });
+    for (const m of root.getChildMeshes(false)) if (m !== pin && !pins.includes(m)) this.merged.add(m, null);
+    for (const p of pins) this.merged.add(p, null);
+    this.merged.drop(pin);
+    this.merged.build();
+    this.syncEmissive();
+  }
+
+  private syncEmissive() {
+    const m = this.merged.meshOf('smooth')?.material as PBRMaterial | undefined;
+    if (m) m.emissiveColor.copyFrom(this.keel.emissiveColor);
   }
 
   setColors(cloth: string, base: string) {
@@ -160,6 +179,9 @@ export class Egi3D {
     this.head.albedoColor = b;
     this.keel.albedoColor = b;
     this.keel.emissiveColor = b.scale(0.12);
+    this.merged.recolor(this.head, b);
+    this.merged.recolor(this.keel, b);
+    this.syncEmissive();
   }
 
   setEnabled(v: boolean) {

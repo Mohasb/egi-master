@@ -1,4 +1,4 @@
-import { Scene, Vector3, Color3, MeshBuilder, StandardMaterial, Mesh, type InstancedMesh } from '@babylonjs/core';
+import { Scene, Vector3, Color3, MeshBuilder, StandardMaterial, Mesh, Matrix } from '@babylonjs/core';
 import { Rng, clamp } from '../sim/rng';
 import { pbr } from './look';
 import { noiseRock } from './env/shapes';
@@ -10,7 +10,8 @@ export interface Rope {
 }
 
 interface Fish {
-  m: InstancedMesh;
+  /** Posición en el búfer de su malla (thin instances). */
+  i: number;
   ox: number;
   oy: number;
   oz: number;
@@ -40,7 +41,14 @@ export class Underwater {
     { x: 4, z: 104 },
   ];
   private schools: School[] = [];
-  private buoys: { m: Mesh; ph: number }[] = [];
+  private buoys: { ph: number }[] = [];
+  /** Boyas de los cabos: una sola malla con una copia por boya (se mecen cada una a su ritmo). */
+  private buoyHost: Mesh | null = null;
+  private buoyBuf = new Float32Array(0);
+  /** Peces: una malla para los pequeños y otra para los grandes (thin instances que se mueven). */
+  private fishHosts: Mesh[] = [];
+  private fishBufs: Float32Array[] = [];
+  private fm = new Matrix();
   /** Cabos, muertos y boyas (son del puerto). */
   private ropeMeshes: Mesh[] = [];
   private rng = new Rng(91);
@@ -70,6 +78,9 @@ export class Underwater {
     const ropeMat = this.mat('ropeM', new Color3(0.75, 0.62, 0.32), 0.25);
     const buoyMat = this.mat('mbuoyM', new Color3(0.95, 0.95, 0.92), 0.15);
     const blockMat = this.mat('muertoM', new Color3(0.35, 0.34, 0.32));
+    const tubes: Mesh[] = [];
+    const blocks: Mesh[] = [];
+    const buoyPos: number[] = [];
     this.ropes.forEach((r, i) => {
       const d = this.depthAt(r.x, r.z);
       // Algo de comba: la corriente y el viento lo empujan.
@@ -80,20 +91,40 @@ export class Underwater {
       }
       const tube = MeshBuilder.CreateTube('rope' + i, { path, radius: 0.025, tessellation: 5 }, s);
       tube.material = ropeMat;
-      this.ropeMeshes.push(tube);
+      tubes.push(tube);
       const block = MeshBuilder.CreateBox('muerto' + i, { width: 0.7, height: 0.4, depth: 0.7 }, s);
       block.position.set(r.x, -d + 0.15, r.z + 0.6);
       block.material = blockMat;
-      this.ropeMeshes.push(block);
+      blocks.push(block);
       // La primera ya tiene su boya con banderín en la escena.
       if (i > 0) {
-        const b = MeshBuilder.CreateSphere('mbuoy' + i, { diameter: 0.55, segments: 8 }, s);
-        b.position.set(r.x, 0.1, r.z);
-        b.material = buoyMat;
-        this.ropeMeshes.push(b);
-        this.buoys.push({ m: b, ph: i * 1.7 });
+        buoyPos.push(r.x, r.z);
+        this.buoys.push({ ph: i * 1.7 });
       }
     });
+    // Rendimiento: los seis cabos son una malla, los seis muertos otra y las boyas una con copias.
+    for (const [g, nm] of [[tubes, 'rope'], [blocks, 'muerto']] as const) {
+      const m = Mesh.MergeMeshes(g, true, true);
+      if (!m) continue;
+      m.name = nm;
+      m.freezeWorldMatrix();
+      m.doNotSyncBoundingInfo = true;
+      this.ropeMeshes.push(m);
+    }
+    const b = MeshBuilder.CreateSphere('mbuoy', { diameter: 0.55, segments: 8 }, s);
+    b.material = buoyMat;
+    const n = buoyPos.length / 2;
+    this.buoyBuf = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) {
+      Matrix.TranslationToRef(buoyPos[i * 2], 0.1, buoyPos[i * 2 + 1], this.fm);
+      this.fm.copyToArray(this.buoyBuf, i * 16);
+    }
+    b.thinInstanceSetBuffer('matrix', this.buoyBuf, 16, false);
+    b.thinInstanceRefreshBoundingInfo(false);
+    // Se mecen: que no se descarten por una caja de hace un rato.
+    b.alwaysSelectAsActiveMesh = true;
+    this.buoyHost = b;
+    this.ropeMeshes.push(b);
   }
 
   /** Praderas de posidonia: manchas densas de cintas verdes que se mecen. */
@@ -167,25 +198,38 @@ export class Underwater {
     const small = MeshBuilder.CreateSphere('fishS', { diameter: 1, segments: 4 }, s);
     small.scaling.set(0.035, 0.05, 0.16);
     small.material = silver;
-    small.isVisible = false;
     const big = MeshBuilder.CreateSphere('fishB', { diameter: 1, segments: 6 }, s);
     big.scaling.set(0.09, 0.16, 0.45);
     big.material = dark;
-    big.isVisible = false;
-    let n = 0;
+    // Rendimiento: cada tipo de pez es una sola malla con una copia por pez (thin instances) cuya
+    // posición se escribe cada fotograma; la escala va ya en los vértices.
+    for (const m of [small, big]) {
+      m.bakeCurrentTransformIntoVertices();
+      m.alwaysSelectAsActiveMesh = true;
+      m.isPickable = false;
+    }
+    const counts = [0, 0];
+    const plan: { big: boolean; count: number }[] = [];
     for (let i = 0; i < 6; i++) {
       const isBig = i >= 4;
       const count = isBig ? 1 : 16;
+      plan.push({ big: isBig, count });
+      counts[isBig ? 1 : 0] += count;
+    }
+    this.fishHosts = [small, big];
+    this.fishBufs = counts.map((c) => new Float32Array(c * 16));
+    const next = [0, 0];
+    for (const p of plan) {
       const fish: Fish[] = [];
-      for (let k = 0; k < count; k++) {
-        const m = (isBig ? big : small).createInstance('fish' + n++);
-        m.scaling = (isBig ? big : small).scaling.clone();
-        fish.push({ m, ox: this.rng.range(-0.9, 0.9), oy: this.rng.range(-0.3, 0.3), oz: this.rng.range(-0.9, 0.9), ph: this.rng.range(0, 6) });
+      for (let k = 0; k < p.count; k++) {
+        fish.push({ i: next[p.big ? 1 : 0]++, ox: this.rng.range(-0.9, 0.9), oy: this.rng.range(-0.3, 0.3), oz: this.rng.range(-0.9, 0.9), ph: this.rng.range(0, 6) });
       }
-      const sc: School = { fish, pos: new Vector3(), dir: new Vector3(1, 0, 0), speed: 1, turn: 0, big: isBig };
+      const sc: School = { fish, pos: new Vector3(), dir: new Vector3(1, 0, 0), speed: 1, turn: 0, big: p.big };
       this.respawn(sc, true);
       this.schools.push(sc);
     }
+    this.fishHosts.forEach((h, k) => h.thinInstanceSetBuffer('matrix', this.fishBufs[k], 16, false));
+    this.update(0, 0, 0.1);
   }
 
   /** Un banco nuevo entra por un lado de lo que ve el pescador. */
@@ -218,23 +262,31 @@ export class Underwater {
   }
 
   update(dt: number, t: number, waveAmp: number) {
-    for (const b of this.buoys) b.m.position.y = 0.08 + Math.sin(t * 1.3 + b.ph) * waveAmp * 0.7;
+    // Boyas: solo cambia la altura (elemento 13 de cada matriz).
+    if (this.buoyHost?.isEnabled()) {
+      for (let i = 0; i < this.buoys.length; i++) this.buoyBuf[i * 16 + 13] = 0.08 + Math.sin(t * 1.3 + this.buoys[i].ph) * waveAmp * 0.7;
+      this.buoyHost.thinInstanceBufferUpdated('matrix');
+    }
+    const fm = this.fm;
     for (const sc of this.schools) {
       // Giran un poco y a veces dan un quiebro todos a la vez.
       const a = sc.turn * dt + (Math.sin(t * 0.7 + sc.pos.x) > 0.995 ? 0.6 : 0) * dt;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       sc.dir.set(sc.dir.x * ca + sc.dir.z * sa, 0, -sc.dir.x * sa + sc.dir.z * ca);
-      sc.pos.addInPlace(sc.dir.scale(sc.speed * dt));
+      sc.pos.addInPlaceFromFloats(sc.dir.x * sc.speed * dt, sc.dir.y * sc.speed * dt, sc.dir.z * sc.speed * dt);
       const d = this.depthAt(sc.pos.x, sc.pos.z);
       sc.pos.y = Math.max(sc.pos.y, -Math.max(0.5, d - 0.5));
-      if (Vector3.Distance(new Vector3(sc.pos.x, 0, sc.pos.z), this.focus) > 34 || sc.pos.z < 1) this.respawn(sc);
+      if (Math.hypot(sc.pos.x - this.focus.x, sc.pos.z - this.focus.z) > 34 || sc.pos.z < 1) this.respawn(sc);
       const yaw = Math.atan2(sc.dir.x, sc.dir.z);
+      const buf = this.fishBufs[sc.big ? 1 : 0];
       for (const f of sc.fish) {
         const w = Math.sin(t * 6 + f.ph);
-        f.m.position.set(sc.pos.x + f.ox + Math.sin(t * 0.9 + f.ph) * 0.25, sc.pos.y + f.oy + w * 0.03, sc.pos.z + f.oz + Math.cos(t * 0.8 + f.ph) * 0.25);
-        f.m.rotation.y = yaw + w * (sc.big ? 0.12 : 0.25);
+        Matrix.RotationYToRef(yaw + w * (sc.big ? 0.12 : 0.25), fm);
+        fm.setTranslationFromFloats(sc.pos.x + f.ox + Math.sin(t * 0.9 + f.ph) * 0.25, sc.pos.y + f.oy + w * 0.03, sc.pos.z + f.oz + Math.cos(t * 0.8 + f.ph) * 0.25);
+        fm.copyToArray(buf, f.i * 16);
       }
     }
+    for (const h of this.fishHosts) h.thinInstanceBufferUpdated('matrix');
   }
 }

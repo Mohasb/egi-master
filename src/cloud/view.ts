@@ -6,12 +6,13 @@ import './cloud.css';
 import { tx, LOCALE } from '../i18n';
 import { CAPTAIN, ICON } from '../ui/icons';
 import { cloudHint, supabase } from './client';
-import { setTester, isTester } from '../tester';
+import { setTester, isTester, applyTesterLive } from '../tester';
 import { amAdmin, forgetAdmin, openAdmin } from './admin';
 import { initAccount, profile, onProfile, signInGoogle, signInEmail, signUp, resetPassword, signOut, inRecovery, updatePassword, USERNAME_RE } from './account';
-import { syncNow, startAutoSync, syncState, onSync, forgetLink, type Choice } from './sync';
+import { syncNow, startAutoSync, syncState, onSync, forgetLink, onAdoptHeld, type Choice } from './sync';
+import { safeReload } from '../gfxRecovery';
 
-type Say = (html: string) => void;
+type Say = (html: string, action?: { label: string; run: () => void }) => void;
 let say: Say = () => undefined;
 
 const GOOGLE_G = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>`;
@@ -46,7 +47,10 @@ async function afterLogin() {
   await checkTester();
 }
 
-/** ¿Esta cuenta es de tester? Si cambia, se recarga para aplicar (o quitar) el desbloqueo. */
+/**
+ * ¿Esta cuenta es de tester? Si pasa a serlo, el desbloqueo se aplica en caliente a la partida en curso
+ * (antes se recargaba la página: en iPhone, recargar con la escena 3D en memoria podía cerrarlo).
+ */
 async function checkTester() {
   const p = profile();
   let yes = false;
@@ -60,14 +64,17 @@ async function checkTester() {
     }
   }
   if (setTester(yes ? p!.id : null)) {
-    sessionStorage.setItem('egging-game.tester.msg', yes ? 'on' : 'off');
-    location.reload();
+    if (yes) applyTesterLive();
+    say(yes ? tx('<b>Modo tester</b>: todo desbloqueado. ¡Gracias por probar!', '<b>Tester mode</b>: everything unlocked. Thanks for testing!') : tx('Modo tester desactivado.', 'Tester mode turned off.'));
   }
 }
 
 /** Al arrancar el juego: si hay sesión guardada (o se vuelve de Google o del correo), se recupera. */
 export async function bootCloud(sayFn: Say) {
   say = sayFn;
+  onAdoptHeld(() =>
+    say(tx('Partida de tu cuenta descargada: se aplicará al recargar.', 'Your account\'s game is downloaded: it will apply after reloading.'), { label: tx('Recargar', 'Reload'), run: () => safeReload(true) }),
+  );
   if (sessionStorage.getItem('egging-game.cloud.adopted')) {
     sessionStorage.removeItem('egging-game.cloud.adopted');
     setTimeout(() => say(tx('Partida de tu cuenta cargada. ¡A seguir pescando!', 'Your account\'s game is loaded. Keep fishing!')), 600);
@@ -220,7 +227,8 @@ export async function openAccount() {
       await signOut();
       forgetLink();
       forgetAdmin();
-      if (setTester(null)) location.reload();
+      // Lo ya desbloqueado se queda en esta partida (como antes); solo deja de ser tester.
+      setTester(null);
       view = 'login';
       render();
     });

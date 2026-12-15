@@ -5,7 +5,7 @@
  */
 import { JIGS } from './data/tackle';
 import { jigKey } from './data/economy';
-import type { SaveData } from './save';
+import { writeSave, type SaveData } from './save';
 
 const KEY = 'egging-game.tester';
 const COINS = 999_999;
@@ -17,12 +17,25 @@ export function isTester(): boolean {
     return false;
   }
 }
-/** Devuelve true si ha cambiado (hay que recargar para aplicarlo). */
+/** Devuelve true si ha cambiado (el desbloqueo se aplica en caliente con applyTesterLive). */
 export function setTester(uid: string | null): boolean {
   const before = localStorage.getItem(KEY);
   if (uid) localStorage.setItem(KEY, uid);
   else localStorage.removeItem(KEY);
   return before !== (uid ?? null);
+}
+
+let live: { save: SaveData; refresh: () => void } | null = null;
+/** La partida en curso (main.ts): para aplicar el modo tester sin recargar la página. */
+export function setLiveSave(save: SaveData, refresh: () => void) {
+  live = { save, refresh };
+}
+/** Aplica el desbloqueo a la partida en curso, la guarda y refresca lo que se ve (sin recargar). */
+export function applyTesterLive(): void {
+  if (!live || !isTester()) return;
+  applyTesterPerks(live.save);
+  writeSave(live.save);
+  live.refresh();
 }
 
 /** Rellena la partida con todo (se llama al arrancar si es tester). */

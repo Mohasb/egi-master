@@ -21,6 +21,7 @@ import {
   TransformNode,
   type AbstractMesh,
 } from '@babylonjs/core';
+import { attachContextRecovery } from '../gfxRecovery';
 import { MAP, HARBOUR, ISLAND, coastZ, heightAt, depthAt, bottomAt, cliffiness, seaDist } from './coast';
 import { buildBoat, type BoatModel } from './boatModel';
 import { roundedBox } from '../render/look';
@@ -140,7 +141,8 @@ export class BoatScene {
 
   constructor(canvas: HTMLCanvasElement, quality: 'alta' | 'baja', light: boolean) {
     this.engine = new Engine(canvas, true, { stencil: false, powerPreference: light ? 'low-power' : 'high-performance', preserveDrawingBuffer: false }, true);
-    this.engine.onContextRestoredObservable.add(() => location.reload());
+    // Contexto WebGL perdido: se recupera sin recargar la página (ver gfxRecovery.ts).
+    attachContextRecovery(this.engine);
     const dpr = window.devicePixelRatio || 1;
     this.engine.setHardwareScalingLevel(1 / Math.min(dpr, light ? 1 : quality === 'alta' ? 2 : 1.5));
     const scene = new Scene(this.engine);

@@ -27,6 +27,9 @@ import {
   Light,
   ReflectionProbe,
   RenderTargetTexture,
+  SmartArray,
+  type SubMesh,
+  type Material,
   ShadowGenerator,
   CascadedShadowGenerator,
   CubeMapToSphericalPolynomialTools,
@@ -40,9 +43,51 @@ import { ARMS, WALK_HALF, distToArm } from '../sim/quay';
 import { Rng, clamp, lerp, smoothstep } from '../sim/rng';
 import { Underwater, type Rope } from './underwater';
 import { Flag, Windsock, buildBoatModel, softMaterial, softTexture, type BoatModel } from './props';
-import { pbr, roundedBox, setShadowSink, castShadow, bakeInstances } from './look';
+import { pbr, roundedBox, setShadowSink, bakeInstances } from './look';
 import { surfaceMaterial, type SurfKind } from './env/textures';
 import { noiseRock, bushMesh, pineMesh, lathe } from './env/shapes';
+
+/**
+ * Las copias (InstancedMesh) de una malla base pasan a thin instances: una malla por padre (sin
+ * partir en celdas: lo repetido del escenario se ve casi entero desde el puesto).
+ */
+function bakeByParent(base: Mesh): Mesh[] {
+  const insts = base.instances.slice();
+  if (!insts.length) return [];
+  const groups = new Map<number, { parent: Mesh['parent']; mats: Matrix[] }>();
+  for (const i of insts) {
+    const w = i.computeWorldMatrix(true);
+    const k = i.parent?.uniqueId ?? -1;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { parent: i.parent, mats: [] }));
+    const inv = i.parent ? i.parent.computeWorldMatrix(true).clone().invert() : Matrix.Identity();
+    g.mats.push(w.multiply(inv));
+  }
+  for (const i of insts) i.dispose();
+  const list = [...groups.values()];
+  const hosts = list.map((_, j) => {
+    if (!j) return base;
+    const c = base.clone(base.name + 'T' + j, null, true)!;
+    c.makeGeometryUnique();
+    return c;
+  });
+  list.forEach((g, j) => {
+    const host = hosts[j];
+    host.parent = g.parent;
+    host.position.setAll(0);
+    host.rotationQuaternion = null;
+    host.rotation.setAll(0);
+    host.scaling.setAll(1);
+    host.setPivotMatrix(Matrix.Identity(), false);
+    const buf = new Float32Array(g.mats.length * 16);
+    g.mats.forEach((m, k) => m.copyToArray(buf, k * 16));
+    host.thinInstanceSetBuffer('matrix', buf, 16, true);
+    host.isVisible = true;
+    host.isPickable = false;
+    host.thinInstanceRefreshBoundingInfo(false);
+  });
+  return hosts;
+}
 
 /** Coordenadas de textura en metros según hacia dónde mira cada cara (fija la transformación en los vértices). */
 function worldUV(m: Mesh, tile: number) {
@@ -244,8 +289,9 @@ void main() {
 
 interface Gull {
   node: TransformNode;
-  wl: Mesh;
-  wr: Mesh;
+  body: TransformNode;
+  wl: TransformNode;
+  wr: TransformNode;
   cx: number;
   cz: number;
   r: number;
@@ -260,6 +306,7 @@ interface Gull {
 /** Recorrido del barco que entra a puerto: mar abierto → bocana → amarre. */
 const TRAFFIC_PATH = [new Vector3(260, 0, 480), new Vector3(60, 0, 220), new Vector3(10, 0, 132), new Vector3(16, 0, 80), new Vector3(30, 0, 42), new Vector3(36, 0, 30)];
 const SEAM_PT = new Vector2(2, 27);
+const FWD = new Vector3(0, 0, 1);
 
 /** Dirección en la escena para un rumbo de brújula (el pescador mira a spot.facing = +z). */
 export function bearingDir(spot: Spot, bearing: number, elevationDeg = 0): Vector3 {
@@ -315,6 +362,34 @@ export class World {
     this.punta.setEnabled(kind === 'punta');
     for (const l of this.lampLights) l.setEnabled(kind === 'puerto');
     this.computeFoam(kind);
+    this.refreshStaticShadows();
+    this.thawMaterials();
+  }
+
+  // ---- Materiales congelados: los del escenario que no cambian no se revisan en cada fotograma.
+  private fadeMeshes: AbstractMesh[] = [];
+  private worldMats: Material[] = [];
+  private frozenMats: Material[] = [];
+  private refreezeIn = 0;
+  private freezeStatic() {
+    const live = new Set<Material>([this.nightMat, this.starMat, this.moonMat, this.coastLights, this.cloudMat, this.cloudShade, this.rippleMat, this.trafficWakeMat, ...this.lampBulbs, ...this.lhHalo, ...this.lighthouse.map((l) => l.mat), ...this.anchored.lights, ...this.traffic.lights]);
+    for (const m of this.worldMats) {
+      if (live.has(m) || m.isFrozen) continue;
+      const cls = m.getClassName();
+      if (cls !== 'PBRMaterial' && cls !== 'StandardMaterial') continue;
+      m.freeze();
+      this.frozenMats.push(m);
+    }
+  }
+  /** Algo de la escena que afecta a los materiales ha cambiado (luz ambiente, sombras, farolas): se
+   *  descongelan un par de fotogramas para que lo recojan. */
+  private thawMaterials() {
+    if (!this.frozenMats.length) return;
+    if (this.refreezeIn <= 0) for (const m of this.frozenMats) m.unfreeze();
+    this.refreezeIn = 3;
+  }
+  private updateFreeze() {
+    if (this.refreezeIn > 0 && --this.refreezeIn === 0) for (const m of this.frozenMats) m.freeze();
   }
 
   /** Costa sin puerto: suelo de roca y matorral, una laja para el pescador, y una cala o una punta. */
@@ -377,7 +452,7 @@ export class World {
       b.rotation.y = rng.range(0, 6.3);
       b.position.set(rng.range(-80, 80), 1.85, rng.range(-30, -4));
       b.parent = this.shore;
-      if (Math.abs(b.position.x) < 25 && b.position.z > -16) castShadow(b);
+      if (Math.abs(b.position.x) < 25 && b.position.z > -16) this.addStaticShadowCaster(b);
     }
     const bark = this.surf('barkM', 'bark', { level: 0.8 });
     for (let i = 0; i < 9; i++) {
@@ -391,7 +466,7 @@ export class World {
         m.rotation.y = rng.range(0, 6.3);
         m.parent = this.shore;
         m.receiveShadows = true;
-        castShadow(m);
+        this.addStaticShadowCaster(m);
       }
     }
     // Cala: dos brazos de roca que la cierran a los lados.
@@ -501,9 +576,6 @@ export class World {
     // Sin MSAA en el lienzo (el posproceso ya hace FXAA: serían dos antialias) ni stencil (no se usa):
     // menos memoria y menos trabajo, y se evitan rutas de MSAA problemáticas en iPhone.
     this.engine = new Engine(canvas, false, { stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false }, true);
-    // Si el móvil se queda sin memoria gráfica y pierde el contexto, al recuperarlo los materiales
-    // quedan en negro: se recarga la página (la partida está guardada).
-    this.engine.onContextRestoredObservable.add(() => location.reload());
     this.resMax = Math.min(window.devicePixelRatio || 1, quality === 'alta' ? 2 : quality === 'media' ? 1.5 : 1.25);
     this.resMin = Math.min(this.resMax, quality === 'alta' ? 1 : quality === 'media' ? 0.9 : 0.8);
     this.resRatio = this.resMax;
@@ -600,6 +672,11 @@ export class World {
 
     this.bakeStatic();
     scene.blockMaterialDirtyMechanism = false;
+    this.worldMats = scene.materials.slice();
+    // Lo que se funde a transparente (cielo de noche, estrellas, luna, luces del pueblo, halos de los
+    // faros, luces de los barcos): con transparencia 0 no se dibuja (antes se dibujaba sin verse).
+    const fading = new Set<Material>([this.nightMat, this.starMat, this.moonMat, this.coastLights, ...this.lhHalo, ...this.anchored.lights, ...this.traffic.lights]);
+    for (const m of scene.meshes) if (m.material && fading.has(m.material) && m.isVisible && m.getClassName() === 'Mesh') this.fadeMeshes.push(m);
     this.setScene(this.sceneKind, spot);
 
     // El lienzo cambia de tamaño con la ventana y también al salir de la portada (media pantalla).
@@ -633,7 +710,13 @@ export class World {
     const sun = this.sun;
     let gen: ShadowGenerator;
     if (this.quality === 'alta' && this.engine.webGLVersion >= 2) {
+      // Las cascadas siguen a una cámara "sombra" que solo se mueve al refrescar lo fijo (ver abajo).
+      this.shadowCam = new FreeCamera('shadowCam', this.camera.position.clone(), this.scene);
+      this.shadowCam.inputs.clear();
       const csm = new CascadedShadowGenerator(1024, sun);
+      // Solo el cálculo de las cascadas usa esa cámara: el generador sigue registrado en la luz para
+      // cualquier cámara (pasada al constructor, solo la recibirían los dibujos de esa cámara).
+      (csm as unknown as { _camera: Camera | null })._camera = this.shadowCam;
       csm.numCascades = 3;
       csm.lambda = 0.8;
       csm.shadowMaxZ = 80;
@@ -666,18 +749,41 @@ export class World {
     this.shadowGen = gen;
     // Rendimiento: cada cascada (o el mapa único) solo dibuja lo que cae dentro de su zona, y nada
     // diminuto (anillas, pinchos de la jibionera...): su sombra no se ve y eran cientos de dibujos.
+    const csm = gen instanceof CascadedShadowGenerator ? gen : null;
+    // Sombras fijas y móviles: lo que no se mueve (muelle, farolas, barcas amarradas, árboles...) se
+    // dibuja en el mapa de sombras solo de vez en cuando y se guarda su profundidad; cada fotograma se
+    // copia esa profundidad (una copia en la GPU, sin dibujos) y encima se dibuja solo lo que se mueve
+    // (los pescadores, la caña...). Mismo mapa, misma proyección y mismo filtrado: se ve igual.
+    // (Solo con WebGL2 y PCF, que lee la profundidad; si no, todo cada fotograma como antes.)
+    this.shadowSplit = this.engine.webGLVersion >= 2 && this.createShadowStash(gen.getShadowMap()!, csm ? csm.numCascades : 1);
+    if (csm && !this.shadowSplit) {
+      // Sin copia: las cascadas siguen a la cámara activa, como siempre.
+      (csm as unknown as { _camera: Camera | null })._camera = null;
+      this.shadowCam?.dispose();
+      this.shadowCam = null;
+    }
+    // La caja de lo que proyecta sombra se calcula al refrescar (no recorriendo cada fotograma toda la lista).
+    if (csm && this.shadowSplit) csm.freezeShadowCastersBoundingInfo = true;
     const sm = gen.getShadowMap()!;
     const planes = Frustum.GetPlanes(Matrix.Identity());
     const out: AbstractMesh[] = [];
     sm.getCustomRenderList = (layer, list, len) => {
       if (!list) return null;
-      const tm = gen instanceof CascadedShadowGenerator ? gen.getCascadeTransformMatrix(layer) : gen.getTransformMatrix();
+      const tm = csm ? csm.getCascadeTransformMatrix(layer) : gen.getTransformMatrix();
       if (!tm) return list as AbstractMesh[];
       Frustum.GetPlanesToRef(tm, planes);
       out.length = 0;
-      for (let i = 0; i < len; i++) {
-        const m = list[i] as AbstractMesh;
-        if (!m.isEnabled() || !m.isVisible) continue;
+      // Fotograma normal: solo lo que se mueve (lo fijo ya está en la profundidad copiada).
+      let src = list as AbstractMesh[];
+      let n = len;
+      if (this.shadowSplit && !this.shadowRefresh) {
+        if (this.dynDirty || this.dynLen !== len) this.rebuildDynCasters(list as AbstractMesh[], len);
+        src = this.dynCasters;
+        n = src.length;
+      }
+      for (let i = 0; i < n; i++) {
+        const m = src[i];
+        if (!m.isEnabled() || !m.isVisible || m.isDisposed()) continue;
         const bs = m.getBoundingInfo().boundingSphere;
         // En las cascadas lejanas un texel de sombra mide varios cm: lo pequeño no se distingue.
         if (bs.radiusWorld < (layer === 0 ? 0.035 : layer === 1 ? 0.12 : 0.3)) continue;
@@ -685,11 +791,238 @@ export class World {
         const c = bs.centerWorld;
         const r = bs.radiusWorld;
         if (planes[2].dotCoordinate(c) < -r || planes[3].dotCoordinate(c) < -r || planes[4].dotCoordinate(c) < -r || planes[5].dotCoordinate(c) < -r) continue;
+        // Lo que se mueve: si ni ello ni su sombra (hasta el fondo) caen en lo que ve la cámara, fuera
+        // (p. ej. los pescadores vecinos fuera de cuadro con la sombra hacia el otro lado).
+        if (this.shadowSplit && !this.staticCasters.has(m) && !this.shadowInView(c, r)) continue;
         out.push(m);
       }
       return out;
     };
-    setShadowSink((m) => gen.addShadowCaster(m, true));
+    if (this.shadowSplit) {
+      this.scene.onBeforeRenderObservable.add(() => {
+        Frustum.GetPlanesToRef(this.camera.getTransformationMatrix(), this.camPlanes);
+        this.camPlanesOk = true;
+      });
+    }
+    if (this.shadowSplit) {
+      // Fotograma de refresco: primero lo fijo, se guarda su profundidad, y luego lo que se mueve.
+      const orig = sm.customRenderFunction;
+      const mk = () => [0, 1, 2, 3].map(() => new SmartArray<SubMesh>(32));
+      const S = mk();
+      const D = mk();
+      sm.customRenderFunction = (op, at, tr, dO) => {
+        const layer = (sm as unknown as { _currentLayer: number })._currentLayer ?? 0;
+        if (!this.shadowRefresh) return orig(op, at, tr, dO);
+        const src = [op, at, tr, dO];
+        for (let k = 0; k < 4; k++) {
+          S[k].reset();
+          D[k].reset();
+          const a = src[k];
+          for (let i = 0; i < a.length; i++) {
+            const sub = a.data[i];
+            (this.staticCasters.has(sub.getMesh()) ? S[k] : D[k]).push(sub);
+          }
+        }
+        orig(S[0], S[1], S[2], S[3]);
+        this.blitShadow(true, layer);
+        this.stashMask |= 1 << layer;
+        orig(D[0], D[1], D[2], D[3]);
+      };
+      // Fotograma normal: en vez de empezar con el mapa vacío, se empieza con lo fijo.
+      sm.onClearObservable.add(() => {
+        if (this.shadowRefresh) return;
+        const layer = (sm as unknown as { _currentLayer: number })._currentLayer ?? 0;
+        if (this.stashMask & (1 << layer)) this.blitShadow(false, layer);
+      });
+    }
+    // Si se pierde el contexto gráfico y se recupera, la copia guardada ya no existe: se rehace
+    // (si no se puede, todo cada fotograma como antes).
+    this.engine.onContextRestoredObservable.add(() => {
+      this.stash = null;
+      this.stashMask = 0;
+      this.shadowRefresh = true;
+      this.shadowStale = true;
+      if (this.shadowSplit) this.shadowSplit = this.createShadowStash(gen.getShadowMap()!, csm ? csm.numCascades : 1);
+    });
+    setShadowSink((m) => {
+      gen.addShadowCaster(m, true);
+      this.dynDirty = true;
+    });
+  }
+
+  // ---- Sombras fijas (ver setupShadows)
+  private shadowSplit = false;
+  private staticCasters = new Set<AbstractMesh>();
+  private dynCasters: AbstractMesh[] = [];
+  private dynDirty = true;
+  private dynLen = -1;
+  /** Este fotograma se vuelve a dibujar lo fijo (y se guarda). */
+  private shadowRefresh = true;
+  /** Hay que refrescar lo fijo en el próximo fotograma. */
+  private shadowStale = true;
+  private shadowT = 0;
+  private stashMask = 0;
+  private stashFull = 1;
+  private stash: { tex: WebGLTexture; fbo: WebGLFramebuffer; size: number } | null = null;
+  private shadowCam: FreeCamera | null = null;
+  private shadowAspect = 0;
+  private shadowFocus = new Vector3(1e6, 0, 0);
+  private tmpV = new Vector3();
+  private tmpV2 = new Vector3();
+
+  /** Planos de lo que ve la cámara (se toman al empezar cada fotograma). */
+  private camPlanes = Frustum.GetPlanes(Matrix.Identity());
+  private camPlanesOk = false;
+  private shP = new Vector3();
+  /** ¿Se ve el objeto (esfera c, r) o su sombra, siguiendo la luz hasta el fondo del mar? */
+  private shadowInView(c: Vector3, r: number): boolean {
+    if (!this.camPlanesOk) return true;
+    const d = this.sun.direction;
+    const len = d.length();
+    const dy = d.y / len;
+    const P = this.camPlanes;
+    const rr = r + 0.6;
+    // El objeto y tres puntos de su sombra: a la altura del muelle, del agua y del fondo cercano.
+    for (let k = 0; k < 4; k++) {
+      const h = k === 0 ? c.y : k === 1 ? 2 : k === 2 ? 0 : -7;
+      let t = 0;
+      if (k > 0) {
+        if (dy > -0.02 || h >= c.y) continue;
+        t = Math.min(80, (h - c.y) / dy);
+      }
+      const p = this.shP.set(c.x + (d.x / len) * t, c.y + dy * t, c.z + (d.z / len) * t);
+      let inside = true;
+      for (let i = 0; i < 6; i++)
+        if (P[i].dotCoordinate(p) < -rr) {
+          inside = false;
+          break;
+        }
+      if (inside) return true;
+    }
+    return false;
+  }
+
+  private rebuildDynCasters(list: AbstractMesh[], len: number) {
+    this.dynCasters.length = 0;
+    for (let i = 0; i < len; i++) if (!this.staticCasters.has(list[i])) this.dynCasters.push(list[i]);
+    this.dynLen = len;
+    this.dynDirty = false;
+  }
+
+  /** Copia de la profundidad del mapa de sombras (una capa por cascada) para guardar lo fijo. */
+  private createShadowStash(sm: RenderTargetTexture, layers: number): boolean {
+    try {
+      const eng = this.engine as unknown as { _gl: WebGL2RenderingContext; _currentFramebuffer: WebGLFramebuffer | null; _getInternalFormatFromDepthTextureFormat(f: number, d: boolean, s: boolean): number; _getWebGLTextureTypeFromDepthTextureFormat(f: number): number };
+      const gl = eng._gl;
+      const dt = sm.renderTarget?._depthStencilTexture;
+      if (!gl || !dt || dt.format === 13 || dt.format === 18) return false;
+      const size = sm.getRenderWidth();
+      const ifmt = eng._getInternalFormatFromDepthTextureFormat(dt.format, true, false);
+      const type = eng._getWebGLTextureTypeFromDepthTextureFormat(dt.format);
+      const tex = gl.createTexture();
+      const fbo = gl.createFramebuffer();
+      if (!tex || !fbo) return false;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, ifmt, size, size, layers, 0, gl.DEPTH_COMPONENT, type, null);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      // Babylon guarda qué textura hay en cada unidad: que vuelva a enlazar las suyas.
+      this.engine.resetTextureCache();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, tex, 0, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, eng._currentFramebuffer);
+      if (!ok || gl.getError() !== gl.NO_ERROR) {
+        gl.deleteTexture(tex);
+        gl.deleteFramebuffer(fbo);
+        return false;
+      }
+      this.stash = { tex, fbo, size };
+      this.stashFull = (1 << layers) - 1;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Copia la profundidad: del mapa de sombras a la copia guardada (toStash) o al revés. */
+  private blitShadow(toStash: boolean, layer: number) {
+    const st = this.stash;
+    if (!st) return;
+    const eng = this.engine as unknown as { _gl: WebGL2RenderingContext; _currentFramebuffer: WebGLFramebuffer | null };
+    const gl = eng._gl;
+    const scis = gl.isEnabled(gl.SCISSOR_TEST);
+    if (scis) gl.disable(gl.SCISSOR_TEST);
+    const tgt = toStash ? gl.DRAW_FRAMEBUFFER : gl.READ_FRAMEBUFFER;
+    gl.bindFramebuffer(tgt, st.fbo);
+    gl.framebufferTextureLayer(tgt, gl.DEPTH_ATTACHMENT, st.tex, 0, layer);
+    gl.blitFramebuffer(0, 0, st.size, st.size, 0, 0, st.size, st.size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(tgt, eng._currentFramebuffer);
+    if (scis) gl.enable(gl.SCISSOR_TEST);
+  }
+
+  /** Lo fijo que proyecta sombra (se dibuja en el mapa solo al refrescar). */
+  addStaticShadowCaster(m: AbstractMesh) {
+    const gen = this.shadowGen;
+    if (!gen) return;
+    gen.addShadowCaster(m, true);
+    this.staticCasters.add(m);
+    for (const c of m.getChildMeshes(false)) this.staticCasters.add(c);
+    this.dynDirty = true;
+    this.shadowStale = true;
+  }
+
+  /** Vuelve a dibujar las sombras fijas en el próximo fotograma (si algo fijo ha cambiado). */
+  refreshStaticShadows() {
+    this.shadowStale = true;
+  }
+
+  /** Decide si este fotograma refresca lo fijo (antes de dibujar). */
+  private updateShadowCache(dt: number) {
+    if (!this.shadowSplit) {
+      // Sin copia (p. ej. tras perder el contexto): la cámara de sombras sigue a la de verdad siempre.
+      this.shadowRefresh = true;
+      if (this.shadowCam) this.shadowStale = true;
+      else return;
+    }
+    // El refresco anterior ya se completó (todas las capas guardadas).
+    if (this.shadowRefresh && this.stashMask === this.stashFull) this.shadowRefresh = false;
+    // Por si algo no estaba listo al refrescar (texturas, shaders): de vez en cuando, otra vez.
+    this.shadowT += dt;
+    if (this.shadowT > (this.t < 20 ? 1.5 : 8)) this.shadowStale = true;
+    const cam = this.shadowCam;
+    if (cam) {
+      // Cascadas: la cámara de sombras sigue a la de verdad a saltos.
+      const c = this.camera;
+      c.getDirectionToRef(FWD, this.tmpV);
+      cam.getDirectionToRef(FWD, this.tmpV2);
+      if (Vector3.DistanceSquared(c.position, cam.position) > 0.09 || Vector3.Dot(this.tmpV, this.tmpV2) < 0.9994 || Math.abs(c.fov - cam.fov) > c.fov * 0.03 || c.fovMode !== cam.fovMode || this.engine.getAspectRatio(c) !== this.shadowAspect) this.shadowStale = true;
+      if (this.shadowStale) {
+        cam.position.copyFrom(c.position);
+        if (c.rotationQuaternion) cam.rotationQuaternion = c.rotationQuaternion.clone();
+        else cam.rotation.copyFrom(c.rotation);
+        cam.fov = c.fov;
+        cam.fovMode = c.fovMode;
+        cam.minZ = c.minZ;
+        cam.maxZ = c.maxZ;
+        cam.computeWorldMatrix();
+        // No es la cámara activa: nadie más le calcula las matrices (y las cascadas usan su vista×proyección).
+        cam.getViewMatrix(true);
+        cam.getProjectionMatrix(true);
+        this.shadowAspect = this.engine.getAspectRatio(c);
+      }
+    }
+    if (this.shadowStale && this.sun.shadowEnabled) {
+      this.shadowStale = false;
+      this.shadowT = 0;
+      this.shadowRefresh = true;
+      this.stashMask = 0;
+      this.dynDirty = true;
+      if (this.shadowGen instanceof CascadedShadowGenerator) {
+        (this.shadowGen as unknown as { _computeShadowCastersBoundingInfo(): void })._computeShadowCastersBoundingInfo();
+      }
+    }
   }
 
   /** Posproceso: tono ACES y contraste siempre; nitidez, bloom, viñeta y gradación cálida en 'alta'. */
@@ -745,6 +1078,8 @@ export class World {
         const pr = CubeMapToSphericalPolynomialTools.ConvertCubeMapTextureToSphericalPolynomial(tex);
         pr?.then((sp) => {
           if (sp) tex.sphericalPolynomial = sp;
+          // La luz ambiente va en los materiales: los congelados la vuelven a subir.
+          this.thawMaterials();
         }).catch(() => {});
       }
       return;
@@ -890,7 +1225,7 @@ export class World {
       b.position.set(x, 2, -0.95);
       b.material = iron;
       b.receiveShadows = true;
-      castShadow(b);
+      this.addStaticShadowCaster(b);
     }
     // Argollas de amarre en la cara del muelle.
     const ringM = pbr(s, 'ringM', new Color3(0.18, 0.13, 0.1), 0.55, 0.7);
@@ -906,7 +1241,7 @@ export class World {
     for (const sx of [-0.25, 0.25]) {
       const rail = MeshBuilder.CreateTube('ladderR', { path: [new Vector3(lx + sx, -1.8, 0.12), new Vector3(lx + sx, 2.0, 0.12), new Vector3(lx + sx, 2.75, -0.05), new Vector3(lx + sx, 2.75, -0.35), new Vector3(lx + sx, 2.25, -0.5)], radius: 0.025, tessellation: 8 }, s);
       rail.material = steel;
-      castShadow(rail);
+      this.addStaticShadowCaster(rail);
     }
     for (let y = -1.6; y < 2; y += 0.32) {
       const rung = MeshBuilder.CreateCylinder('rung', { height: 0.5, diameter: 0.035, tessellation: 8 }, s);
@@ -924,7 +1259,7 @@ export class World {
       t.scaling.y = 1.2;
       t.position.set(x, 0.75, 0.2);
       t.material = rubber;
-      castShadow(t);
+      this.addStaticShadowCaster(t);
       const rope = MeshBuilder.CreateTube('tyreR', { path: [new Vector3(x, 1.1, 0.18), new Vector3(x, 1.7, 0.08), new Vector3(x, 2.0, -0.05), new Vector3(x + 0.3, 2.05, -0.5)], radius: 0.02, tessellation: 6 }, s);
       rope.material = ropeM;
     }
@@ -1061,7 +1396,7 @@ export class World {
       const pole = lathe(s, 'pole', [[0.001, 0], [0.2, 0], [0.2, 0.12], [0.15, 0.22], [0.14, 0.9], [0.11, 1.0], [0.085, 1.1], [0.055, 6.7], [0.07, 6.78], [0.001, 6.82]], 20);
       pole.position.set(x, 2, -1.2);
       pole.material = poleMat;
-      castShadow(pole);
+      this.addStaticShadowCaster(pole);
       const neck: Vector3[] = [];
       for (let i = 0; i <= 10; i++) {
         const a = (i / 10) * Math.PI * 0.85;
@@ -1069,11 +1404,11 @@ export class World {
       }
       const arm = MeshBuilder.CreateTube('arm', { path: neck, radius: 0.04, tessellation: 8 }, s);
       arm.material = poleMat;
-      castShadow(arm);
+      this.addStaticShadowCaster(arm);
       const head = lathe(s, 'head', [[0.001, 0.32], [0.06, 0.3], [0.12, 0.18], [0.3, 0.02], [0.32, -0.02], [0.28, -0.03], [0.001, -0.03]], 24);
       head.position.set(x, 8.75, -0.2);
       head.material = poleMat;
-      castShadow(head);
+      this.addStaticShadowCaster(head);
       const bulb = MeshBuilder.CreateSphere('bulb', { diameter: 0.42, segments: 12 }, s);
       bulb.scaling.y = 0.3;
       bulb.position.set(x, 8.71, -0.2);
@@ -1104,13 +1439,15 @@ export class World {
     for (let i = 0; i < 6; i++) {
       const size = rng.range(0.62, 0.82);
       const bm = buildBoatModel(s, 'moored' + i, rng.pick(hullColors), size);
-      bm.lights.forEach((m) => (m.alpha = 0));
+      // Las amarradas no encienden luces: fuera (no se dibujan ni dan sombra).
+      for (const m of bm.node.getChildMeshes()) if (bm.lights.includes(m.material as StandardMaterial)) m.dispose();
+      bm.lights.forEach((m) => m.dispose());
       const node = bm.node;
       const x = 32 + (i % 3) * 3.4;
       const z = 6 + Math.floor(i / 3) * 8 + rng.range(-1, 1);
       node.position.set(x, 0, z);
       node.rotation.y = rng.range(-0.12, 0.12);
-      node.getChildMeshes().forEach((m) => castShadow(m));
+      node.getChildMeshes().forEach((m) => this.addStaticShadowCaster(m));
       this.boats.push({ node, phase: rng.range(0, 6) });
       // Cabo de popa al muelle (las de la primera fila).
       if (i < 3) {
@@ -1266,17 +1603,21 @@ export class World {
       }
     const bed = new Mesh('seabed', s);
     const vd = new VertexData();
-    vd.positions = positions;
-    vd.indices = indices;
-    vd.colors = colors;
     const normals: number[] = [];
     VertexData.ComputeNormals(positions, indices, normals);
-    vd.normals = normals;
-    vd.applyToMesh(bed);
+    // (Arrays tipados: la copia que guarda la malla ocupa la mitad.)
+    vd.positions = new Float32Array(positions);
+    vd.indices = new Uint32Array(indices);
+    vd.colors = new Float32Array(colors);
+    vd.normals = new Float32Array(normals);
     // Arena con ondas y grano; el color por vértice (roca, posidonia, profundidad) la tiñe.
-    const uv: number[] = [];
-    for (let i = 0; i < positions.length; i += 3) uv.push(positions[i] / 5, positions[i + 2] / 5);
-    bed.setVerticesData('uv', uv);
+    const uv = new Float32Array((positions.length / 3) * 2);
+    for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
+      uv[j] = positions[i] / 5;
+      uv[j + 1] = positions[i + 2] / 5;
+    }
+    vd.uvs = uv;
+    vd.applyToMesh(bed);
     const bm = this.surf('seabedM', 'sand', { level: 0.8 });
     bm.emissiveColor = new Color3(0.05, 0.08, 0.08);
     bm.environmentIntensity = 0.4;
@@ -1293,6 +1634,8 @@ export class World {
     const stone = noiseRock(s, 'stone', 31, { detail: 3, flat: 0.8 });
     stone.material = stoneMat;
     stone.isVisible = false;
+    // Como el fondo en el que están (y comparte variante de shader con las rocas de la escollera).
+    stone.receiveShadows = true;
     const bladeMat = this.mat('blade', new Color3(0.08, 0.22, 0.12));
     bladeMat.backFaceCulling = false;
     const blade = MeshBuilder.CreatePlane('blade', { width: 0.12, height: 1 }, s);
@@ -1349,14 +1692,21 @@ export class World {
   private bakeStatic() {
     const BASES = ['rockBase', 'shoreRockB', 'bush', 'mntBase', 'tl', 'stone', 'mblade', 'boulder'];
     for (const m of [...this.scene.meshes]) {
-      if (!(m instanceof Mesh) || m.instances.length < 6 || !BASES.some((b) => m.name.startsWith(b))) continue;
-      const hosts = bakeInstances(m);
-      for (const h of hosts) h.freezeWorldMatrix();
-      if (m.name.startsWith('bush')) hosts.forEach((h) => castShadow(h));
+      // (Todas, aunque sean pocas copias: así no hay dos variantes de shader para lo mismo.)
+      if (!(m instanceof Mesh) || m.instances.length < 1 || !BASES.some((b) => m.name.startsWith(b))) continue;
+      // Una malla por piedra base y por grupo (puerto, costa, cala, punta): menos dibujos y menos
+      // copias de la geometría. El matorral sigue por zonas (proyecta sombra).
+      const hosts = m.name.startsWith('bush') ? bakeInstances(m, 80) : bakeByParent(m);
+      for (const h of hosts) {
+        h.freezeWorldMatrix();
+        h.doNotSyncBoundingInfo = true;
+      }
+      if (m.name.startsWith('bush')) hosts.forEach((h) => this.addStaticShadowCaster(h));
     }
     // Piezas fijas del puerto repetidas (bolardos, argollas, peldaños, neumáticos, farolas, barandillas
     // de los faros...): una malla por material en vez de una por pieza.
-    const MERGE = new Set(['lhPost', 'rung', 'bollard', 'ring', 'tyre', 'tyreR', 'pole', 'arm', 'head', 'walk', 'ladderR']);
+    // (También el suelo del muelle y las piezas opacas de los dos faros: mismo material, una malla.)
+    const MERGE = new Set(['lhPost', 'rung', 'bollard', 'ring', 'tyre', 'tyreR', 'pole', 'arm', 'head', 'walk', 'ladderR', 'quayTop', 'quay', 'lhBase', 'lh', 'lhDeck', 'lhDoor', 'lhRail', 'lhb', 'lhDome', 'mrope']);
     const casters = new Set(this.shadowGen?.getShadowMap()?.renderList ?? []);
     const glowOnly = new Set<AbstractMesh>(this.scene.meshes.filter((m) => this.glow.hasMesh(m)));
     const byMat = new Map<unknown, Mesh[]>();
@@ -1377,7 +1727,8 @@ export class World {
       merged.parent = this.harbour;
       merged.receiveShadows = recv;
       merged.freezeWorldMatrix();
-      if (cast) castShadow(merged);
+      merged.doNotSyncBoundingInfo = true;
+      if (cast) this.addStaticShadowCaster(merged);
     }
 
     // Lo que cuelga directamente del puerto o de la costa no se mueve: matrices congeladas.
@@ -1493,26 +1844,43 @@ export class World {
     const s = this.scene;
     const rng = new Rng(9);
     const m = this.mat('gull', new Color3(0.95, 0.95, 0.95));
+    // Rendimiento: todos los cuerpos son una malla y todas las alas otra (thin instances); cada
+    // gaviota sigue siendo un nodo con su cuerpo y sus alas, y sus matrices se copian cada fotograma.
+    const body = MeshBuilder.CreateCapsule('gb', { radius: 0.12, height: 0.7, tessellation: 6 }, s);
+    body.material = m;
+    const wing = MeshBuilder.CreateBox('gw', { width: 0.8, height: 0.02, depth: 0.25 }, s);
+    wing.material = m;
     for (let i = 0; i < 7; i++) {
       const node = new TransformNode('gull' + i, s);
-      const body = MeshBuilder.CreateCapsule('gb', { radius: 0.12, height: 0.7, tessellation: 6 }, s);
-      body.rotation.x = Math.PI / 2;
-      body.material = m;
-      body.parent = node;
-      const wl = MeshBuilder.CreateBox('gwl', { width: 0.8, height: 0.02, depth: 0.25 }, s);
+      const b = new TransformNode('gb' + i, s);
+      b.rotation.x = Math.PI / 2;
+      b.parent = node;
+      const wl = new TransformNode('gwl' + i, s);
       wl.setPivotPoint(new Vector3(0.4, 0, 0));
       wl.position.x = -0.4;
-      wl.material = m;
       wl.parent = node;
-      const wr = MeshBuilder.CreateBox('gwr', { width: 0.8, height: 0.02, depth: 0.25 }, s);
+      const wr = new TransformNode('gwr' + i, s);
       wr.setPivotPoint(new Vector3(-0.4, 0, 0));
       wr.position.x = 0.4;
-      wr.material = m;
       wr.parent = node;
       const seam = i < 4;
-      this.gulls.push({ node, wl, wr, cx: rng.range(-30, 30), cz: rng.range(20, 60), r: seam ? rng.range(2.5, 5) : rng.range(10, 25), h: seam ? rng.range(3.5, 7) : rng.range(10, 22), speed: rng.range(0.25, 0.45), phase: rng.range(0, 6), seam, dive: 0 });
+      this.gulls.push({ node, body: b, wl, wr, cx: rng.range(-30, 30), cz: rng.range(20, 60), r: seam ? rng.range(2.5, 5) : rng.range(10, 25), h: seam ? rng.range(3.5, 7) : rng.range(10, 22), speed: rng.range(0.25, 0.45), phase: rng.range(0, 6), seam, dive: 0 });
     }
+    this.gullBodyBuf = new Float32Array(7 * 16);
+    this.gullWingBuf = new Float32Array(14 * 16);
+    body.thinInstanceSetBuffer('matrix', this.gullBodyBuf, 16, false);
+    wing.thinInstanceSetBuffer('matrix', this.gullWingBuf, 16, false);
+    for (const h of [body, wing]) {
+      h.alwaysSelectAsActiveMesh = true;
+      h.isPickable = false;
+    }
+    this.gullBody = body;
+    this.gullWing = wing;
   }
+  private gullBody!: Mesh;
+  private gullWing!: Mesh;
+  private gullBodyBuf = new Float32Array(0);
+  private gullWingBuf = new Float32Array(0);
 
   // ---------------------------------------------------------------- actualización
 
@@ -1553,6 +1921,7 @@ export class World {
 
   update(dt: number, c: Conditions) {
     this.t += dt;
+    this.updateFreeze();
     this.adaptResolution(dt);
     const t = this.t;
     const spot = this.spot;
@@ -1580,16 +1949,35 @@ export class World {
     const warm = new Color3(1, 0.55, 0.3);
     const white = new Color3(1, 0.97, 0.92);
     const sunCol = Color3.Lerp(warm, white, smoothstep(0, 0.45, sinEl));
-    this.sun.direction = sunDir.scale(-1);
+    // La dirección del sol avanza a saltos de ~0,3° (no se nota en la luz): entre salto y salto las
+    // sombras fijas guardadas siguen valiendo.
+    const sd = this.sun.direction;
+    const sunMoved = !this.shadowSplit || -(sd.x * sunDir.x + sd.y * sunDir.y + sd.z * sunDir.z) / Math.max(1e-6, sd.length()) < 0.999986;
+    if (sunMoved) {
+      sd.copyFrom(sunDir).scaleInPlace(-1);
+      this.shadowStale = true;
+    }
     this.sun.diffuse = sunCol;
     this.sun.intensity = smoothstep(-0.02, 0.2, sinEl) * 2.2 * (1 - c.cloud * 0.5);
-    this.sun.shadowEnabled = this.sun.intensity > 0.03;
-    if (this.shadowGen && !(this.shadowGen instanceof CascadedShadowGenerator)) {
-      // Mapa de sombras centrado delante del pescador (lo que se ve de cerca).
-      const fw = this.camera.getDirection(Vector3.Forward());
-      const focus = new Vector3(this.camera.position.x + fw.x * 14, 1.5, this.camera.position.z + Math.max(4, fw.z * 14));
-      this.sun.position = focus.subtract(this.sun.direction.scale(80));
+    const shOn = this.sun.intensity > 0.03;
+    if (shOn !== this.sun.shadowEnabled) {
+      this.sun.shadowEnabled = shOn;
+      this.shadowStale = true;
+      this.thawMaterials();
     }
+    if (this.shadowGen && !(this.shadowGen instanceof CascadedShadowGenerator)) {
+      // Mapa de sombras centrado delante del pescador (lo que se ve de cerca). Con sombras fijas
+      // guardadas, solo se recoloca cuando la cámara se ha ido unos metros (o el sol ha avanzado).
+      this.camera.getDirectionToRef(FWD, this.tmpV);
+      const fw = this.tmpV;
+      const focus = this.tmpV2.set(this.camera.position.x + fw.x * 14, 1.5, this.camera.position.z + Math.max(4, fw.z * 14));
+      if (sunMoved || Vector3.DistanceSquared(focus, this.shadowFocus) > 9) {
+        this.shadowFocus.copyFrom(focus);
+        this.sun.position.copyFrom(sd).scaleInPlace(-80).addInPlace(focus);
+        this.shadowStale = true;
+      }
+    }
+    this.updateShadowCache(dt);
     this.envKeyNow = [sunDir.x, sunDir.y, sunDir.z, this.nightMat.alpha, this.sky.turbidity / 20, this.sky.luminance];
     this.updateEnv(dt);
 
@@ -1687,8 +2075,10 @@ export class World {
     const gullsOn = day > 0.35;
     const cs = c.currentKn;
     const cd = this.currentDir;
-    for (const g of this.gulls) {
-      g.node.setEnabled(gullsOn);
+    this.gullBody.setEnabled(gullsOn);
+    this.gullWing.setEnabled(gullsOn);
+    for (let gi = 0; gi < this.gulls.length; gi++) {
+      const g = this.gulls[gi];
       if (!gullsOn) continue;
       const a = t * g.speed + g.phase;
       let x: number;
@@ -1728,6 +2118,14 @@ export class World {
       const flap = g.dive > 0 ? -0.9 : Math.sin(t * 7 + g.phase) * 0.5 * (Math.sin(t * 0.5 + g.phase) > 0 ? 1 : 0.15);
       g.wl.rotation.z = flap;
       g.wr.rotation.z = -flap;
+      g.node.computeWorldMatrix(true);
+      g.body.computeWorldMatrix(true).copyToArray(this.gullBodyBuf, gi * 16);
+      g.wl.computeWorldMatrix(true).copyToArray(this.gullWingBuf, gi * 32);
+      g.wr.computeWorldMatrix(true).copyToArray(this.gullWingBuf, gi * 32 + 16);
+    }
+    if (gullsOn) {
+      this.gullBody.thinInstanceBufferUpdated('matrix');
+      this.gullWing.thinInstanceBufferUpdated('matrix');
     }
 
     // Posidonia meciéndose con el mar de fondo y la corriente.
@@ -1755,6 +2153,7 @@ export class World {
     this.traffic.lights.forEach((m) => (m.alpha = lampsOn));
     this.traffic.lights.forEach((m, i) => (m.emissiveColor = (i === 0 ? new Color3(1, 0.15, 0.1) : i === 1 ? new Color3(0.15, 1, 0.3) : new Color3(1, 0.97, 0.85)).scale(navOn)));
 
+    for (const m of this.fadeMeshes) m.isVisible = m.material!.alpha > 0.002;
     this.under.update(dt, t, this.waveAmp);
     this.updateTraffic(t);
     this.updateJumper(dt, day);
@@ -1836,6 +2235,7 @@ export class World {
   whenReady(): Promise<void> {
     this.readyP ??= this.scene.whenReadyAsync(true).then(() => {
       this.ready = true;
+      this.freezeStatic();
     });
     return this.readyP;
   }

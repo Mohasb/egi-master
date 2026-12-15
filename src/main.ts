@@ -1,5 +1,5 @@
 import './style.css';
-import { GAME } from './config/game';
+import { GAME, SAVE_KEY } from './config/game';
 import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
 import { loadSave, writeSave } from './save';
@@ -9,15 +9,27 @@ import { BOAT_ART } from './ui/homeArt';
 import { BoatMode } from './boat/BoatMode';
 import { tx, isEn, translateDom, LOCALE } from './i18n';
 import tipsData from './data/tips.json';
-import { texturesReady, startTextureWorkers, stopTextureWorkers } from './render/env/textures';
+import { texturesReady, prefetchTextures } from './render/env/textures';
 import { initFeatures } from './ui/features';
-import { applyTesterPerks } from './tester';
+import { applyTesterPerks, setLiveSave } from './tester';
+import { safeReload } from './gfxRecovery';
+import { compactGeometry } from './memory';
 import { autoQuality, slowNetwork, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
 
 translateDom();
 
 document.title = GAME.name;
 
+// Partida bajada de la nube justo antes de recargar (src/cloud/sync.ts, adopt): se aplica ahora.
+try {
+  const pending = localStorage.getItem('egging-game.cloud.pending');
+  if (pending) {
+    localStorage.setItem(SAVE_KEY, pending);
+    localStorage.removeItem('egging-game.cloud.pending');
+  }
+} catch {
+  /* sin almacenamiento */
+}
 const save = loadSave();
 // Calidad gráfica: la elige el juego según el dispositivo (PC altos, móvil medios, móvil justo o red
 // lenta ligeros) hasta que el jugador la cambie a mano en Ajustes. Si el vigilante de fps vio que no
@@ -26,6 +38,10 @@ const auto = autoQuality();
 if (!gfxIsManual()) save.settings.quality = gfxDowngraded() ? 'baja' : auto.quality;
 applyTesterPerks(save);
 writeSave(save);
+// Modo tester activado desde la cuenta: se aplica en caliente a esta partida (sin recargar).
+setLiveSave(save, () => {
+  if (game && !$('home').classList.contains('hidden')) refreshHomeStats();
+});
 const audio = new GameAudio();
 const motion = new MotionInput();
 if (save.calibThreshold) motion.threshold = save.calibThreshold;
@@ -306,13 +322,13 @@ const demos = {
     const view = $('sxView');
     const label = (i: number) => (view.textContent = i === 0 ? tx('3ª persona', '3rd person') : tx('1ª persona', '1st person'));
     const load = (v: HTMLVideoElement) => {
-      if (!v.src) {
+      if (!v.getAttribute('src')) {
         v.src = v.dataset.src!;
         v.preload = 'auto';
         // Fundido: el vídeo que empieza a sonar se muestra y su pareja (si la hay) se apaga.
-        v.addEventListener('playing', () => {
+        v.onplaying = () => {
           v.parentElement!.querySelectorAll('.sx-vid').forEach((x) => x.classList.toggle('on', x === v));
-        });
+        };
       }
     };
     const playShore = (i: number) => {
@@ -336,7 +352,15 @@ const demos = {
   stop() {
     if (!this.on) return;
     this.on = false;
-    document.querySelectorAll<HTMLVideoElement>('.sx-vid').forEach((v) => v.pause());
+    // Fuera de la portada los vídeos no se ven: se sueltan del todo (en iPhone cada vídeo
+    // decodificado ocupa memoria). Si se vuelve a la portada, se piden otra vez.
+    document.querySelectorAll<HTMLVideoElement>('.sx-vid').forEach((v) => {
+      v.pause();
+      v.onended = null;
+      v.onplaying = null;
+      v.removeAttribute('src');
+      v.load();
+    });
   },
 };
 
@@ -384,7 +408,7 @@ function watchFps() {
         t0 = now;
         if (slow >= 2) {
           setGfxDowngraded();
-          notice(tx('Arrr, tu móvil va justo con estos gráficos. Pasamos a <b>gráficos ligeros</b> para que vaya fluido.', 'Arrr, your phone is struggling. Switching to <b>light graphics</b> so it runs smoothly.'), { label: tx('Recargar', 'Reload'), run: () => location.reload() }, 20000);
+          notice(tx('Arrr, tu móvil va justo con estos gráficos. Pasamos a <b>gráficos ligeros</b> para que vaya fluido.', 'Arrr, your phone is struggling. Switching to <b>light graphics</b> so it runs smoothly.'), { label: tx('Recargar', 'Reload'), run: () => safeReload(true) }, 20000);
           return;
         }
       }
@@ -416,7 +440,26 @@ $('hbPlay').addEventListener('click', () => {
   boatTo('play');
 });
 // Barco: el mismo lienzo se mueve entre la portada, la tarjeta del menú y la pantalla completa (prototipo).
-const boatCanvas = $('boatCanvas') as HTMLCanvasElement;
+let boatCanvas = $('boatCanvas') as HTMLCanvasElement;
+function disposeBoat() {
+  if (!boat) return;
+  const old = boatCanvas;
+  try {
+    boat.dispose();
+  } catch {
+    /* ya estaba a medias */
+  }
+  boat = null;
+  // Lienzo nuevo: el contexto WebGL del viejo se suelta ya (sin esperar al recolector de basura).
+  const fresh = old.cloneNode(false) as HTMLCanvasElement;
+  old.replaceWith(fresh);
+  boatCanvas = fresh;
+  try {
+    (old.getContext('webgl2') ?? old.getContext('webgl'))?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    /* sin contexto */
+  }
+}
 let boat: BoatMode | null = null;
 /**
  * La barca es una segunda escena WebGL. En móvil no se crea hasta que se va a jugar en barco: dos
@@ -428,6 +471,9 @@ function ensureBoat(): BoatMode | null {
     boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
     boat.onExit = () => {
       $('boatScreen').classList.add('hidden');
+      // Al volver al puerto, la escena del barco se desmonta entera (segunda escena WebGL: en iPhone,
+      // dos a la vez agotan la memoria gráfica). Se vuelve a montar si se sale otra vez en barco.
+      disposeBoat();
       game!.resume();
       showHome();
     };
@@ -496,13 +542,15 @@ const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => set
 async function boot() {
   $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
   loadScreen.show();
+  // Las texturas del puerto (pre-generadas) se descargan mientras se monta la escena. Mismo tamaño
+  // que elige world.ts: 256 px con gráficos ligeros, 512 si no.
+  prefetchTextures(save.settings.quality === 'baja' ? 256 : 512);
   if (!gfxIsManual() && save.settings.quality === 'baja') {
     $('lsGfx').innerHTML = auto.reason === 'red'
       ? tx('Conexión lenta: jugarás con <b>gráficos ligeros</b> hasta que mejore.', 'Slow connection: you will play with <b>light graphics</b> until it improves.')
       : tx('Tu dispositivo va justo: jugarás con <b>gráficos ligeros</b>. Puedes cambiarlo en Ajustes.', 'Your device is a bit slow: you will play with <b>light graphics</b>. You can change it in Settings.');
     $('lsGfx').hidden = false;
   }
-  startTextureWorkers();
   await nextFrame();
   await nextFrame();
   // Puerto (lo más pesado): la partida arranca detrás, en modo demostración.
@@ -526,7 +574,6 @@ async function boot() {
       loadProgress += 0.2;
     }),
   ]);
-  stopTextureWorkers();
   // Se deja pintar el puerto detrás de la entrada unos fotogramas (sombreadores y texturas ya en la
   // GPU) para que al aparecer no dé tirones.
   warming = true;
@@ -538,8 +585,11 @@ async function boot() {
   bootDone = true;
   loadScreen.leave();
   watchFps();
+  // Copias de los vértices en memoria, a la mitad o menos (ver memory.ts). Un rato después de arrancar,
+  // para no sumarse al pico de memoria de los primeros fotogramas.
+  setTimeout(() => compactGeometry(game!.world.scene), 3000);
   // Cuenta (común con Pocopescas): si hay sesión o se vuelve de Google, se recupera y se sincroniza.
-  void import('./cloud/view').then((m) => m.bootCloud((html) => notice(html)));
+  void import('./cloud/view').then((m) => m.bootCloud((html, action) => notice(html, action, action ? 30000 : 9000)));
 }
 // Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
 initFeatures({ save, stats: () => game?.stats ?? null, openMenu: (tab) => game?.openMenu(tab, true) });

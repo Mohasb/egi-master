@@ -10,22 +10,25 @@ import {
   LinesMesh,
   DynamicTexture,
   Quaternion,
-  Matrix,
+  VertexBuffer,
+  type Camera,
+  type Plane,
 } from '@babylonjs/core';
 import type { World } from './world';
 import type { StarliteColor } from '../data/tackle';
 import { Egi3D, egiLite } from './egi';
 import type { TrashId } from '../data/economy';
 import { roundedBox, castShadow, hex } from './look';
-import { loft, limbPath, LIMB_PTS, surface, mat, weaveNormal, ripstopNormal, poreNormal, decal, type Section } from './angler/shapes';
-import { RodDressing, blankRadius, buildReel, buildSeatBox, buildBucket, buildTray, buildPhone, mergeByMaterial } from './angler/tackle';
+import { loft, limbPath, LIMB_PTS, surface, mat, weaveNormal, ripstopNormal, poreNormal, decal, setDeferBump, realizeBump, type Section } from './angler/shapes';
+import { RodDressing, blankRadius, buildReel, buildSeatBox, buildBucket, buildTray, buildPhone } from './angler/tackle';
+import { PartMerger, TubeGeom, classMaterial } from './angler/rig';
 
 interface Leg {
   side: number;
-  tube: Mesh;
+  tube: TubeGeom;
   path: Vector3[];
-  knee: Mesh;
-  pocket: Mesh;
+  knee: TransformNode;
+  pocket: TransformNode;
   foot: TransformNode;
   stand: [Vector3, Vector3, Vector3];
   sit: [Vector3, Vector3, Vector3];
@@ -62,11 +65,15 @@ export const DEFAULT_LOOK: AnglerLook = {
 
 const UP = new Vector3(0, 1, 0);
 
+// Temporales de los cálculos por fotograma (sin asignaciones en el bucle de animación).
+const T = Array.from({ length: 16 }, () => new Vector3());
+const _q = new Vector3();
+
 /** Coloca un cilindro de altura 1 entre dos puntos (coordenadas del padre). */
 function placeBone(mesh: Mesh, a: Vector3, b: Vector3) {
-  const d = b.subtract(a);
+  const d = b.subtractToRef(a, _q);
   const len = Math.max(1e-4, d.length());
-  mesh.position.copyFrom(a.add(b).scaleInPlace(0.5));
+  mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
   mesh.scaling.y = len;
   if (!mesh.rotationQuaternion) mesh.rotationQuaternion = new Quaternion();
   Quaternion.FromUnitVectorsToRef(UP, d.scaleInPlace(1 / len), mesh.rotationQuaternion);
@@ -78,29 +85,39 @@ function alignY(node: TransformNode, dir: Vector3) {
   Quaternion.FromUnitVectorsToRef(UP, dir, node.rotationQuaternion);
 }
 
-/** IK de dos huesos: devuelve la articulación intermedia (codo) y el extremo alcanzable (mano). */
-function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, pole: Vector3): [Vector3, Vector3] {
-  const to = target.subtract(root);
-  const dist = Math.max(1e-4, to.length());
-  const dir = to.scale(1 / dist);
+const _to = new Vector3();
+const _perp = new Vector3();
+/** IK de dos huesos: escribe la articulación intermedia (codo) y el extremo alcanzable (mano). */
+function solveTwoBone(root: Vector3, target: Vector3, l1: number, l2: number, pole: Vector3, elbow: Vector3, hand: Vector3) {
+  const dir = target.subtractToRef(root, _to);
+  const dist = Math.max(1e-4, dir.length());
+  dir.scaleInPlace(1 / dist);
   const d = Math.min(Math.max(dist, Math.abs(l1 - l2) + 0.001), l1 + l2 - 0.001);
   const a = (l1 * l1 + d * d - l2 * l2) / (2 * d);
   const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
-  const perp = pole.subtract(dir.scale(Vector3.Dot(pole, dir)));
-  if (perp.lengthSquared() < 1e-6) perp.set(0, -1, 0);
-  perp.normalize();
-  const elbow = root.add(dir.scale(a)).add(perp.scale(h));
-  const hand = elbow.add(target.subtract(elbow).normalize().scale(l2));
-  return [elbow, hand];
+  const pd = Vector3.Dot(pole, dir);
+  _perp.set(pole.x - dir.x * pd, pole.y - dir.y * pd, pole.z - dir.z * pd);
+  if (_perp.lengthSquared() < 1e-6) _perp.set(0, -1, 0);
+  _perp.normalize();
+  elbow.set(root.x + dir.x * a + _perp.x * h, root.y + dir.y * a + _perp.y * h, root.z + dir.z * a + _perp.z * h);
+  target.subtractToRef(elbow, hand);
+  hand.scaleInPlace(l2 / Math.max(1e-6, hand.length())).addInPlace(elbow);
+}
+
+/** Gira `v` un ángulo `yaw` sobre el eje y (como Matrix.RotationY) y lo deja en `out`. */
+function rotY(v: Vector3, yaw: number, out: Vector3): Vector3 {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return out.set(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
 }
 
 interface Arm {
   side: number;
   shoulder: Vector3;
-  tube: Mesh;
+  tube: TubeGeom;
   path: Vector3[];
-  elbow: Mesh;
-  cuff: Mesh;
+  elbow: TransformNode;
+  cuff: TransformNode;
   /** Puño orientado con el antebrazo. */
   hand: TransformNode;
   /** Nodo sin girar en la mano (para lo que se sostiene: el móvil). */
@@ -191,16 +208,22 @@ const SEGS = 18;
 const ROD_PTS = 24;
 /** Caña cónica: gruesa en el talón y fina en la puntera. */
 const rodRadius = (i: number) => blankRadius(i / (ROD_PTS - 1));
+/** Caja de las mallas fundidas (coordenadas del pescador): cuerpo, caja-asiento y la caña en cualquier postura. */
+const BOUNDS: [Vector3, Vector3] = [new Vector3(-1.8, -0.4, -2.2), new Vector3(1.8, 4.4, 3.6)];
+const LINE_DAY = new Color3(0.85, 0.95, 0.75);
+const LINE_SLACK = new Color3(1, 0.85, 0.5);
+const LAMP = new Color3(1, 0.95, 0.8);
 
 export class Angler {
   readonly root: TransformNode;
-  private rod: Mesh;
+  private rodMat: PBRMaterial;
+  private rodTube: TubeGeom;
   private dress: RodDressing;
   private line: LinesMesh;
+  private linePos = new Float32Array((SEGS + 1) * 3);
   /** Tramo de hilo bajo el agua (entrada → starlite), tenue. */
   private uline: LinesMesh;
-  private ulinePts = [Vector3.Zero(), Vector3.Zero()];
-  private linePts: Vector3[] = [];
+  private ulinePos = new Float32Array(6);
   private starlite: Mesh;
   private starMat: StandardMaterial;
   private halo: Mesh;
@@ -227,17 +250,22 @@ export class Angler {
   yaw = 0;
   private reel: TransformNode;
   private rotor: TransformNode;
-  private reelHandle: Mesh;
+  private crank: TransformNode;
   private body: TransformNode;
-  private torso!: Mesh;
+  private torso!: TransformNode;
   private arms: Arm[] = [];
-  private lampLens!: StandardMaterial;
   private lift = 0; // animación de tirón (rad)
   private castT = -1;
   private t = 0;
-  private rodPath: Vector3[] = [];
+  /** Caña en coordenadas del pescador y en el mundo (mismos puntos). */
+  private rodLocal: Vector3[] = Array.from({ length: ROD_PTS }, () => new Vector3());
+  private rodPath: Vector3[] = Array.from({ length: ROD_PTS }, () => new Vector3());
   starliteColor: StarliteColor = 'verde';
   private mats: Record<keyof AnglerLook, PBRMaterial>;
+  /** Todo el cuerpo, los bártulos y la caña fundidos en pocas mallas con huesos. */
+  private rig: PartMerger;
+  /** Vecino: menos clases de superficie y nada de detalles a lo lejos. */
+  readonly npc: boolean;
 
   constructor(
     private scene: Scene,
@@ -245,8 +273,12 @@ export class Angler {
     position: Vector3,
     look: AnglerLook = DEFAULT_LOOK,
     readonly name = 'pescador',
+    npc?: boolean,
   ) {
     const s = scene;
+    this.npc = npc ?? name.startsWith('vecino');
+    // Las piezas se funden en materiales compartidos que ya llevan el relieve: no hace falta copiarlo por pieza.
+    setDeferBump(true);
     // Se construye en el origen (las piezas fijas se fusionan en coordenadas locales) y luego se coloca.
     this.root = new TransformNode(name, s);
     this.body = new TransformNode(name + '-body', s);
@@ -273,28 +305,27 @@ export class Angler {
     this.buildBody();
 
     // Caña: blank de carbono cónico (brillante) con su vestido (empuñadura, portacarretes, anillas, puntera).
-    const rodMat = mat(s, name + 'rod', '#14161b', { rough: 0.22, metal: 0.35, clearCoat: 1 });
-    this.rodPath = this.computeRodPath(0);
-    this.rod = MeshBuilder.CreateTube(name + 'rodTube', { path: this.rodPath, radiusFunction: rodRadius, tessellation: 12, updatable: true }, s);
-    this.rod.material = rodMat;
-    this.dress = new RodDressing(s, name + 'rd');
+    this.rodMat = mat(s, name + 'rod', '#14161b', { rough: 0.22, metal: 0.35, clearCoat: 1 });
+    this.computeRodPath(0);
+    this.rodTube = new TubeGeom(ROD_PTS, 12, rodRadius);
+    this.rodTube.write(this.rodLocal);
+    this.dress = new RodDressing(s, name + 'rd', this.root);
     // Carrete de spinning bajo la caña; manivela a la izquierda.
     this.reel = new TransformNode(name + 'reel', s);
     this.reel.parent = this.root;
-    const crank = new TransformNode(name + 'crank', s);
-    crank.parent = this.root;
-    const rl = buildReel(s, name, this.reel, crank);
+    this.crank = new TransformNode(name + 'crank', s);
+    this.crank.parent = this.root;
+    const rl = buildReel(s, name, this.reel, this.crank);
     this.rotor = rl.rotor;
-    this.reelHandle = rl.handle;
-    for (const m of [this.rod, ...this.dress.meshes, ...rl.meshes]) castShadow(m);
 
     // Línea.
-    for (let i = 0; i <= SEGS; i++) this.linePts.push(Vector3.Zero());
-    this.line = MeshBuilder.CreateLines(name + 'line', { points: this.linePts, updatable: true }, s);
-    this.line.color = new Color3(0.85, 0.95, 0.75);
+    this.line = MeshBuilder.CreateLines(name + 'line', { points: Array.from({ length: SEGS + 1 }, () => Vector3.Zero()), updatable: true }, s);
+    this.line.color = LINE_DAY.clone();
     this.line.alpha = 0.75;
-    this.uline = MeshBuilder.CreateLines(name + 'uline', { points: this.ulinePts, updatable: true }, s);
+    this.line.isPickable = false;
+    this.uline = MeshBuilder.CreateLines(name + 'uline', { points: [Vector3.Zero(), Vector3.Zero()], updatable: true }, s);
     this.uline.color = new Color3(0.7, 0.9, 0.85);
+    this.uline.isPickable = false;
     this.uline.setEnabled(false);
 
     // Starlite (luz química en el nudo).
@@ -335,7 +366,43 @@ export class Angler {
     this.squid.setEnabled(false);
     this.buildNet();
 
+    this.rig = this.bake();
+    setDeferBump(false);
     this.root.position = position;
+  }
+
+  /**
+   * Funde cuerpo, bártulos, carrete y caña en una malla por clase de superficie, con un hueso por cada
+   * nodo que se anima (mismo aspecto, de ~130 mallas a 6-8).
+   */
+  private bake(): PartMerger {
+    const rig = new PartMerger(this.scene, this.name, this.root, { npc: this.npc, skinned: true, bounds: BOUNDS });
+    // Huesos (de padres a hijos; el orden es el mismo en todos los pescadores).
+    const bones: TransformNode[] = [this.body, this.torso, this.headNode];
+    for (const a of this.arms) bones.push(a.elbow, a.cuff, a.hand);
+    bones.push(this.phone, this.legs);
+    for (const L of this.legList) bones.push(L.knee, L.pocket, L.foot);
+    bones.push(this.reel, this.rotor, this.crank, ...this.dress.nodes);
+    for (const b of bones) rig.bone(b);
+    const isBone = new Set<TransformNode>(bones);
+    // Tubos que se reescriben (al principio de su búfer).
+    for (const a of this.arms) rig.addTube(a.tube, this.mats.jacket, this.body);
+    for (const L of this.legList) rig.addTube(L.tube, this.mats.pants, this.legs);
+    rig.addTube(this.rodTube, this.rodMat, null);
+    // Todo lo demás que cuelga del pescador.
+    const boneOf = (m: Mesh | TransformNode): TransformNode | null => {
+      for (let n = m.parent as TransformNode | null; n && n !== this.root; n = n.parent as TransformNode | null) if (isBone.has(n)) return n;
+      return null;
+    };
+    for (const m of this.root.getChildMeshes(false)) rig.add(m, boneOf(m));
+    const meshes = rig.build();
+    for (const m of meshes) castShadow(m);
+    // Lo que se dibuja aparte (tapa transparente, etiqueta, pantalla del móvil): su relieve, si lo tenía.
+    for (const k of rig.kept) {
+      if (k.material instanceof PBRMaterial) realizeBump(k.material);
+      if (this.npc && k instanceof Mesh) k.addLODLevel(25, null);
+    }
+    return rig;
   }
 
   /** Basura que puede salir enganchada: cuelga por debajo del punto de la línea. */
@@ -499,14 +566,7 @@ export class Angler {
     const iris = mat(s, N + 'iris', '#4b6b3a', { rough: 0.2, clearCoat: 1 });
     const pupil = mat(s, N + 'pupil', '#0a0a0a', { rough: 0.1, clearCoat: 1 });
     const lip = mat(s, N + 'lip', '#8d5146', { rough: 0.5 });
-    const shadowed: Mesh[] = [];
-    const reg = (...ms: Mesh[]) => {
-      for (const m of ms) {
-        m.receiveShadows = true;
-        shadowed.push(m);
-      }
-      return ms;
-    };
+    // (Sombras y fusión de piezas: en bake(), sobre las mallas fundidas.)
     const at = <T extends Mesh>(m: T, mt: PBRMaterial, x = 0, y = 0, z = 0): T => {
       m.material = mt;
       m.position.set(x, y, z);
@@ -520,13 +580,17 @@ export class Angler {
       const knee = new Vector3(side * 0.13, 0.52, fz + 0.07);
       const ankle = new Vector3(side * 0.14, 0.13, fz);
       const path = limbPath(hip, knee, ankle, 0.07);
-      const tube = MeshBuilder.CreateTube(N + 'leg', { path, radiusFunction: legRadius, tessellation: 16, updatable: true }, s);
-      tube.material = P.pants;
-      tube.parent = this.legs;
+      const tube = new TubeGeom(LIMB_PTS, 16, legRadius);
+      tube.write(path);
+      // Rodilla y bolsillo cargo: piezas en su nodo (hueso), que es lo que se mueve.
+      const kneeN = new TransformNode(N + 'kneeN', s);
+      kneeN.parent = this.legs;
       const kneeM = at(MeshBuilder.CreateSphere(N + 'knee', { diameter: 0.15, segments: 12 }, s), P.pants);
-      kneeM.parent = this.legs;
+      kneeM.parent = kneeN;
+      const pocketN = new TransformNode(N + 'cargoN', s);
+      pocketN.parent = this.legs;
       const pocket = at(roundedBox(N + 'cargo', { width: 0.03, height: 0.13, depth: 0.11, radius: 0.012, seg: 3 }, s), P.pants);
-      pocket.parent = this.legs;
+      pocket.parent = pocketN;
       const flap = at(roundedBox(N + 'cargoF', { width: 0.036, height: 0.03, depth: 0.118, radius: 0.01, seg: 2 }, s), P.pants, 0, 0.055, 0);
       flap.parent = pocket;
       // Bota de agua: caña, pie, suela clara y ribete (en un nodo en el tobillo; se fusiona).
@@ -545,16 +609,15 @@ export class Angler {
         at(MeshBuilder.CreateTorus(N + 'bootTop', { diameter: 0.158, thickness: 0.014, tessellation: 22 }, s), P.boots, 0, 0.348, 0),
       ];
       bp[3].scaling.z = 1.03;
-      const boot = mergeByMaterial(footN, bp, N + 'boot');
+      for (const m of bp) m.parent = footN;
       footN.rotation.y = side * 0.1;
-      reg(tube, kneeM, pocket, flap, ...boot);
       const sitHip = hip.add(SIT_OFFSET);
       this.legList.push({
         side,
         tube,
         path,
-        knee: kneeM,
-        pocket,
+        knee: kneeN,
+        pocket: pocketN,
         foot: footN,
         stand: [hip, knee, ankle],
         sit: [sitHip, new Vector3(side * 0.15 + SIT_OFFSET.x, 0.5, 0.2), new Vector3(side * 0.17 + SIT_OFFSET.x, 0.13, 0.26 + (side > 0 ? 0.04 : 0))],
@@ -577,10 +640,7 @@ export class Angler {
     });
     const egiM = mat(s, N + 'trayEgi', '#ffffff', { rough: 0.75, sheen: 0.5 });
     for (const e of lites) e.material = egiM;
-    const egiTray = Mesh.MergeMeshes(lites, true, true)!;
-    egiTray.material = egiM;
-    egiTray.parent = this.root;
-    reg(egiTray, ...mergeByMaterial(this.root, props, N + 'props'));
+    for (const e of [...lites, ...props]) e.parent = this.root;
     // Tapa transparente con bisagra atrás.
     const lidMat = mat(s, N + 'trayLidM', '#cfe6f2', { rough: 0.05, alpha: 0.4, clearCoat: 1 });
     this.trayLid = roundedBox(N + 'trayLid', { width: 0.3, height: 0.008, depth: 0.2, radius: 0.0035, seg: 2 }, s);
@@ -598,10 +658,13 @@ export class Angler {
       return m;
     };
     B(loft(N + 'hips', HIPS, s, { seg: 28, capBottom: true }), P.pants);
-    this.torso = loft(N + 'torso', JACKET, s, { seg: 32, capTop: true });
-    this.torso.material = P.jacket;
+    // La chaqueta respira (escala en su nodo, con el pivote a media altura).
+    this.torso = new TransformNode(N + 'torsoN', s);
     this.torso.parent = this.body;
     this.torso.setPivotPoint(new Vector3(0, 1.2, 0));
+    const torsoM = loft(N + 'torso', JACKET, s, { seg: 32, capTop: true });
+    torsoM.material = P.jacket;
+    torsoM.parent = this.torso;
     B(loft(N + 'vest', VEST, s, { seg: 36 }), P.vest);
     // Ribetes del chaleco: bajo y bordes de la abertura.
     const edge = (pts: Vector3[], r = 0.0055) => B(MeshBuilder.CreateTube(N + 'pipe', { path: pts, radius: r, tessellation: 6, cap: Mesh.CAP_ALL }, s), dark);
@@ -670,7 +733,7 @@ export class Angler {
       { y: 1.56, w: 0.084, d: 0.072, g: 0.35 },
       { y: 1.605, w: 0.08, d: 0.068, z: -0.006, g: 0.45 },
     ], s, { seg: 24 }), P.jacket);
-    reg(this.torso, ...mergeByMaterial(this.body, body, N + 'trunk'));
+    for (const m of body) m.parent = this.body;
 
     // ---------------- Cabeza (en su propio nodo para poder girarla).
     this.headNode = new TransformNode(N + 'head', s);
@@ -739,27 +802,29 @@ export class Angler {
     const band = Hd(MeshBuilder.CreateTorus(N + 'lampBand', { diameter: 0.216, thickness: 0.011, tessellation: 28 }, s), dark, 0, 1.845, 0.006);
     band.scaling.z = 1.06;
     Hd(roundedBox(N + 'lamp', { width: 0.056, height: 0.038, depth: 0.03, radius: 0.011, seg: 4 }, s), dark, 0, 1.86, 0.138);
-    this.lampLens = new StandardMaterial(N + 'lens', s);
-    this.lampLens.diffuseColor = new Color3(0.9, 0.9, 0.8);
+    // Lente de la linterna: su brillo nocturno lo da el color emisivo de la clase lisa (atlas: emis = 1).
+    const lensM = mat(s, N + 'lens', '#f2f2e6', { rough: 0.3 });
+    lensM.metadata = { emis: 1 };
     const lens = MeshBuilder.CreateCylinder(N + 'lens', { height: 0.006, diameter: 0.026, tessellation: 16 }, s);
-    lens.material = this.lampLens;
+    lens.material = lensM;
     lens.rotation.x = Math.PI / 2;
     lens.position.set(0, 1.86, 0.154);
     lens.parent = this.headNode;
-    reg(...mergeByMaterial(this.headNode, H, N + 'headM'));
+    for (const m of H) m.parent = this.headNode;
     this.headNode.setPivotPoint(new Vector3(0, 1.6, 0));
 
     // ---------------- Brazos (IK cada fotograma hacia la empuñadura y la manivela): manga continua, puño, mano.
     for (const side of [1, -1]) {
       const shoulder = new Vector3(side * 0.2, 1.46, 0);
       const path = limbPath(shoulder, shoulder.add(new Vector3(0, -0.3, 0.05)), shoulder.add(new Vector3(0, -0.6, 0.1)), 0.05);
-      const tube = MeshBuilder.CreateTube(N + 'arm', { path, radiusFunction: armRadius, tessellation: 16, updatable: true }, s);
-      tube.material = P.jacket;
-      tube.parent = this.body;
-      const elbow = at(MeshBuilder.CreateSphere(N + 'elbow', { diameter: 0.1, segments: 12 }, s), P.jacket);
+      const tube = new TubeGeom(LIMB_PTS, 16, armRadius);
+      tube.write(path);
+      const elbow = new TransformNode(N + 'elbowN', s);
       elbow.parent = this.body;
-      const cuff = at(MeshBuilder.CreateTorus(N + 'cuff', { diameter: 0.078, thickness: 0.026, tessellation: 18 }, s), P.jacket);
+      at(MeshBuilder.CreateSphere(N + 'elbow', { diameter: 0.1, segments: 12 }, s), P.jacket).parent = elbow;
+      const cuff = new TransformNode(N + 'cuffN', s);
       cuff.parent = this.body;
+      at(MeshBuilder.CreateTorus(N + 'cuff', { diameter: 0.078, thickness: 0.026, tessellation: 18 }, s), P.jacket).parent = cuff;
       // Mano cerrada: palma, dedos doblados en bloque con nudillos y pulgar.
       const hand = new TransformNode(N + 'hand', s);
       hand.parent = this.body;
@@ -774,21 +839,19 @@ export class Angler {
         const kn = at(MeshBuilder.CreateSphere(N + 'knuckle', { diameter: 0.019, segments: 6 }, s), P.skin, -0.024 + k * 0.016, 0.042, 0.004);
         hp.push(kn);
       }
-      const handM = mergeByMaterial(hand, hp, N + 'handM');
+      for (const m of hp) m.parent = hand;
       const wrist = new TransformNode(N + 'wrist', s);
       wrist.parent = this.body;
-      reg(tube, elbow, cuff, ...handM);
       this.arms.push({ side, shoulder, tube, path, elbow, cuff, hand, wrist, pole: new Vector3(side * 0.8, -1, -0.3).normalize() });
     }
     // Móvil (sale de la mano izquierda cuando lo mira).
     this.phone = new TransformNode(N + 'phone', s);
     this.phone.parent = this.arms[1].wrist;
-    reg(...buildPhone(s, N, this.phone).slice(0, 2));
+    buildPhone(s, N, this.phone);
     this.phone.position.set(0, 0.05, 0.03);
     this.phone.rotation.x = -0.4;
     this.phone.setEnabled(false);
 
-    for (const m of shadowed) castShadow(m);
     this.poseLegs();
   }
 
@@ -803,23 +866,26 @@ export class Angler {
     return this.act?.kind ?? null;
   }
 
-  private rot(v: Vector3): Vector3 {
-    return Vector3.TransformCoordinates(v, Matrix.RotationY(this.yaw));
-  }
-
   /** De coordenadas del pescador al mundo y al revés. */
   toWorld(local: Vector3): Vector3 {
-    return this.root.position.add(this.rot(local));
+    return this.toWorldToRef(local, new Vector3());
   }
 
-  private toLocal(world: Vector3): Vector3 {
-    return Vector3.TransformCoordinates(world.subtract(this.root.position), Matrix.RotationY(-this.yaw));
+  private toWorldToRef(local: Vector3, out: Vector3): Vector3 {
+    return rotY(local, this.yaw, out).addInPlace(this.root.position);
+  }
+
+  private toLocalToRef(world: Vector3, out: Vector3): Vector3 {
+    world.subtractToRef(this.root.position, out);
+    return rotY(out, -this.yaw, out);
   }
 
   /** En primera persona se oculta el cuerpo (solo se ven caña y línea). */
   setBodyVisible(v: boolean) {
+    if (this.body.isEnabled(false) === v) return;
     this.body.setEnabled(v);
     this.legs.setEnabled(v);
+    this.bonesDirty = true;
   }
 
   /** Esperando sin hacer nada: se sienta en la caja y rebusca entre las jibioneras. */
@@ -842,8 +908,16 @@ export class Angler {
   private poseLegs() {
     const k = this.sit * this.sit * (3 - 2 * this.sit);
     const w = this.walkAmt;
-    this.legList.forEach((L, i) => {
-      const [h, kn, an] = [0, 1, 2].map((j) => Vector3.Lerp(L.stand[j], L.sit[j], k));
+    const h = T[0];
+    const kn = T[1];
+    const an = T[2];
+    const up = T[3];
+    const out = T[4];
+    for (let i = 0; i < this.legList.length; i++) {
+      const L = this.legList[i];
+      Vector3.LerpToRef(L.stand[0], L.sit[0], k, h);
+      Vector3.LerpToRef(L.stand[1], L.sit[1], k, kn);
+      Vector3.LerpToRef(L.stand[2], L.sit[2], k, an);
       // Pasos laterales por el muelle: cada pie se levanta y se desplaza por turnos.
       let lift = 0;
       if (w > 0.01) {
@@ -855,16 +929,16 @@ export class Angler {
         kn.z += lift * 0.7;
       }
       limbPath(h, kn, an, 0.07, L.path);
-      MeshBuilder.CreateTube(this.name + 'leg', { path: L.path, radiusFunction: legRadius, instance: L.tube });
+      L.tube.write(L.path);
       L.knee.position.copyFrom(kn);
       // Bolsillo cargo en el lateral del muslo.
-      const up = h.subtract(kn).normalize();
-      const out = new Vector3(L.side, 0, 0);
-      out.subtractInPlace(up.scale(Vector3.Dot(out, up))).normalize();
-      L.pocket.position.copyFrom(Vector3.Lerp(h, kn, 0.55).addInPlace(out.scale(0.082)));
+      h.subtractToRef(kn, up).normalize();
+      const d = L.side * up.x;
+      out.set(L.side - up.x * d, -up.y * d, -up.z * d).normalize();
+      Vector3.LerpToRef(h, kn, 0.55, L.pocket.position).addInPlace(out.scaleInPlace(0.082));
       alignY(L.pocket, up);
       L.foot.position.set(an.x, lift, an.z);
-    });
+    }
   }
 
   /** Velocidad al andar por el muelle (m/s, con signo). */
@@ -874,94 +948,103 @@ export class Angler {
 
   setLook(look: AnglerLook) {
     (Object.keys(look) as (keyof AnglerLook)[]).forEach((k) => {
-      if (this.mats[k] && look[k]) this.mats[k].albedoColor = hex(look[k]);
+      if (!this.mats[k] || !look[k]) return;
+      const c = hex(look[k]);
+      this.mats[k].albedoColor = c;
+      this.rig.recolor(this.mats[k], c);
     });
   }
 
-  /** Mano que sujeta la caña (empuñadura sobre el portacarretes), en el mundo. */
-  private handLocal(): Vector3 {
-    return new Vector3(0.22, 1.12, 0.36).add(this.bodyOffset());
+  /** Mano que sujeta la caña (empuñadura sobre el portacarretes), en coordenadas del pescador. */
+  private handLocalToRef(out: Vector3): Vector3 {
+    const k = this.sit * this.sit * (3 - 2 * this.sit);
+    return out.set(0.22 + SIT_OFFSET.x * k, 1.12 + SIT_OFFSET.y * k, 0.36 + (SIT_OFFSET.z + 0.12) * k);
   }
 
-  private bodyOffset(): Vector3 {
-    const k = this.sit * this.sit * (3 - 2 * this.sit);
-    return SIT_OFFSET.scale(k).add(new Vector3(0, 0, 0.12 * k));
+  private get pitch(): number {
+    return 0.87 + this.lift + this.castLift() + this.sit * 0.25;
   }
 
   /** Coloca carrete, manivela y brazos según la caña en este fotograma. */
   private poseArms(reelTurns: number) {
-    const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
-    const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
-    const below = new Vector3(0, -Math.cos(pitch), Math.sin(pitch));
-    const hLocal = this.handLocal();
+    const pitch = this.pitch;
+    const sp = Math.sin(pitch);
+    const cp = Math.cos(pitch);
+    // d = (0, sp, cp) a lo largo de la caña; below = (0, -cp, sp) hacia el carrete.
+    const hLocal = this.handLocalToRef(T[5]);
     // Carrete justo bajo la mano, colgando del portacarretes.
-    const reelPos = hLocal.add(d.scale(0.05)).add(below.scale(0.085));
-    this.reel.position.copyFrom(reelPos);
+    const reelPos = this.reel.position.set(hLocal.x, hLocal.y + sp * 0.05 - cp * 0.085, hLocal.z + cp * 0.05 + sp * 0.085);
     this.reel.rotation.x = Math.PI / 2 - pitch;
-    const crank = this.reelHandle.parent as TransformNode;
-    crank.position.copyFrom(reelPos.add(new Vector3(-0.055, 0, 0)));
+    const crank = this.crank;
+    crank.position.set(reelPos.x - 0.055, reelPos.y, reelPos.z);
     const ang = reelTurns * Math.PI * 2;
     // El rotor da unas 5 vueltas por cada vuelta de manivela.
     this.rotor.rotation.y = -ang * 5.2;
     // La manivela gira en el plano perpendicular a su eje (x), siguiendo la inclinación del carrete.
     crank.rotation.x = ang;
     // Punto del pomo de la manivela.
-    const knob = crank.position.add(new Vector3(-0.02, Math.cos(ang) * 0.075, Math.sin(ang) * 0.075));
+    const knob = T[6].set(crank.position.x - 0.02, crank.position.y + Math.cos(ang) * 0.075, crank.position.z + Math.sin(ang) * 0.075);
 
     const [right, left] = this.arms;
     // Mano derecha en la empuñadura; izquierda en la manivela (o en el talón si se lanza).
-    let leftTarget = this.castT >= 0 ? hLocal.add(d.scale(-0.32)).add(new Vector3(-0.04, 0, 0)) : knob;
+    const leftTarget = T[7];
+    if (this.castT >= 0) leftTarget.set(hLocal.x - 0.04, hLocal.y - sp * 0.32, hLocal.z - cp * 0.32);
+    else leftTarget.copyFrom(knob);
     const ks = this.sit * this.sit * (3 - 2 * this.sit);
-    const O = SIT_OFFSET.scale(ks);
+    const O = SIT_OFFSET.scaleToRef(ks, T[8]);
     // Lo que hace mientras espera: mano izquierda, cabeza y tronco.
     const a = this.act;
     const env = a ? Math.pow(Math.sin(Math.PI * Math.min(1, a.t / a.dur)), 0.5) : 0;
-    const T = this.t;
+    const t = this.t;
     let headYaw = 0;
     let headPitch = 0;
     let lean = 0;
     let twist = 0;
-    let target: Vector3 | null = null;
+    const target = T[9];
+    let has = true;
     switch (a?.kind) {
       case 'phone':
-        target = new Vector3(-0.06, 1.3, 0.3).add(O);
+        target.set(-0.06, 1.3, 0.3).addInPlace(O);
         headPitch = 0.45;
         headYaw = -0.1;
         break;
       case 'tray':
-        target = TRAY.add(new Vector3(Math.sin(T * 3) * 0.06, 0.1 + Math.abs(Math.sin(T * 4.3)) * 0.06, Math.cos(T * 2.4) * 0.04));
+        target.set(TRAY.x + Math.sin(t * 3) * 0.06, TRAY.y + 0.1 + Math.abs(Math.sin(t * 4.3)) * 0.06, TRAY.z + Math.cos(t * 2.4) * 0.04);
         headPitch = 0.55;
         headYaw = -0.5;
         lean = 0.3;
         twist = -0.35;
         break;
       case 'bag':
-        target = BAG.add(O).add(new Vector3(Math.sin(T * 3) * 0.04, 0.06 + Math.abs(Math.sin(T * 4.3)) * 0.05, Math.cos(T * 2.4) * 0.03));
+        target.set(BAG.x + O.x + Math.sin(t * 3) * 0.04, BAG.y + O.y + 0.06 + Math.abs(Math.sin(t * 4.3)) * 0.05, BAG.z + O.z + Math.cos(t * 2.4) * 0.03);
         headPitch = 0.4;
         headYaw = -0.4;
         lean = 0.1;
         twist = -0.2;
         break;
       case 'wave':
-        target = new Vector3((this.waveDir < 0 ? -0.42 : -0.12) + Math.sin(T * 9) * 0.1, 1.95, 0.12).add(O);
+        target.set((this.waveDir < 0 ? -0.42 : -0.12) + Math.sin(t * 9) * 0.1, 1.95, 0.12).addInPlace(O);
         headYaw = 0.75 * this.waveDir;
         twist = 0.15 * this.waveDir;
         break;
       case 'look':
-        headYaw = Math.sin(T * 0.7) * 0.8;
+        headYaw = Math.sin(t * 0.7) * 0.8;
         headPitch = -0.08;
+        has = false;
         break;
       case 'stretch':
-        target = new Vector3(-0.22, 2.1, 0.0).add(O);
+        target.set(-0.22, 2.1, 0.0).addInPlace(O);
         headPitch = -0.35;
         lean = -0.08;
         break;
+      default:
+        has = false;
     }
-    if (target) leftTarget = Vector3.Lerp(leftTarget, target, env);
+    if (has) Vector3.LerpToRef(leftTarget, target, env, leftTarget);
     this.phone.setEnabled(a?.kind === 'phone' && env > 0.4);
     this.trayLid.rotation.x = -1.9 * (a?.kind === 'tray' ? Math.max(0.3, env) : this.sit > 0.5 ? 0.3 : 0);
-    this.poseArm(right, hLocal.subtract(O));
-    this.poseArm(left, leftTarget.subtract(O));
+    this.poseArm(right, hLocal.subtractToRef(O, T[10]));
+    this.poseArm(left, leftTarget.subtractInPlace(O));
     this.body.position.copyFrom(O);
     this.body.rotation.y = twist * env;
     this.body.rotation.x = lean * env;
@@ -970,39 +1053,45 @@ export class Angler {
   }
 
   private poseArm(arm: Arm, target: Vector3) {
-    const [elbow, hand] = solveTwoBone(arm.shoulder, target, UPPER_ARM, FOREARM, arm.pole);
-    const dir = hand.subtract(elbow).normalize();
+    const elbow = T[11];
+    const hand = T[12];
+    const dir = T[13];
+    const wristPt = T[14];
+    solveTwoBone(arm.shoulder, target, UPPER_ARM, FOREARM, arm.pole, elbow, hand);
+    hand.subtractToRef(elbow, dir).normalize();
     // La manga acaba en la muñeca; el puño queda centrado en el punto de agarre.
-    const wristPt = hand.subtract(dir.scale(0.045));
+    wristPt.set(hand.x - dir.x * 0.045, hand.y - dir.y * 0.045, hand.z - dir.z * 0.045);
     limbPath(arm.shoulder, elbow, wristPt, 0.05, arm.path);
-    MeshBuilder.CreateTube(this.name + 'arm', { path: arm.path, radiusFunction: armRadius, instance: arm.tube });
+    arm.tube.write(arm.path);
     arm.elbow.position.copyFrom(elbow);
-    arm.cuff.position.copyFrom(wristPt.subtract(dir.scale(0.012)));
+    arm.cuff.position.set(wristPt.x - dir.x * 0.012, wristPt.y - dir.y * 0.012, wristPt.z - dir.z * 0.012);
     alignY(arm.cuff, dir);
-    arm.hand.position.copyFrom(hand.subtract(dir.scale(0.005)));
+    arm.hand.position.set(hand.x - dir.x * 0.005, hand.y - dir.y * 0.005, hand.z - dir.z * 0.005);
     alignY(arm.hand, dir);
     arm.wrist.position.copyFrom(hand);
   }
 
-  private computeRodPath(bend: number, toward?: Vector3): Vector3[] {
-    const pitch = 0.87 + this.lift + this.castLift() + this.sit * 0.25;
-    const d = new Vector3(0, Math.sin(pitch), Math.cos(pitch));
-    const h = this.handLocal();
-    const butt = h.add(d.scale(-0.4));
-    const tipStraight = h.add(d.scale(2.1));
-    let bendVec = new Vector3(0, -1, 0.3);
-    if (toward) bendVec = this.toLocal(toward).subtract(tipStraight).normalize();
-    const tip = tipStraight.add(bendVec.scale(bend * 0.7));
-    const ctrl = h.add(d.scale(1.25));
-    const pts: Vector3[] = [];
+  /** Caña (Bézier talón → control → puntera doblada hacia `toward`) en `rodLocal` y en el mundo en `rodPath`. */
+  private computeRodPath(bend: number, toward?: Vector3) {
+    const pitch = this.pitch;
+    const sp = Math.sin(pitch);
+    const cp = Math.cos(pitch);
+    const h = this.handLocalToRef(T[0]);
+    const butt = T[1].set(h.x, h.y - sp * 0.4, h.z - cp * 0.4);
+    const tip = T[2].set(h.x, h.y + sp * 2.1, h.z + cp * 2.1);
+    const bendVec = T[3];
+    if (toward) this.toLocalToRef(toward, bendVec).subtractInPlace(tip).normalize();
+    else bendVec.set(0, -1, 0.3);
+    tip.addInPlace(bendVec.scaleInPlace(bend * 0.7));
+    const ctrl = T[4].set(h.x, h.y + sp * 1.25, h.z + cp * 1.25);
     for (let i = 0; i < ROD_PTS; i++) {
       const k = i / (ROD_PTS - 1);
-      const a = butt.scale((1 - k) * (1 - k));
-      const b = ctrl.scale(2 * k * (1 - k));
-      const c = tip.scale(k * k);
-      pts.push(this.toWorld(a.add(b).add(c)));
+      const a = (1 - k) * (1 - k);
+      const b = 2 * k * (1 - k);
+      const c = k * k;
+      const p = this.rodLocal[i].set(butt.x * a + ctrl.x * b + tip.x * c, butt.y * a + ctrl.y * b + tip.y * c, butt.z * a + ctrl.z * b + tip.z * c);
+      this.toWorldToRef(p, this.rodPath[i]);
     }
-    return pts;
   }
 
   private castLift(): number {
@@ -1027,22 +1116,29 @@ export class Angler {
   }
 
   private frameN = 0;
-  private lodDone = false;
+  private bonesDirty = true;
+  /** Prueba de visibilidad sin asignaciones (centro del pescador a 1 m del suelo, radio 3 m). */
+  private visCenter = new Vector3();
+  private visProbe = {
+    isInFrustum: (pl: Plane[]) => {
+      for (const p of pl) if (p.dotCoordinate(this.visCenter) <= -3) return false;
+      return true;
+    },
+    isCompletelyInFrustum: () => false,
+  };
 
-  /**
-   * Rendimiento: las piezas pequeñas (anillas, carrete, botones, cierres...) dejan de dibujarse de lejos,
-   * donde no se distinguen; así un vecino a 30 m no cuesta lo mismo que el pescador propio.
-   */
-  private applyLod() {
-    this.lodDone = true;
-    for (const m of this.root.getChildMeshes(false)) {
-      if (!(m instanceof Mesh) || m.getClassName() !== 'Mesh' || /star|halo|line/.test(m.name)) continue;
-      m.computeWorldMatrix(true);
-      const r = m.getBoundingInfo().boundingSphere.radiusWorld;
-      if (r < 0.03) m.addLODLevel(9, null);
-      else if (r < 0.09) m.addLODLevel(20, null);
-      else if (r < 0.2) m.addLODLevel(45, null);
+  private writeLine(tip: Vector3, mid: Vector3, end: Vector3) {
+    const P = this.linePos;
+    for (let i = 0; i <= SEGS; i++) {
+      const k = i / SEGS;
+      const a = (1 - k) * (1 - k);
+      const b = 2 * k * (1 - k);
+      const c = k * k;
+      P[i * 3] = tip.x * a + mid.x * b + end.x * c;
+      P[i * 3 + 1] = tip.y * a + mid.y * b + end.y * c;
+      P[i * 3 + 2] = tip.z * a + mid.z * b + end.z * c;
     }
+    setPoints(this.line, P);
   }
 
   update(dt: number, v: RigView, nightLevel: number) {
@@ -1060,23 +1156,23 @@ export class Angler {
     this.walkAmt += ((ws > 0.05 ? 1 : 0) - this.walkAmt) * Math.min(1, dt * 8);
     this.walkPh += dt * 7 * Math.sign(this.walkSpeed || 1) * Math.max(0.6, ws);
     if (ws > 0.05) this.act = this.act?.kind === 'wave' ? this.act : null;
-    // Rendimiento: si no sale en cámara no se rehacen piernas, brazos ni caña (son mallas que se
-    // regeneran); y lejos, un fotograma de cada tres.
+    this.root.rotation.y = this.yaw;
+    // Rendimiento: si no sale en cámara no se reescriben piernas, brazos ni caña ni se mueven sus
+    // huesos; a media distancia, un fotograma de cada dos; lejos, uno de cada tres.
     this.frameN++;
-    if (!this.lodDone) this.applyLod();
-    const cam = this.root.getScene().activeCamera;
+    const cam: Camera | null = this.root.getScene().activeCamera;
     let pose = true;
+    let vis = true;
     if (cam) {
-      const c = this.root.getAbsolutePosition();
-      const r = 3;
-      const vis = cam.isInFrustum({ isInFrustum: (pl) => pl.every((p) => p.dotCoordinate(c.add(new Vector3(0, 1, 0))) > -r), isCompletelyInFrustum: () => false });
+      const c = this.root.position;
+      this.visCenter.set(c.x, c.y + 1, c.z);
+      vis = cam.isInFrustum(this.visProbe);
       // Cerca (el propio pescador) cada fotograma; a media distancia uno de cada dos; lejos, uno de cada tres.
       const d2 = Vector3.DistanceSquared(c, cam.globalPosition);
       const every = d2 < 12 * 12 ? 1 : d2 < 30 * 30 ? 2 : 3;
       pose = vis && this.frameN % every === 0;
     }
     if (pose) this.poseLegs();
-    this.root.rotation.y = this.yaw;
     // Animaciones de espera: con el pescador sentado, va haciendo cosas (o saluda si se lo piden).
     if (this.act) {
       this.act.t += dt;
@@ -1098,75 +1194,92 @@ export class Angler {
     const br = Math.sin(this.t * 1.3);
     this.torso.scaling.x = 1 + br * 0.012;
     this.torso.scaling.z = 1 + br * 0.02;
-    this.lampLens.emissiveColor = new Color3(1, 0.95, 0.8).scale(0.15 + 0.85 * nightLevel);
+    // Linterna frontal (lente en la clase lisa, compartida por todos los pescadores).
+    LAMP.scaleToRef(0.15 + 0.85 * nightLevel, classMaterial(this.scene, 'smooth').emissiveColor);
     if (pose) this.poseArms(v.reelTurns);
 
-    this.rodPath = this.computeRodPath(v.bend, v.end);
-    if (pose) MeshBuilder.CreateTube(this.name + 'rodTube', { path: this.rodPath, radiusFunction: rodRadius, instance: this.rod });
-    this.dress.update(this.rodPath, this.rot(new Vector3(1, 0, 0)));
-    const tip = this.tip();
+    // La caña (puntos) siempre: la puntera la usa el juego; su malla y su vestido, solo al posar.
+    this.computeRodPath(v.bend, v.end);
+    if (pose) {
+      this.rodTube.write(this.rodLocal);
+      this.dress.update(this.rodLocal, RIGHT);
+      this.rig.flushTubes();
+    }
+    if (pose || this.bonesDirty) {
+      this.rig.updateBones();
+      this.bonesDirty = false;
+    }
+    const tip = this.rodPath[ROD_PTS - 1];
 
     // Línea con comba si hay hilo suelto.
     // Comba bien visible: hilo flojo o jibionera en el fondo; el viento de costado la embolsa.
     const sag = Math.min(6, 0.12 + v.slack * 0.9) * (1 - v.bend * 0.85);
     const side = (v.windSide ?? 0) * Math.min(4, 0.3 + v.slack) * (1 - v.bend);
-    const mid = Vector3.Lerp(tip, v.end, 0.5).add(new Vector3(side, -sag, 0));
-    this.line.color = v.slack > 1 ? new Color3(1, 0.85, 0.5) : new Color3(0.85, 0.95, 0.75);
-    for (let i = 0; i <= SEGS; i++) {
-      const k = i / SEGS;
-      const a = tip.scale((1 - k) * (1 - k));
-      const b = mid.scale(2 * k * (1 - k));
-      const c = v.end.scale(k * k);
-      this.linePts[i] = a.add(b).add(c);
-    }
-    this.line = MeshBuilder.CreateLines(this.name + 'line', { points: this.linePts, instance: this.line });
+    const mid = T[15];
+    Vector3.LerpToRef(tip, v.end, 0.5, mid);
+    mid.x += side;
+    mid.y -= sag;
+    this.line.color.copyFrom(v.slack > 1 ? LINE_SLACK : LINE_DAY);
+    this.writeLine(tip, mid, v.end);
 
     // Starlite.
     const col = STARLITE_RGB[this.starliteColor];
-    const vis = v.knotUnderwater ? (v.knotVis ?? 0) : 1;
-    const show = v.knot !== null && vis > 0.03;
+    const kvis = v.knotUnderwater ? (v.knotVis ?? 0) : 1;
+    const show = v.knot !== null && kvis > 0.03;
     this.starlite.setEnabled(show);
     this.halo.setEnabled(show && nightLevel > 0.2);
     this.uline.setEnabled(show && v.knotUnderwater);
     if (show && v.knot && v.knotUnderwater) {
-      this.ulinePts[0].copyFrom(v.end);
-      this.ulinePts[1].copyFrom(v.knot);
-      this.uline = MeshBuilder.CreateLines(this.name + 'uline', { points: this.ulinePts, instance: this.uline });
-      this.uline.alpha = 0.35 * vis;
+      const U = this.ulinePos;
+      U[0] = v.end.x;
+      U[1] = v.end.y;
+      U[2] = v.end.z;
+      U[3] = v.knot.x;
+      U[4] = v.knot.y;
+      U[5] = v.knot.z;
+      setPoints(this.uline, U);
+      this.uline.alpha = 0.35 * kvis;
     }
     if (show && v.knot) {
       if (!v.knotUnderwater) {
         // El nudo va sobre la línea tal y como se dibuja (con su comba), no en la recta puntera-jibionera:
         // si no, el starlite se ve flotando al lado del hilo.
-        const want = v.knot.clone();
+        const wx = v.knot.x;
+        const wy = v.knot.y;
+        const wz = v.knot.z;
         let best = Infinity;
         for (let i = 0; i <= 80; i++) {
           const k = i / 80;
-          const p = tip.scale((1 - k) * (1 - k)).add(mid.scale(2 * k * (1 - k))).add(v.end.scale(k * k));
-          const d = Vector3.DistanceSquared(p, want);
+          const a = (1 - k) * (1 - k);
+          const b = 2 * k * (1 - k);
+          const c = k * k;
+          const px = tip.x * a + mid.x * b + v.end.x * c;
+          const py = tip.y * a + mid.y * b + v.end.y * c;
+          const pz = tip.z * a + mid.z * b + v.end.z * c;
+          const d = (px - wx) * (px - wx) + (py - wy) * (py - wy) + (pz - wz) * (pz - wz);
           if (d < best) {
             best = d;
-            v.knot.copyFrom(p);
+            v.knot.set(px, py, pz);
           }
         }
       }
       this.starlite.position.copyFrom(v.knot);
       // Bajo el agua el starlite sigue el tramo sumergido; fuera, el hilo hacia la puntera.
-      const dir = (v.knotUnderwater ? v.end : tip).subtract(v.knot).normalize();
-      this.starlite.lookAt(v.knot.add(dir));
+      const look = (v.knotUnderwater ? v.end : tip).subtractToRef(v.knot, _q).normalize().addInPlace(v.knot);
+      this.starlite.lookAt(look);
       this.starlite.rotation.x += Math.PI / 2;
-      const under = v.knotUnderwater ? 0.4 + 0.8 * vis : 1;
-      this.starMat.alpha = v.knotUnderwater ? 0.35 + 0.65 * vis : 1;
-      this.starMat.emissiveColor = col.scale((0.35 + 0.65 * nightLevel) * under);
+      const under = v.knotUnderwater ? 0.4 + 0.8 * kvis : 1;
+      this.starMat.alpha = v.knotUnderwater ? 0.35 + 0.65 * kvis : 1;
+      col.scaleToRef((0.35 + 0.65 * nightLevel) * under, this.starMat.emissiveColor);
       this.halo.position.copyFrom(v.knot);
-      this.haloMat.emissiveColor = col;
-      this.haloMat.diffuseColor = col;
+      this.haloMat.emissiveColor.copyFrom(col);
+      this.haloMat.diffuseColor.copyFrom(col);
       this.haloMat.alpha = nightLevel * 0.8 * under;
-      this.halo.scaling.setAll(v.knotUnderwater ? 1.4 + vis : 1);
+      this.halo.scaling.setAll(v.knotUnderwater ? 1.4 + kvis : 1);
       // De día, bajo el agua, también se ve el resplandor (más flojo).
       if (v.knotUnderwater) {
         this.halo.setEnabled(true);
-        this.haloMat.alpha = Math.max(nightLevel * 0.85, 0.55) * vis;
+        this.haloMat.alpha = Math.max(nightLevel * 0.85, 0.55) * kvis;
       }
     }
 
@@ -1183,4 +1296,24 @@ export class Angler {
       this.squid.rotation.z = Math.sin(this.t * 3.1) * 0.15;
     }
   }
+}
+
+const RIGHT = new Vector3(1, 0, 0);
+const _min = new Vector3();
+const _max = new Vector3();
+
+/** Nuevas posiciones de una línea y su caja, sin asignaciones (refreshBoundingInfo crea una caja nueva). */
+function setPoints(line: LinesMesh, P: Float32Array) {
+  line.updateVerticesData(VertexBuffer.PositionKind, P, false, false);
+  _min.setAll(Infinity);
+  _max.setAll(-Infinity);
+  for (let i = 0; i < P.length; i += 3) {
+    _min.x = Math.min(_min.x, P[i]);
+    _min.y = Math.min(_min.y, P[i + 1]);
+    _min.z = Math.min(_min.z, P[i + 2]);
+    _max.x = Math.max(_max.x, P[i]);
+    _max.y = Math.max(_max.y, P[i + 1]);
+    _max.z = Math.max(_max.z, P[i + 2]);
+  }
+  line.getBoundingInfo().reConstruct(_min, _max, line.getWorldMatrix());
 }

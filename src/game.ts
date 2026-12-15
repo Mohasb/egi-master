@@ -1,5 +1,6 @@
 import { Vector3, Matrix, MeshBuilder, StandardMaterial, Color3, type Mesh } from '@babylonjs/core';
 import { IS_MOBILE } from './device';
+import { attachContextRecovery } from './gfxRecovery';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
 import { FishingSession, FIGHT_TUNE, type SimEvent, type SnagKind } from './sim/fishing';
@@ -133,6 +134,8 @@ export class Game {
     this.gameTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 17, 5);
     this.cond = computeConditions(this.gameTime);
     this.world = new World(this.hud.scene, PORT_SPOT, save.settings.quality);
+    // Contexto WebGL perdido: se recupera sin recargar la página (ver gfxRecovery.ts).
+    attachContextRecovery(this.world.engine);
     // En la portada pesca en el muelle; al empezar se elige sitio.
     const p0 = this.spotPlace;
     const sp0 = placeSpot(p0);
@@ -627,41 +630,78 @@ export class Game {
 
   /** Para el render del puerto (mientras se juega en barco). */
   suspend() {
-    this.world.engine.stopRenderLoop();
+    this.suspended = true;
+    this.syncLoop();
   }
 
   resume() {
-    this.world.engine.stopRenderLoop();
-    this.start();
+    this.suspended = false;
+    this.syncLoop();
   }
 
+  private suspended = false;
+  private loopOn = false;
+  private loopWatch = false;
+  /** Último toque/gesto del jugador (para subir a 60 fps mientras maneja la caña). */
+  private lastInput = 0;
+  private loopLast = 0;
+  private loopAcc = 0;
+  private readonly loopFn = () => this.loopTick();
+
   start() {
-    const engine = this.world.engine;
     void this.world.whenReady();
-    let last = performance.now();
-    let acc = 0;
-    engine.runRenderLoop(() => {
-      // Mientras carga (detrás de la cortina de la portada) no se dibuja: así los shaders y las
-      // texturas se preparan antes, sin pelearse con fotogramas que nadie ve.
-      const now = performance.now();
-      acc += now - last;
-      last = now;
-      if (!this.world.ready) return;
-      // Tapado por una pantalla opaca (mapa, selector de puesto, carga): el lienzo conserva la
-      // última imagen y no se gasta nada.
-      if (document.body.classList.contains('scene-covered')) {
-        acc = 0;
-        return;
-      }
-      // Como mucho 60 fps: en pantallas de 90/120 Hz el móvil trabajaría el doble y se calentaría.
-      // En móvil, de fondo (portada y puerto) basta con 30, y con gráficos ligeros siempre 30.
-      const cap = IS_MOBILE && (this.demo || this.save.settings.quality === 'baja') ? 31 : 61;
-      if (acc < 1000 / cap) return;
-      const dt = Math.min(0.05, acc / 1000);
-      acc = 0;
-      this.frame(dt);
-      this.world.render();
-    });
+    this.suspended = false;
+    if (!this.loopWatch) {
+      this.loopWatch = true;
+      // Página oculta, o el puerto tapado por una pantalla opaca (mapa, selector de puesto, carga):
+      // el bucle de dibujo se PARA del todo (ni siquiera se despierta en cada refresco de pantalla).
+      // El lienzo conserva la última imagen.
+      document.addEventListener('visibilitychange', () => this.syncLoop());
+      new MutationObserver(() => this.syncLoop()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      const touched = () => (this.lastInput = performance.now());
+      for (const ev of ['pointerdown', 'pointermove', 'touchmove']) window.addEventListener(ev, touched, { passive: true, capture: true });
+    }
+    this.syncLoop();
+  }
+
+  private syncLoop() {
+    const engine = this.world.engine;
+    const want = !this.suspended && !document.hidden && !document.body.classList.contains('scene-covered');
+    if (want === this.loopOn) return;
+    this.loopOn = want;
+    if (want) {
+      this.loopLast = performance.now();
+      this.loopAcc = 0;
+      engine.runRenderLoop(this.loopFn);
+    } else engine.stopRenderLoop(this.loopFn);
+  }
+
+  /**
+   * Fotogramas por segundo. Como mucho 60 (en pantallas de 90/120 Hz el móvil trabajaría el doble y se
+   * calentaría). En móvil, 30 cuando no pasa nada rápido (portada, puerto, menús, esperando con la
+   * jibionera quieta) y 60 al lanzar, al pelear, al sacar y mientras el jugador toca o da tirones.
+   * Con gráficos ligeros, siempre 30.
+   */
+  private fpsCap(now: number): number {
+    if (!IS_MOBILE) return 61;
+    if (this.demo || this.paused || this.save.settings.quality === 'baja' || this.menu.isOpen) return 31;
+    const ph = this.session.phase;
+    const fast = ph === 'casting' || ph === 'fight' || ph === 'landing' || this.reel.active || this.hitStop > 0 || this.slowT > 0 || now - this.lastInput < 2500;
+    return fast ? 61 : 31;
+  }
+
+  private loopTick() {
+    // Mientras carga (detrás de la cortina de la portada) no se dibuja: así los shaders y las
+    // texturas se preparan antes, sin pelearse con fotogramas que nadie ve.
+    const now = performance.now();
+    this.loopAcc += now - this.loopLast;
+    this.loopLast = now;
+    if (!this.world.ready) return;
+    if (this.loopAcc < 1000 / this.fpsCap(now)) return;
+    const dt = Math.min(0.05, this.loopAcc / 1000);
+    this.loopAcc = 0;
+    this.frame(dt);
+    this.world.render();
   }
 
   private frame(dt: number) {

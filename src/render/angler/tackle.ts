@@ -51,13 +51,14 @@ const GUIDES: { s: number; d: number; h: number }[] = [
  * anillas con sus atados y puntera. Se recoloca cada fotograma sobre el camino (curvado) de la caña.
  */
 export class RodDressing {
-  private grip: TransformNode;
-  private guides: TransformNode[] = [];
-  private tipTop: TransformNode;
-  private cum: number[] = [];
+  readonly grip: TransformNode;
+  readonly guides: TransformNode[] = [];
+  readonly tipTop: TransformNode;
+  private cum = new Float32Array(64);
   readonly meshes: Mesh[] = [];
 
-  constructor(scene: Scene, name: string) {
+  /** `parent`: nodo del pescador; la caña se le pasa en sus coordenadas. */
+  constructor(scene: Scene, name: string, parent: TransformNode | null = null) {
     const s = scene;
     const rubber = mat(s, name + 'rub', '#1a1a1c', { rough: 0.8, bump: poreNormal(s), uv: 3 });
     const eva = mat(s, name + 'eva', '#232427', { rough: 0.92, bump: corkNormal(s), uv: 3, bumpLevel: 0.8 });
@@ -68,6 +69,7 @@ export class RodDressing {
     const thread = mat(s, name + 'thr', '#8f1d1d', { rough: 0.5, clearCoat: 0.8 });
 
     this.grip = new TransformNode(name + 'grip', s);
+    this.grip.parent = parent;
     const g = (m: Mesh, mt: PBRMaterial) => {
       m.material = mt;
       m.parent = this.grip;
@@ -100,6 +102,7 @@ export class RodDressing {
     // Anillas: pata, aro y el atado de hilo sobre el blank.
     for (const [i, gd] of GUIDES.entries()) {
       const node = new TransformNode(name + 'guide' + i, s);
+      node.parent = parent;
       const r0 = blankRadius(gd.s / 2.5);
       const ring = MeshBuilder.CreateTorus(name + 'gr', { diameter: gd.d, thickness: Math.max(0.0022, gd.d * 0.09), tessellation: 16 }, s);
       ring.position.z = r0 + gd.h + gd.d / 2;
@@ -115,19 +118,20 @@ export class RodDressing {
       }, s);
       const foot = roundedBox(name + 'gf', { width: 0.004, height: gd.h * 1.6 + 0.008, depth: 0.002, radius: 0.0009, seg: 2 }, s);
       foot.position.set(0, -gd.h * 0.25, r0 + 0.0008);
-      for (const m of [ring, leg, leg2, foot]) m.material = guideM;
-      const merged = Mesh.MergeMeshes([ring, leg, leg2, foot], true, true)!;
-      merged.material = guideM;
-      merged.parent = node;
+      for (const m of [ring, leg, leg2, foot]) {
+        m.material = guideM;
+        m.parent = node;
+      }
       const wrap = MeshBuilder.CreateCylinder(name + 'gw', { height: gd.h * 1.6 + 0.012, diameter: r0 * 2 + 0.0024, tessellation: 12 }, s);
       wrap.position.y = -gd.h * 0.25;
       wrap.material = thread;
       wrap.parent = node;
-      this.meshes.push(merged, wrap);
+      this.meshes.push(ring, leg, leg2, foot, wrap);
       this.guides.push(node);
     }
     // Puntera.
     this.tipTop = new TransformNode(name + 'tipTop', s);
+    this.tipTop.parent = parent;
     const tt = MeshBuilder.CreateTorus(name + 'ttr', { diameter: 0.008, thickness: 0.0016, tessellation: 12 }, s);
     tt.position.set(0, 0.006, 0.0045);
     tt.material = guideM;
@@ -138,11 +142,17 @@ export class RodDressing {
     this.meshes.push(tt, sleeve);
   }
 
+  /** Nodos que se mueven con la caña (huesos al fundir). */
+  get nodes(): TransformNode[] {
+    return [this.grip, ...this.guides, this.tipTop];
+  }
+
   /** Punto y tangente a una distancia `s` (m) del talón. */
   private sample(path: Vector3[], s: number, p: Vector3, t: Vector3) {
     const c = this.cum;
+    const n = path.length;
     let i = 1;
-    while (i < c.length - 1 && c[i] < s) i++;
+    while (i < n - 1 && c[i] < s) i++;
     const seg = Math.max(1e-6, c[i] - c[i - 1]);
     const k = Math.min(1, Math.max(0, (s - c[i - 1]) / seg));
     Vector3.LerpToRef(path[i - 1], path[i], k, p);
@@ -152,31 +162,33 @@ export class RodDressing {
 
   private orient(node: TransformNode, tan: Vector3, side: Vector3) {
     // y = a lo largo de la caña, z = hacia abajo (lado del carrete), x = derecha.
-    const below = Vector3.Cross(side, tan).normalize();
-    const x = Vector3.Cross(tan, below).normalize();
+    Vector3.CrossToRef(side, tan, _below);
+    _below.normalize();
+    Vector3.CrossToRef(tan, _below, _x);
+    _x.normalize();
     if (!node.rotationQuaternion) node.rotationQuaternion = new Quaternion();
-    Quaternion.RotationQuaternionFromAxisToRef(x, tan, below, node.rotationQuaternion);
+    Quaternion.RotationQuaternionFromAxisToRef(_x, tan, _below, node.rotationQuaternion);
   }
 
-  /** Recoloca todo sobre el camino de la caña (mundo). `side` = derecha del pescador en el mundo. */
+  /** Recoloca todo sobre el camino de la caña (en coordenadas del padre). `side` = derecha del pescador. */
   update(path: Vector3[], side: Vector3) {
     const c = this.cum;
-    c.length = 0;
-    c.push(0);
-    for (let i = 1; i < path.length; i++) c.push(c[i - 1] + Vector3.Distance(path[i - 1], path[i]));
-    const p = new Vector3();
-    const t = new Vector3();
+    const n = path.length;
+    c[0] = 0;
+    for (let i = 1; i < n; i++) c[i] = c[i - 1] + Vector3.Distance(path[i - 1], path[i]);
+    const p = _p;
+    const t = _t;
     this.sample(path, 0.3, p, t);
     this.grip.position.copyFrom(path[0]);
     this.orient(this.grip, t, side);
-    for (const [i, gd] of GUIDES.entries()) {
-      const s = (gd.s / 2.5) * c[c.length - 1];
+    for (let i = 0; i < GUIDES.length; i++) {
+      const s = (GUIDES[i].s / 2.5) * c[n - 1];
       this.sample(path, s, p, t);
       this.guides[i].position.copyFrom(p);
       this.orient(this.guides[i], t, side);
     }
-    const n = path.length;
-    t.copyFrom(path[n - 1]).subtractInPlace(path[n - 2]).normalize();
+    path[n - 1].subtractToRef(path[n - 2], t);
+    t.normalize();
     this.tipTop.position.copyFrom(path[n - 1]);
     this.orient(this.tipTop, t, side);
   }
@@ -187,6 +199,11 @@ export class RodDressing {
     this.tipTop.setEnabled(v);
   }
 }
+
+const _p = new Vector3();
+const _t = new Vector3();
+const _below = new Vector3();
+const _x = new Vector3();
 
 // ------------------------------------------------------------------ carrete
 
@@ -348,10 +365,17 @@ export function buildSeatBox(scene: Scene, name: string, x: number, z: number): 
   dm.useAlphaFromAlbedoTexture = true;
   dm.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHATEST;
   dm.backFaceCulling = true;
-  for (const fz of [-1, 1]) {
-    const pl = P(MeshBuilder.CreatePlane(name + 'bxLabel', { width: 0.22, height: 0.082 }, s), dm, 0, 0.155, fz * 0.1512);
+  // Las dos etiquetas en una sola malla (una llamada de dibujo).
+  const labels = [-1, 1].map((fz) => {
+    const pl = MeshBuilder.CreatePlane(name + 'bxLabel', { width: 0.22, height: 0.082 }, s);
+    pl.position.set(x, 0.155, z + fz * 0.1512);
     pl.rotation.y = fz > 0 ? Math.PI : 0;
-  }
+    return pl;
+  });
+  const label = Mesh.MergeMeshes(labels, true, true)!;
+  label.name = name + 'bxLabel';
+  label.material = dm;
+  out.push(label);
   return out;
 }
 

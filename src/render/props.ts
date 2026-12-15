@@ -1,4 +1,4 @@
-import { Scene, Vector3, Vector2, Quaternion, Color3, MeshBuilder, StandardMaterial, PBRMaterial, Mesh, TransformNode, DynamicTexture } from '@babylonjs/core';
+import { Scene, Vector3, Vector2, Quaternion, Color3, MeshBuilder, StandardMaterial, PBRMaterial, Mesh, TransformNode, DynamicTexture, VertexData, VertexBuffer, Matrix } from '@babylonjs/core';
 import { roundedBox } from './look';
 
 /** Textura de mancha suave (gradiente radial blanco) para halos y nubes. */
@@ -34,6 +34,15 @@ export class Flag {
   private mesh: Mesh;
   private top: Vector3[] = [];
   private bot: Vector3[] = [];
+  /** Vértices de la cinta (dos caras) y sus normales, reescritos cada fotograma sin crear nada. */
+  private pos: Float32Array;
+  private nrm: Float32Array;
+  private idx: number[];
+  private nrmTmp: number[] = [];
+  private d = new Vector3();
+  private hor = new Vector3();
+  private side = new Vector3();
+  private up = new Vector3();
   constructor(
     scene: Scene,
     name: string,
@@ -48,6 +57,12 @@ export class Flag {
       this.bot.push(anchor.clone());
     }
     this.mesh = MeshBuilder.CreateRibbon(name, { pathArray: [this.top, this.bot], updatable: true, sideOrientation: Mesh.DOUBLESIDE }, scene);
+    this.pos = new Float32Array(this.mesh.getVerticesData(VertexBuffer.PositionKind)!);
+    this.nrm = new Float32Array(this.pos.length);
+    this.idx = Array.from(this.mesh.getIndices()!);
+    // Se mueve cada fotograma: que no se descarte por una caja vieja.
+    this.mesh.alwaysSelectAsActiveMesh = true;
+    this.mesh.isPickable = false;
     const m = new StandardMaterial(name + 'm', scene);
     m.diffuseColor = color;
     m.emissiveColor = color.scale(0.25);
@@ -63,28 +78,65 @@ export class Flag {
   update(t: number, windTo: Vector3, kn: number) {
     const s = Math.min(1, kn / 12);
     // Dirección del paño: entre colgando (abajo) y estirado a favor del viento.
-    const hor = new Vector3(windTo.x, 0, windTo.z).normalize();
-    const d = hor.scale(0.2 + 0.8 * s).add(new Vector3(0, -(1 - s) * 0.95, 0)).normalize();
-    const side = new Vector3(-hor.z, 0, hor.x);
-    const up = Vector3.Cross(d, side).normalize();
+    const hor = this.hor.set(windTo.x, 0, windTo.z).normalize();
+    const d = this.d.set(hor.x * (0.2 + 0.8 * s), -(1 - s) * 0.95, hor.z * (0.2 + 0.8 * s)).normalize();
+    const side = this.side.set(-hor.z, 0, hor.x);
+    const up = Vector3.CrossToRef(d, side, this.up).normalize();
     const upSign = up.y < 0 ? -1 : 1;
     const freq = 3 + kn * 0.45;
     const amp = 0.05 + 0.1 * s;
+    const a = this.anchor;
+    const n = this.cols + 1;
+    const h = this.height;
     for (let i = 0; i <= this.cols; i++) {
       const k = i / this.cols;
       const wave = Math.sin(t * freq - k * 5.5) * amp * k * this.len;
-      const p = this.anchor.add(d.scale(k * this.len)).add(side.scale(wave));
-      this.top[i] = p;
-      this.bot[i] = p.add(up.scale(-this.height * upSign)).add(new Vector3(0, -this.height * (1 - s) * 0.1, 0));
-      if (s < 0.25) this.bot[i] = this.anchor.add(new Vector3(0, -this.height, 0)).add(d.scale(k * this.len)).add(side.scale(wave));
+      const tp = this.top[i].set(a.x + d.x * k * this.len + side.x * wave, a.y + d.y * k * this.len + side.y * wave, a.z + d.z * k * this.len + side.z * wave);
+      const bt = this.bot[i];
+      if (s < 0.25) bt.set(a.x + d.x * k * this.len + side.x * wave, a.y - h + d.y * k * this.len + side.y * wave, a.z + d.z * k * this.len + side.z * wave);
+      else bt.set(tp.x - up.x * h * upSign, tp.y - up.y * h * upSign - h * (1 - s) * 0.1, tp.z - up.z * h * upSign);
     }
-    MeshBuilder.CreateRibbon('', { pathArray: [this.top, this.bot], instance: this.mesh });
+    // Mismo orden que la cinta: camino de arriba, camino de abajo; y luego la otra cara, igual.
+    const P = this.pos;
+    const half = n * 2 * 3;
+    for (let i = 0; i < n; i++) {
+      const T = this.top[i];
+      const B = this.bot[i];
+      P[i * 3] = T.x;
+      P[i * 3 + 1] = T.y;
+      P[i * 3 + 2] = T.z;
+      P[(n + i) * 3] = B.x;
+      P[(n + i) * 3 + 1] = B.y;
+      P[(n + i) * 3 + 2] = B.z;
+    }
+    if (P.length >= half * 2) P.copyWithin(half, 0, half);
+    const nt = this.nrmTmp;
+    nt.length = 0;
+    VertexData.ComputeNormals(P, this.idx, nt);
+    for (let i = 0; i < nt.length; i++) this.nrm[i] = nt[i];
+    // Directo al búfer: sin avisar a los materiales (no cambia nada de lo que compilan).
+    this.mesh.getVertexBuffer(VertexBuffer.PositionKind)?.update(P);
+    this.mesh.getVertexBuffer(VertexBuffer.NormalKind)?.update(this.nrm);
   }
 }
 
 /** Manga de viento: tubo cónico a rayas que se infla con el viento y apunta a sotavento. */
 export class Windsock {
-  private segs: Mesh[] = [];
+  /**
+   * Rendimiento: los 5 tramos se dibujan como 2 mallas (las rayas rojas y las blancas) cuyos vértices
+   * se recolocan cada fotograma a partir de cada tramo (mismo aspecto, 2 dibujos en vez de 5).
+   */
+  private meshes: Mesh[] = [];
+  private bufs: { pos: Float32Array; nrm: Float32Array }[] = [];
+  private segs: { pos: Float32Array; nrm: Float32Array; mesh: number; off: number }[] = [];
+  private q = new Quaternion();
+  private mtx = new Matrix();
+  private one = new Vector3(1, 1, 1);
+  private p = new Vector3();
+  private mid = new Vector3();
+  private dir = new Vector3();
+  private hor = new Vector3();
+  private v = new Vector3();
   constructor(scene: Scene, name: string, private anchor: Vector3, private len = 1.6) {
     const red = new StandardMaterial(name + 'r', scene);
     red.diffuseColor = new Color3(0.95, 0.35, 0.1);
@@ -93,34 +145,76 @@ export class Windsock {
     white.diffuseColor = new Color3(0.95, 0.95, 0.92);
     white.emissiveColor = new Color3(0.2, 0.2, 0.2);
     const n = 5;
+    const parts: { pos: number[]; nrm: number[]; idx: number[] }[] = [
+      { pos: [], nrm: [], idx: [] },
+      { pos: [], nrm: [], idx: [] },
+    ];
     for (let i = 0; i < n; i++) {
       const r0 = 0.28 * (1 - i * 0.12);
       const r1 = 0.28 * (1 - (i + 1) * 0.12);
       const seg = MeshBuilder.CreateCylinder(name + i, { height: len / n, diameterTop: r0 * 2, diameterBottom: r1 * 2, tessellation: 10, cap: Mesh.NO_CAP, sideOrientation: Mesh.DOUBLESIDE }, scene);
-      seg.material = i % 2 ? white : red;
-      this.segs.push(seg);
+      const vd = VertexData.ExtractFromMesh(seg);
+      seg.dispose();
+      const k = i % 2;
+      const P = parts[k];
+      const base = P.pos.length / 3;
+      this.segs.push({ pos: new Float32Array(vd.positions!), nrm: new Float32Array(vd.normals!), mesh: k, off: P.pos.length });
+      for (const x of vd.positions!) P.pos.push(x);
+      for (const x of vd.normals!) P.nrm.push(x);
+      for (const x of vd.indices!) P.idx.push(x + base);
     }
+    parts.forEach((P, k) => {
+      const m = new Mesh(name + (k ? 'W' : 'R'), scene);
+      const vd = new VertexData();
+      vd.positions = P.pos;
+      vd.normals = P.nrm;
+      vd.indices = P.idx;
+      vd.applyToMesh(m, true);
+      m.material = k ? white : red;
+      // Los vértices ya van en coordenadas del mundo.
+      m.alwaysSelectAsActiveMesh = true;
+      m.isPickable = false;
+      this.meshes.push(m);
+      this.bufs.push({ pos: new Float32Array(P.pos), nrm: new Float32Array(P.nrm) });
+    });
   }
 
   update(t: number, windTo: Vector3, kn: number) {
     const s = Math.min(1, kn / 15);
-    const hor = new Vector3(windTo.x, 0, windTo.z).normalize();
+    const hor = this.hor.set(windTo.x, 0, windTo.z).normalize();
     const n = this.segs.length;
     const segLen = this.len / n;
-    let p = this.anchor.clone();
+    const p = this.p.copyFrom(this.anchor);
     for (let i = 0; i < n; i++) {
       // Cuanto menos viento, más cae la punta.
       const droop = (1 - s) * (0.6 + i * 0.25) + Math.sin(t * (4 + kn * 0.3) + i) * 0.04 * s;
       const sway = Math.sin(t * 2.1 + i * 0.8) * 0.05 * (0.3 + s);
-      const dir = hor.scale(Math.cos(droop)).add(new Vector3(0, -Math.sin(droop), 0)).add(new Vector3(-hor.z, 0, hor.x).scale(sway)).normalize();
-      const mid = p.add(dir.scale(segLen / 2));
-      const seg = this.segs[i];
-      seg.position.copyFrom(mid);
+      const c = Math.cos(droop);
+      const dir = this.dir.set(hor.x * c - hor.z * sway, -Math.sin(droop), hor.z * c + hor.x * sway).normalize();
+      const mid = this.mid.copyFrom(dir).scaleInPlace(segLen / 2).addInPlace(p);
       // El cilindro mira a +y: lo giramos hacia dir.
-      if (!seg.rotationQuaternion) seg.rotationQuaternion = new Quaternion();
-      Quaternion.FromUnitVectorsToRef(Vector3.Up(), dir, seg.rotationQuaternion);
-      p = p.add(dir.scale(segLen));
+      Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, dir, this.q);
+      Matrix.ComposeToRef(this.one, this.q, mid, this.mtx);
+      const sg = this.segs[i];
+      const b = this.bufs[sg.mesh];
+      const v = this.v;
+      for (let j = 0; j < sg.pos.length; j += 3) {
+        Vector3.TransformCoordinatesFromFloatsToRef(sg.pos[j], sg.pos[j + 1], sg.pos[j + 2], this.mtx, v);
+        b.pos[sg.off + j] = v.x;
+        b.pos[sg.off + j + 1] = v.y;
+        b.pos[sg.off + j + 2] = v.z;
+        Vector3.TransformNormalFromFloatsToRef(sg.nrm[j], sg.nrm[j + 1], sg.nrm[j + 2], this.mtx, v);
+        b.nrm[sg.off + j] = v.x;
+        b.nrm[sg.off + j + 1] = v.y;
+        b.nrm[sg.off + j + 2] = v.z;
+      }
+      p.addInPlace(dir.scaleInPlace(segLen));
     }
+    // Directo al búfer: sin avisar a los materiales (no cambia nada de lo que compilan).
+    this.meshes.forEach((m, k) => {
+      m.getVertexBuffer(VertexBuffer.PositionKind)?.update(this.bufs[k].pos);
+      m.getVertexBuffer(VertexBuffer.NormalKind)?.update(this.bufs[k].nrm);
+    });
   }
 }
 

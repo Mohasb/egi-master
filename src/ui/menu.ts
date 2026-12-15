@@ -1,3 +1,4 @@
+import { safeReload } from '../gfxRecovery';
 import { setGfxManual } from '../device';
 import { JIGS, LINES, LEADERS, brandName, type Jig, type StarliteColor, type Tier } from '../data/tackle';
 import { tx, LOCALE, LANG } from '../i18n';
@@ -342,7 +343,7 @@ export class Menu {
             if (b.dataset.v !== LANG) {
               st.lang = b.dataset.v as 'es' | 'en';
               this.changed();
-              location.reload();
+              safeReload(true);
             }
             return;
           }

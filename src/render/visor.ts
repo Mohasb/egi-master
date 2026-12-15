@@ -33,6 +33,10 @@ export class VisorView {
   private cssH = 0;
   /** El visor se dibuja a 30 fps como mucho: ahorra CPU y no se nota. */
   private acc = 0;
+  /** Franja de sonda: lo que no cambia (fondo conocido, cuadrícula, cabos) en un lienzo aparte. */
+  private stripCache: HTMLCanvasElement | null = null;
+  private stripKey = -1;
+  private known = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -65,7 +69,8 @@ export class VisorView {
 
   draw(dt: number, s: FishingSession, k: Knowledge) {
     this.acc += dt;
-    if (this.acc < 1 / 31 || this.cssW === 0) return;
+    // Oculto (HUD con display:none → tamaño 0) o pestaña en segundo plano: no se dibuja nada.
+    if (this.acc < 1 / 31 || this.cssW === 0 || this.cssH === 0 || document.hidden) return;
     dt = Math.min(0.1, this.acc);
     this.acc = 0;
     this.resize();
@@ -268,7 +273,9 @@ export class VisorView {
       ctx.arc(sx(ink.x), sy(ink.y), ink.r * scale, 0, Math.PI * 2);
       ctx.fill();
     }
-    this.inks = this.inks.filter((i) => i.a > 0);
+    let live = 0;
+    for (const i of this.inks) if (i.a > 0) this.inks[live++] = i;
+    this.inks.length = live;
 
     // El calamar solo se ve cuando ya está clavado.
     if (s.fight) {
@@ -284,30 +291,27 @@ export class VisorView {
       const total = Math.hypot(s.tip.x - s.jig.x, s.tip.y - s.jig.y) || 1;
       const slack = s.phase === 'fight' || s.phase === 'landing' ? 0 : s.slack;
       const sag = Math.min(4, slack * 0.7);
-      const pt = (t: number) => ({
-        x: s.jig.x + (s.tip.x - s.jig.x) * t,
-        y: s.jig.y + (s.tip.y - s.jig.y) * t + sag * 4 * t * (1 - t),
-      });
+      const ptX = (t: number) => s.jig.x + (s.tip.x - s.jig.x) * t;
+      const ptY = (t: number) => s.jig.y + (s.tip.y - s.jig.y) * t + sag * 4 * t * (1 - t);
       const tk = Math.min(1, lead / total);
-      const k0 = pt(tk);
-      const kx = k0.x;
-      const ky = k0.y;
+      const kx = ptX(tk);
+      const ky = ptY(tk);
       const loose = slack > 1;
       ctx.lineWidth = loose ? 1.6 : 1;
       ctx.strokeStyle = 'rgba(220,240,255,0.3)';
       ctx.beginPath();
       ctx.moveTo(jx, jy);
       for (let i = 1; i <= 8; i++) {
-        const p = pt((tk * i) / 8);
-        ctx.lineTo(sx(p.x), sy(Math.max(0, p.y)));
+        const t = (tk * i) / 8;
+        ctx.lineTo(sx(ptX(t)), sy(Math.max(0, ptY(t))));
       }
       ctx.stroke();
       ctx.strokeStyle = loose ? 'rgba(255,196,90,0.85)' : 'rgba(200,255,150,0.6)';
       ctx.beginPath();
       ctx.moveTo(sx(kx), sy(ky));
       for (let i = 1; i <= 24; i++) {
-        const p = pt(tk + ((1 - tk) * i) / 24);
-        ctx.lineTo(sx(p.x), sy(Math.max(0, p.y)));
+        const t = tk + ((1 - tk) * i) / 24;
+        ctx.lineTo(sx(ptX(t)), sy(Math.max(0, ptY(t))));
       }
       ctx.stroke();
       ctx.lineWidth = 1;
@@ -359,15 +363,89 @@ export class VisorView {
 
   // ---------------------------------------------------------------- franja de sonda
 
+  /** Firma barata de lo que se conoce del fondo (sin asignaciones): si cambia, se rehace la franja fija. */
+  private stripSignature(s: FishingSession, k: Knowledge, W: number, H: number): number {
+    const d = k.data.depth;
+    const f = k.data.feature;
+    let h = (W * 7919 + H * 104729 + Math.round(s.spot.maxCast * 10)) | 0;
+    let known = 0;
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i];
+      if (v !== null) known++;
+      h = (Math.imul(h, 31) + (v === null ? 0 : 1 + Math.round(v * 10) + (f[i] === 'roca' ? 7000 : f[i] === 'posidonia' ? 13000 : 0))) | 0;
+    }
+    for (const r of s.ropes) h = (Math.imul(h, 31) + Math.round(r * 100)) | 0;
+    this.known = d.length ? Math.round((known / d.length) * 100) : 0;
+    return h;
+  }
+
   private drawStrip(s: FishingSession, k: Knowledge, W: number, y0: number, H: number) {
     const ctx = this.ctx;
+    const maxX = s.spot.maxCast + 5;
+    const sx = (x: number) => (x / maxX) * W;
+    const key = this.stripSignature(s, k, W, H);
+    if (!this.stripCache || key !== this.stripKey || s.spot !== this.stripSpot) {
+      this.stripKey = key;
+      this.stripSpot = s.spot;
+      this.stripCache ??= document.createElement('canvas');
+      this.stripCache.width = W;
+      this.stripCache.height = H;
+      this.drawStripStatic(this.stripCache.getContext('2d')!, s, k, W, H);
+    }
+    ctx.drawImage(this.stripCache, 0, y0);
+    const maxD = this.stripMaxD;
+    const sy = (d: number) => y0 + 3 + (d / maxD) * (H - 6);
+
+    // Vista actual.
+    if (s.phase === 'fishing' || s.phase === 'fight') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx(this.camX - 5), y0 + 1, sx(10), H - 2);
+    }
+
+    // Marcas de capturas.
+    ctx.strokeStyle = '#ff4d6d';
+    ctx.lineWidth = 2;
+    for (const m of k.data.marks) {
+      const x = sx(m.x);
+      const y = sy(m.depth);
+      ctx.beginPath();
+      ctx.moveTo(x - 4, y - 4);
+      ctx.lineTo(x + 4, y + 4);
+      ctx.moveTo(x + 4, y - 4);
+      ctx.lineTo(x - 4, y + 4);
+      ctx.stroke();
+    }
+
+    if (s.phase === 'fishing' || s.phase === 'fight' || s.phase === 'landing') {
+      ctx.fillStyle = s.snag ? '#ff4d6d' : '#7dffb0';
+      ctx.beginPath();
+      ctx.arc(sx(s.jig.x), sy(Math.max(0, s.jig.y)), Math.max(3, H * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (this.known < 3) {
+      ctx.fillStyle = 'rgba(160,200,220,0.7)';
+      ctx.font = `700 ${Math.round(H * 0.28)}px system-ui, sans-serif`;
+      ctx.fillText(tr('Fondo desconocido', 'Unknown bottom'), 8, y0 + H * 0.62);
+    }
+  }
+
+  private stripMaxD = 1;
+  private stripSpot: unknown = null;
+
+  /** Parte fija de la franja (en su propio lienzo, con y0 = 0). */
+  private drawStripStatic(ctx: CanvasRenderingContext2D, s: FishingSession, k: Knowledge, W: number, H: number) {
+    const y0 = 0;
     const maxX = s.spot.maxCast + 5;
     let maxD = 0;
     for (let x = 0; x <= maxX; x += 2) maxD = Math.max(maxD, s.spot.depth(x));
     maxD += 1;
+    this.stripMaxD = maxD;
     const sx = (x: number) => (x / maxX) * W;
     const sy = (d: number) => y0 + 3 + (d / maxD) * (H - 6);
 
+    ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#04121c';
     ctx.fillRect(0, y0, W, H);
     ctx.strokeStyle = 'rgba(80,160,200,0.18)';
@@ -403,39 +481,6 @@ export class VisorView {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-
-    // Vista actual.
-    if (s.phase === 'fishing' || s.phase === 'fight') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-      ctx.strokeRect(sx(this.camX - 5), y0 + 1, sx(10), H - 2);
-    }
-
-    // Marcas de capturas.
-    ctx.strokeStyle = '#ff4d6d';
-    ctx.lineWidth = 2;
-    for (const m of k.data.marks) {
-      const x = sx(m.x);
-      const y = sy(m.depth);
-      ctx.beginPath();
-      ctx.moveTo(x - 4, y - 4);
-      ctx.lineTo(x + 4, y + 4);
-      ctx.moveTo(x + 4, y - 4);
-      ctx.lineTo(x - 4, y + 4);
-      ctx.stroke();
-    }
-
-    if (s.phase === 'fishing' || s.phase === 'fight' || s.phase === 'landing') {
-      ctx.fillStyle = s.snag ? '#ff4d6d' : '#7dffb0';
-      ctx.beginPath();
-      ctx.arc(sx(s.jig.x), sy(Math.max(0, s.jig.y)), Math.max(3, H * 0.09), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (k.knownPct < 3) {
-      ctx.fillStyle = 'rgba(160,200,220,0.7)';
-      ctx.font = `700 ${Math.round(H * 0.28)}px system-ui, sans-serif`;
-      ctx.fillText(tr('Fondo desconocido', 'Unknown bottom'), 8, y0 + H * 0.62);
-    }
   }
 
   private updateBait(dt: number, s: FishingSession) {
