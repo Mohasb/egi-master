@@ -148,15 +148,39 @@ export class Hud {
     if (n !== null) this.tensionFill.style.height = `${Math.min(100, n * 100)}%`;
   }
 
-  setLanding(on: boolean) {
-    this.btnPulso.classList.toggle('hidden', !on);
+  /**
+   * Botones para sacarlo. Con el Kraken solo vale el salabre («A pulso» se oculta).
+   * recommend: en Grumete se resalta la opción aconsejada (salabre si pesa o si es el jefe).
+   */
+  setLanding(on: boolean, o: { boss?: boolean; recommend?: 'pulso' | 'salabre' | null } = {}) {
+    this.btnPulso.classList.toggle('hidden', !on || !!o.boss);
     this.btnSalabre.classList.toggle('hidden', !on);
+    this.btnPulso.classList.toggle('rec', on && o.recommend === 'pulso');
+    this.btnSalabre.classList.toggle('rec', on && o.recommend === 'salabre');
   }
 
-  setStrikeHint(text: string | null) {
-    const el = $('strikeHint');
-    el.classList.toggle('hidden', text === null);
-    if (text !== null && el.textContent !== text) el.textContent = text;
+  private strikeEl = $('strikeHint');
+  private strikeTxt = $('strikeTxt');
+  private strikeRing = $('strikeRing');
+  private strikeLast = { text: '' as string | null, ring: '', late: false };
+  /**
+   * Aviso de picada con un anillo que se cierra sobre la diana: mientras se cierra (dorado) es la
+   * ventana de clavada perfecta. k = tiempo desde la picada / ventana (>= 1: ya pasó).
+   */
+  setStrikeHint(text: string | null, k = 1) {
+    const L = this.strikeLast;
+    if (text !== L.text) {
+      this.strikeEl.classList.toggle('hidden', text === null);
+      if (text !== null) this.strikeTxt.textContent = text;
+      L.text = text;
+    }
+    if (text === null) return;
+    const late = k >= 1;
+    if (late !== L.late) this.strikeEl.classList.toggle('late', (L.late = late));
+    if (!late) {
+      const ring = `scale(${(1 + 0.85 * (1 - k)).toFixed(2)})`;
+      if (ring !== L.ring) this.strikeRing.style.transform = L.ring = ring;
+    }
   }
 
   flashBite() {

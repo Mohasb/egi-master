@@ -1,0 +1,535 @@
+/* ================================================ después de la captura: soltar, lonja o cocina */
+#catchPanel.ck-panel {
+  text-align: center;
+  padding: 14px 14px 12px;
+  width: min(420px, 100%);
+}
+.ck-panel .card-art {
+  max-width: 180px;
+}
+.ck-panel .latin {
+  margin-bottom: 4px;
+}
+.ck-panel .legal {
+  font-size: 0.74rem;
+  margin: 6px 0;
+}
+.ck-seals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ck-seals .legend-tag {
+  margin: 0;
+}
+.ck-seal {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+}
+.ck-seal.gold {
+  color: #3a2508;
+  background: linear-gradient(90deg, #ffe39a, #ffc94d, #ffe39a);
+  border-color: #ffc94d;
+}
+.ck-seal.rec {
+  color: #08261b;
+  background: #6fe3b4;
+  border-color: #6fe3b4;
+}
+.ck-seal.mode {
+  color: #ffd56b;
+  border-color: #ffd56b;
+}
+.ck-name {
+  margin: 4px 0 0;
+}
+.ck-weight {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  margin: 2px 0 6px;
+}
+.ck-weight > b {
+  font-size: 1.9rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+  text-align: right;
+}
+.ck-weight > span {
+  font-weight: 800;
+  opacity: 0.8;
+  margin-right: 8px;
+}
+.ck-stars {
+  display: inline-flex;
+  gap: 2px;
+  align-self: center;
+}
+.ck-stars i {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+}
+.ck-stars svg {
+  width: 100%;
+  height: 100%;
+  fill: rgba(255, 255, 255, 0.15);
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.ck-stars i.on svg {
+  fill: #ffc94d;
+  stroke: #b07a12;
+}
+.ck-combo {
+  align-self: center;
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 900;
+  color: #ffd56b;
+  font-size: 0.95rem;
+}
+.ck-mini {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.ck-mini span {
+  display: flex;
+  flex-direction: column;
+}
+.ck-mini b {
+  color: var(--txt);
+  font-size: 0.85rem;
+}
+.ck-recipes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+.ck-recipes button {
+  font-size: 0.7rem;
+  padding: 0.35em 0.8em;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.ck-recipes button.on {
+  background: rgba(255, 201, 77, 0.2);
+  border-color: #ffc94d;
+  color: #ffe39a;
+}
+.ck-fates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.ck-fates.two {
+  grid-template-columns: 1fr 1.4fr;
+}
+@media (max-width: 359px) {
+  .ck-fates {
+    grid-template-columns: 1fr;
+  }
+}
+.ck-fate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  min-height: 86px;
+  line-height: 1.15;
+}
+.ck-fate > svg {
+  width: 22px;
+  height: 22px;
+}
+.ck-fate b {
+  font-size: 0.98rem;
+}
+.ck-fate small {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.92;
+}
+.ck-fate small .price {
+  margin-left: 0;
+}
+.ck-fate.rel {
+  background: #2a6f8f;
+}
+.ck-fate.rel.hl {
+  background: #22a66e;
+  outline: 3px solid #8ff0c3;
+  outline-offset: 1px;
+}
+.ck-fate.sell {
+  background: var(--accent);
+}
+.ck-fate.cook {
+  background: #6b4a8f;
+}
+.ck-fate.cook.gold,
+.ck-fates button.gold {
+  background: linear-gradient(180deg, #ffd56b, #e8a93a);
+  color: #3a2508;
+}
+.ck-fate:disabled {
+  opacity: 0.4;
+  filter: grayscale(0.7);
+  cursor: default;
+}
+
+/* ---- momento de cocina (1,5 s) */
+.ck-cook {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.ck-stage {
+  position: relative;
+  height: 150px;
+  perspective: 600px;
+}
+.ck-pan {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 180px;
+  transform: translateX(-56%);
+  animation: ckShake 0.18s ease-in-out 6 alternate;
+}
+@keyframes ckShake {
+  from { transform: translateX(-56%) rotate(-1.5deg); }
+  to { transform: translateX(-56%) rotate(1.5deg); }
+}
+.ck-sz {
+  position: absolute;
+  bottom: 40px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff3c4;
+  opacity: 0;
+  animation: ckSizzle 0.6s ease-out infinite;
+}
+.ck-sz.s1 { left: 38%; animation-delay: 0s; }
+.ck-sz.s2 { left: 47%; animation-delay: 0.15s; }
+.ck-sz.s3 { left: 55%; animation-delay: 0.3s; }
+.ck-sz.s4 { left: 43%; animation-delay: 0.45s; }
+@keyframes ckSizzle {
+  0% { opacity: 0.9; transform: translateY(0) scale(0.6); }
+  100% { opacity: 0; transform: translateY(-46px) scale(1.4); }
+}
+.ck-cook.done .ck-sz {
+  animation: none;
+}
+.ck-page {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 128px;
+  margin-left: -64px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #f3ead6;
+  color: #3a2508;
+  font-size: 0.72rem;
+  opacity: 0;
+  transform: rotateY(90deg);
+  transform-origin: left center;
+}
+.ck-page-art svg {
+  width: 72px;
+  height: auto;
+}
+.ck-page b {
+  display: block;
+}
+.ck-cook.done .ck-page {
+  opacity: 1;
+  transform: rotateY(0deg);
+  transition: transform 0.4s ease-out, opacity 0.2s;
+}
+.ck-cook.done .ck-pan {
+  opacity: 0.35;
+}
+.ck-res {
+  min-height: 112px;
+  opacity: 0;
+  transform: translateY(8px);
+}
+.ck-cook.done .ck-res {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.3s 0.25s, transform 0.3s 0.25s;
+}
+.ck-res h2 {
+  margin: 6px 0 2px;
+  font-size: 1.15rem;
+}
+.ck-res p {
+  margin: 4px 0;
+}
+.ck-new {
+  display: inline-block;
+  color: #ffd56b;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.8rem;
+}
+.ck-buffline {
+  font-size: 0.82rem;
+  color: #c9f2dd;
+}
+.ck-tap {
+  display: block;
+  margin-top: 8px;
+  opacity: 0.65;
+  font-size: 0.72rem;
+}
+
+/* ---- invitación del Capitán */
+.ck-invite .ck-cap {
+  width: 84px;
+  margin: 0 auto 4px;
+}
+.ck-invite .ck-cap svg {
+  width: 100%;
+  height: auto;
+}
+.ck-invite p {
+  margin: 6px 0;
+}
+
+/* ---- recetario (Cuaderno) */
+.ck-book h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ck-count {
+  margin-left: auto;
+  color: #ffd56b;
+  letter-spacing: 0;
+}
+.ck-title {
+  margin: 0 0 6px;
+}
+.ck-dish {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(255, 201, 77, 0.12);
+  border: 1px solid rgba(255, 201, 77, 0.45);
+  text-align: left;
+}
+.ck-dish.done {
+  opacity: 0.65;
+}
+.ck-dish > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ck-dish small {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.ck-dish-art svg {
+  width: 54px;
+  height: auto;
+  display: block;
+}
+.ck-active {
+  color: #c9f2dd;
+}
+.ck-plates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.ck-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+}
+.ck-plate svg {
+  width: 52px;
+  height: auto;
+}
+.ck-plate b {
+  font-size: 0.72rem;
+  line-height: 1.1;
+}
+.ck-plate small {
+  font-size: 0.6rem;
+  opacity: 0.8;
+  line-height: 1.15;
+}
+.ck-plate .ck-eff {
+  color: #ffd56b;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ck-plate .ck-eff svg {
+  width: 11px;
+  height: 11px;
+}
+.ck-plate.locked b {
+  opacity: 0.6;
+}
+
+/* ---- chapa «barriga llena» junto a los doblones */
+.buff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid rgba(255, 201, 77, 0.55);
+  font-size: 0.78rem;
+  align-self: center;
+}
+.buff-chip .bc-ic svg {
+  width: 26px;
+  height: auto;
+  display: block;
+}
+
+/* ---- selector de modo en dos tarjetas (Ajustes y bienvenida) */
+.mode-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 6px 0;
+}
+.mode-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 3px;
+  padding: 18px 10px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid var(--line);
+  box-shadow: none;
+  font-weight: 600;
+}
+.mode-card b {
+  font-size: 0.95rem;
+}
+.mode-card small {
+  font-size: 0.7rem;
+  opacity: 0.85;
+  font-weight: 600;
+}
+.mode-card.on {
+  border-color: #ffc94d;
+  background: rgba(255, 201, 77, 0.12);
+}
+.mode-card:disabled {
+  opacity: 0.55;
+}
+.mode-tag {
+  position: absolute;
+  top: -9px;
+  left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: #4fd1a5;
+  color: #06261b;
+}
+.mode-tag.gold {
+  background: linear-gradient(90deg, #ffe39a, #ffc94d);
+  color: #3a2508;
+}
+#setup .choice .mode-tag {
+  top: -9px;
+}
+#setup .choice-row[data-choice='mode'] .choice {
+  position: relative;
+}
+.mode-note {
+  margin: 4px 0 0;
+  font-size: 0.72rem;
+  opacity: 0.75;
+  text-align: center;
+}
+
+/* ---- horizontal (móvil tumbado): ficha en dos columnas para que los tres botones se vean sin scroll */
+@media (orientation: landscape) and (max-height: 560px) {
+  #catchPanel.ck-panel {
+    width: min(780px, 100%);
+    max-height: calc(100vh - 20px);
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 14px;
+    align-items: center;
+    padding: 10px 14px;
+  }
+  .ck-panel .card-art {
+    max-width: 150px;
+  }
+  .ck-panel .deal-help {
+    display: none;
+  }
+  .ck-panel .ck-weight > b {
+    font-size: 1.6rem;
+  }
+  .ck-fate {
+    min-height: 74px;
+  }
+  #catchPanel.ck-panel:has(.ck-cook),
+  #catchPanel.ck-panel:has(.ck-invite) {
+    display: block;
+    width: min(460px, 100%);
+  }
+  .ck-stage {
+    height: 120px;
+  }
+  .ck-res {
+    min-height: 0;
+  }
+}
+/* En horizontal la bienvenida va en rejilla de tres columnas: la nota sobra (el texto de arriba ya lo dice). */
+@media (orientation: landscape) and (max-height: 600px) {
+  #setup .mode-note {
+    display: none;
+  }
+}

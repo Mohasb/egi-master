@@ -2,10 +2,10 @@ import { Vector3, Matrix, MeshBuilder, StandardMaterial, Color3, type Mesh } fro
 import { IS_MOBILE } from './device';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
-import { FishingSession, type SimEvent, type SnagKind } from './sim/fishing';
+import { FishingSession, FIGHT_TUNE, type SimEvent, type SnagKind } from './sim/fishing';
 import { PORT_SPOT } from './sim/spot';
 import { Rng, clamp } from './sim/rng';
-import { Reputation, judgeCatch, LOST_JIG } from './sim/reputation';
+import { Reputation, LOST_JIG } from './sim/reputation';
 import { getJig, LINES, LEADERS, type Tackle } from './data/tackle';
 import { CLOTH_HEX, BASE_HEX } from './ui/egiArt';
 import { SPECIES } from './data/species';
@@ -15,7 +15,8 @@ import { VisorView } from './render/visor';
 import { Knowledge } from './sim/knowledge';
 import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
-import { ReelSpin, FightBar, SwipeInput } from './input/touch';
+import { ReelSpin, SwipeInput } from './input/touch';
+import { FightHud, type FightHudCtx } from './ui/fightHud';
 import { SpotPicker } from './ui/spotPicker';
 import { placeInfo, placeSpot, DEFAULT_PLACE, inHarbour, type Place } from './sim/quay';
 import { CoastMap } from './ui/coastMap';
@@ -23,7 +24,9 @@ import type { SceneKind } from './render/world';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
 import { Menu, showCatchCard, showTrashCard } from './ui/menu';
-import { TRASH, catchReward, jigKey, ownedKeys, parseKey } from './data/economy';
+import { TRASH, jigKey, ownedKeys, parseKey } from './data/economy';
+import { applyBuff, catchOffer, decideCatch, shouldInvite, type BuffMemo } from './features/cooking';
+import { showProInvite, syncBuffChip } from './ui/catchCard';
 import { brandName } from './data/tackle';
 import { writeSave, type SaveData } from './save';
 import { tx, LOCALE } from './i18n';
@@ -73,7 +76,16 @@ export class Game {
   private aimView = 0;
   private aimPreview: number | null = null;
   private aimMarker!: Mesh;
-  private fightBar!: FightBar;
+  private fightHud!: FightHud;
+  private fhCtx: FightHudCtx = { arcade: true, reelSet: 1, pressing: false, perfectWin: 0.3 };
+  /** Pausa de impacto (s reales con el tiempo parado), cámara lenta puntual y «punch» de cámara. */
+  private hitStop = 0;
+  private slowK = 1;
+  private slowT = 0;
+  private camPunch = 0;
+  private baseFov = 0;
+  /** Pulso de vibración y crujido mientras la tensión está en rojo. */
+  private redPulse = 0;
   private picker = new SpotPicker();
   private coastMap = new CoastMap();
   /** Portada y menú principal: el pescador pesca solo de fondo (sin simulación ni HUD). */
@@ -159,7 +171,7 @@ export class Game {
 
     this.visor = new VisorView(this.hud.visorCanvas);
     this.reel = new ReelSpin(this.hud.reel, save.tackle.drag);
-    this.fightBar = new FightBar(this.reel.maxSpeed);
+    this.fightHud = new FightHud();
     this.reel.onDragChange = (kg) => {
       this.vibrate(6);
       this.save.tackle.drag = kg;
@@ -193,6 +205,7 @@ export class Game {
       },
       canChangeTackle: () => this.session.phase === 'idle',
       onHome: () => this.toHome(),
+      toast: (m) => this.hud.toast(m, 'warn', 1800),
       onBuy: (j, price) => {
         this.hud.toast(tx(`Compras ${brandName(j.brand)} ${j.model} por ${price} doblones`, `You buy ${brandName(j.brand)} ${j.model} for ${price} doubloons`), 'good', 2200);
         writeSave(this.save);
@@ -205,7 +218,31 @@ export class Game {
     this.applySettings();
     this.hud.setReputation(this.rep.value, this.rep.title);
     this.hud.setCoins(this.save.doblones);
+    syncBuffChip(this.save.buff);
     this.refreshConditions();
+  }
+
+  /** WP3: lo último que escribió el efecto de cocina en sizeMul/spotBonus (para no acumularlo). */
+  private buffMemo: BuffMemo = {};
+  /** WP3: aplica el efecto «barriga llena» activo a la sesión (se llama en cada lance). */
+  private applyCookBuff() {
+    applyBuff(this.session as unknown as Parameters<typeof applyBuff>[0], this.save.buff, this.buffMemo);
+  }
+
+  /** WP3: invitación del Capitán a Lobo de Mar (una vez, tras 10 capturas en Grumete con 60 % limpias). */
+  private maybeProInvite() {
+    if (this.tutorial.active || !shouldInvite(this.save)) return;
+    (this.save.flags ??= {}).proInvite = true;
+    writeSave(this.save);
+    showProInvite(
+      () => {
+        if (this.session.phase !== 'idle') return this.hud.toast(tx('Recoge antes', 'Reel in first'), 'warn', 1800);
+        this.save.settings.mode = 'realista';
+        this.applySettings();
+        this.hud.toast(tx('Modo Lobo de Mar: la lonja paga ×1,5', 'Sea Dog mode: the market pays ×1.5'), 'good', 2600);
+      },
+      () => {},
+    );
   }
 
   /** Doblones: suma, guarda y avisa. */
@@ -413,6 +450,8 @@ export class Game {
     document.body.classList.toggle('zurdo', st.hand === 'izquierda');
     // El freno solo se toca en Realista; en Arcade se ajusta solo.
     this.reel.showBrake = st.mode === 'realista';
+    // La etiqueta del carrete solo habla de velocidad en Lobo de Mar.
+    document.body.classList.toggle('lobo', st.mode === 'realista');
     this.hud.setMotionMode(this.useMotion);
     writeSave(this.save);
   }
@@ -483,6 +522,8 @@ export class Game {
     });
     this.hud.btnPulso.addEventListener('click', () => {
       if (!this.tutorial.allows('land')) return;
+      // El Kraken no se saca a pulso: solo con el salabre.
+      if (s.isBoss) return this.hud.toast(tx('¡Con el Kraken, salabre obligatorio!', 'With the Kraken, the landing net is a must!'), 'warn', 2000);
       this.landMethod = 'pulso';
       s.land('pulso');
     });
@@ -528,7 +569,8 @@ export class Game {
 
   private doJerk(strength: number) {
     const s = this.session;
-    if (s.phase !== 'fishing' && s.phase !== 'fight') return;
+    // Con el calamar clavado el tirón no hace nada (solo se pelea con el carrete).
+    if (s.phase !== 'fishing') return;
     if (!this.tutorial.allows('jerk')) return;
     s.jerk(strength);
     this.player.jerkAnim(strength);
@@ -624,6 +666,16 @@ export class Game {
 
   private frame(dt: number) {
     const s = this.session;
+    // Pausa de impacto (tiempo parado) y cámara lenta puntual: afectan a la simulación y a lo que se ve.
+    let fx = 1;
+    if (this.hitStop > 0) {
+      this.hitStop -= dt;
+      fx = 0;
+    } else if (this.slowT > 0) {
+      this.slowT -= dt;
+      fx = this.slowK;
+    }
+    const vdt = this.demo ? dt : dt * Math.max(0.05, fx);
     if (!this.paused) {
       this.gameTime = new Date(this.gameTime.getTime() + dt * 1000 * TIME_SCALE);
       this.condT += dt;
@@ -634,7 +686,6 @@ export class Game {
       if (!this.demo) {
 
       if (!this.tutorial.allows('reel') && this.reel.active) this.reel.stop();
-      this.reel.noLetOut = s.phase === 'fight' || s.phase === 'landing';
       let speed = this.reel.update(dt);
       // Recoger todo: rápido (sin aburrir) hasta que llega, se engancha o pica algo.
       if (this.reelAll) {
@@ -644,7 +695,11 @@ export class Game {
           this.reel.turns += (speed / 0.75) * dt;
         }
       }
-      s.setReel(this.menu.isOpen || !this.tutorial.allows('reel') ? 0 : speed);
+      const canReel = !this.menu.isOpen && this.tutorial.allows('reel');
+      s.setReel(canReel ? speed : 0);
+      // Pelea: lo que cuenta es si el dedo está puesto (y en Lobo de Mar, la velocidad elegida).
+      s.reelHeld = canReel && this.reel.active;
+      s.reelSet = this.reel.setNorm;
       // Clic del carrete al ritmo de la manivela.
       if (Math.abs(this.reel.turns - this.lastClickTurn) > 0.25) {
         this.lastClickTurn = this.reel.turns;
@@ -657,7 +712,9 @@ export class Game {
       // Subpasos fijos: la simulación no depende de los FPS.
       // El tutorial puede parar el tiempo (p. ej. en la picada, hasta que claves).
       const events: SimEvent[] = [];
-      let left = dt * this.tutorial.timeScale;
+      // Red de seguridad de la pelea (Arcade): cámara lenta un instante.
+      const timeK = this.tutorial.timeScale * s.slowMo * fx;
+      let left = dt * timeK;
       while (left > 1e-6) {
         const step = Math.min(1 / 60, left);
         events.push(...s.update(step));
@@ -665,7 +722,7 @@ export class Game {
       }
       for (const e of events) this.handle(e);
       // Chicharra: un clic por cada ~1 cm de hilo que suelta el freno (rápido si el calamar tira y el freno va suave).
-      this.dragClicks += (s.dragSlip * dt * this.tutorial.timeScale) / 0.011;
+      this.dragClicks += (s.dragSlip * dt * timeK) / 0.011;
       let n = 0;
       while (this.dragClicks >= 1 && n++ < 6) {
         this.dragClicks -= 1;
@@ -677,7 +734,7 @@ export class Game {
       this.updateNpcs(dt);
     }
 
-    this.world.update(dt, this.cond);
+    this.world.update(vdt, this.cond);
     this.audio.update({ windKn: this.cond.windKn, night: this.cond.night, waveAmp: this.world.waveAmp });
     this.updateCamera(dt);
     // Si no hace nada con la jibionera recogida, se sienta en la caja a rebuscar.
@@ -686,7 +743,7 @@ export class Game {
     if (this.demo) this.driveNpc(this.demoNpc, dt, true);
     else {
       this.player.setIdle(this.idleT > 9);
-      this.player.update(dt, this.rigView(), this.cond.night);
+      this.player.update(vdt, this.rigView(), this.cond.night);
     }
     // Si saluda al vecino, el vecino le devuelve el saludo.
     if (this.player.actKind === 'wave') {
@@ -703,14 +760,10 @@ export class Game {
 
   private handle(e: SimEvent) {
     const h = this.hud;
+    this.fightHud.onEvent(e);
     switch (e.type) {
       case 'cast':
-        break;
-      case 'castBreak':
-        this.audio.snap();
-        h.toast(tx('¡Crack! Jibionera perdida', 'Crack! Jig lost'), 'bad');
-        this.applyRep(LOST_JIG);
-        this.loseJig();
+        this.applyCookBuff(); // WP3: efecto «barriga llena» para este lance y su pelea
         break;
       case 'splash':
         this.audio.splash();
@@ -763,6 +816,11 @@ export class Game {
       case 'hooked':
         this.audio.hook();
         this.vibrate(120);
+        // Pausa de impacto y «punch» de cámara (no con basura: no tira).
+        if (!e.trash) {
+          this.hitStop = 0.08;
+          this.camPunch = 1;
+        }
         this.player.setCatchModel(e.trash ?? 'squid', this.session.fight?.squid.weightG);
         if (e.trash) {
           h.toast(tx('Algo pesa... pero no tira. ¿Basura del fondo?', 'Something heavy... but it does not pull. Rubbish from the bottom?'), 'warn', 2600);
@@ -779,7 +837,7 @@ export class Game {
           setTimeout(() => document.body.classList.remove('shake'), 700);
           this.vibrate([200, 80, 200, 80, 300]);
           this.player.setCatchModel('squid', this.session.fight?.squid.weightG);
-        } else h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good');
+        } else h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good', 1200);
         this.visor.ink(this.session.jig.x, this.session.jig.y);
         break;
       case 'bossInk': {
@@ -788,8 +846,9 @@ export class Game {
         fx.classList.remove('on');
         void fx.offsetWidth;
         fx.classList.add('on');
-        h.toast(tx('¡Tinta! ¡Va a estirar fuerte!', 'Ink! It is about to run hard!'), 'bad', 2200);
+        h.toast(tx('¡Tinta! No lo ves: escucha los avisos', 'Ink! You cannot see it: listen for the warnings'), 'bad', 2400);
         this.vibrate([80, 40, 160]);
+        this.audio.ink();
         break;
       }
       case 'missed':
@@ -802,16 +861,54 @@ export class Game {
       case 'jet':
         this.vibrate(30);
         break;
+      // Pelea: el anillo, la silueta, el rótulo y el combo los pinta FightHud; aquí, sonido y vibración.
+      // Sin vibración (iOS) cada aviso se entiende igual: suena distinto y se ve.
+      case 'warn':
+        if (e.kind === 'jet') {
+          this.audio.warnJet();
+          this.vibrate(25);
+        } else {
+          this.audio.warnCome();
+          this.vibrate([10, 30, 10]);
+        }
+        break;
+      case 'perfect':
+        this.audio.perfect(e.combo);
+        this.vibrate(e.strike ? [30, 20, 120] : 15);
+        break;
+      case 'tornArm':
+        this.audio.tornArm();
+        this.vibrate([80, 40, 80]);
+        h.toast(tx('¡Le has arrancado un brazo! Suéltalo en las arrancadas', 'You tore off an arm! Let go when it runs'), 'bad', 2600);
+        break;
+      case 'exhausted':
+        this.audio.exhausted();
+        this.vibrate([20, 20, 20, 20, 60]);
+        break;
+      case 'bossPhase':
+        if (e.n === 3) {
+          this.audio.fury();
+          this.vibrate([60, 30, 60, 30, 120]);
+          document.body.classList.add('shake');
+          setTimeout(() => document.body.classList.remove('shake'), 700);
+          h.toast(tx('¡Furia final! Ojo, doble arrancada', 'Final fury! Watch out, double run'), 'bad', 2200);
+        }
+        break;
+      case 'rescue':
+        this.vibrate([40, 30, 40]);
+        if (e.cue === 'jet') this.audio.warnJet();
+        else this.audio.warnCome();
+        break;
       case 'trashLost':
         h.toast(tx('Se ha desprendido y vuelve al fondo', 'It came off and sinks back'), 'bad');
         break;
       case 'tear':
         this.audio.lost();
-        h.toast(tx('Se ha soltado: recogías muy rápido y se le ha roto un brazo', 'Lost it: you reeled too fast and tore an arm'), 'bad', 3200);
+        h.toast(tx('Se ha rajado. Suelta el carrete en las arrancadas', 'It tore free. Let go of the reel when it runs'), 'bad', 3200);
         break;
       case 'unhooked':
         this.audio.lost();
-        h.toast(tx('Se ha soltado: el hilo iba flojo y la jibionera no tiene muerte', 'Lost it: the line went slack and a jig has no barb'), 'bad', 3200);
+        h.toast(tx('Hilo flojo: la jibionera no tiene muerte. Recoge cuando se deje traer', 'Slack line: a jig has no barb. Reel when it comes easy'), 'bad', 3200);
         break;
       case 'lineBreak':
         this.audio.snap();
@@ -819,10 +916,19 @@ export class Game {
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
-      case 'surface':
-        h.setLanding(true);
-        this.vibrate(40);
+      case 'surface': {
+        const f = this.session.fight;
+        const boss = !!f?.boss;
+        // Grumete: se resalta la opción aconsejada. Con el Kraken, solo salabre.
+        const recommend = this.session.arcade && f && !f.trash ? (boss || f.W > 0.35 ? 'salabre' : 'pulso') : null;
+        h.setLanding(true, { boss, recommend });
+        if (boss) h.toast(tx('¡Arriba! Con el Kraken, salabre obligatorio', 'Up it comes! With the Kraken, use the landing net'), 'warn', 2600);
+        this.vibrate([30, 30, 80]);
+        // Cámara lenta al salir del agua.
+        this.slowK = 0.4;
+        this.slowT = boss ? 0.8 : 0.4;
         break;
+      }
       case 'landFail':
         this.netStart = -1;
         this.player.setNet(null);
@@ -855,31 +961,38 @@ export class Game {
         this.knowledge.addMark({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
         this.saveKnowledgeSoon(true);
         setTimeout(() => {
-          showCatchCard(c, (keep) => {
-            const ch = judgeCatch(c, keep);
-            this.applyRep(ch);
-            const sp = SPECIES[c.species];
-            const small = c.weightG < sp.goodPracticeMinG || (sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value);
-            const coins = catchReward(c.weightG, keep, small, c.boss);
-            if (coins > 0) this.earn(coins, c.boss ? tx('el Kraken, vendido en la lonja', 'the Kraken, sold at the market') : tx('vendido en la lonja', 'sold at the fish market'));
-            this.save.catches.push(c);
-            writeSave(this.save);
-            this.session.finishCatch();
-            this.netStart = -1;
-            this.player.setNet(null);
-            if (!keep) this.audio.splash();
+          // WP3: tres destinos (Soltar, Lonja, Cocina). Lo cobrado se suma al decidir; la partida
+          // sigue al cerrar la ficha (tras la tarjeta de cocina, si se ha cocinado).
+          showCatchCard(c, {
+            offer: catchOffer(this.save, c),
+            cookbook: this.save.cookbook ?? {},
+            onSizzle: () => (this.audio as unknown as { sizzle?: () => void }).sizzle?.(),
+            onDecide: (fate, recipe) => {
+              const out = decideCatch(this.save, c, fate, recipe);
+              if (out.rep.delta) this.applyRep(out.rep);
+              const why =
+                out.fate === 'sell' ? (c.boss ? tx('el Kraken, vendido en la lonja', 'the Kraken, sold at the market') : tx('vendido en la lonja', 'sold at the fish market'))
+                : out.dish ? tx('Plato del día', 'dish of the day')
+                : tx('receta nueva', 'new recipe');
+              if (out.coins > 0) this.earn(out.coins, why);
+              this.save.catches.push(c);
+              writeSave(this.save);
+              syncBuffChip(this.save.buff);
+              if (out.fate === 'release') this.audio.splash();
+              return out;
+            },
+            onDone: () => {
+              this.session.finishCatch();
+              this.netStart = -1;
+              this.player.setNet(null);
+              this.maybeProInvite();
+            },
           });
         }, 1500);
         break;
       }
       case 'retrieved':
         this.vibrate(10);
-        break;
-      case 'knot':
-        if (this.session.phase === 'idle') {
-          h.toast(e.outside ? tx('Starlite fuera de la puntera', 'Starlite outside the tip') : tx('Nudo dentro de las anillas', 'Knot inside the guides'), e.outside ? 'good' : 'bad', 1500);
-          this.vibrate(e.outside ? 10 : [20, 30, 20]);
-        }
         break;
     }
   }
@@ -1270,25 +1383,31 @@ export class Game {
     this.camTarget = Vector3.Lerp(this.camTarget, target, k);
     this.world.camera.position.copyFrom(this.camPos);
     this.world.camera.setTarget(this.camTarget);
+    // «Punch» al clavar: FOV −3 % y vuelta en 200 ms.
+    if (this.camPunch > 0) {
+      const cam = this.world.camera;
+      if (!this.baseFov) this.baseFov = cam.fov;
+      this.camPunch = Math.max(0, this.camPunch - dt / 0.2);
+      cam.fov = this.baseFov * (1 - 0.03 * this.camPunch);
+      if (this.camPunch === 0) this.baseFov = 0;
+    }
   }
 
+  private lastFightT = '';
   private updateStatus(dt = 1 / 60) {
     const s = this.session;
     let html = '';
     switch (s.phase) {
-      case 'idle': {
-        const k = s.knotToTip;
-        if (k < 0) html = tx('<span class="bad">Nudo dentro de las anillas</span> · baja el carrete a «soltar»', '<span class="bad">Knot inside the guides</span> · pull the reel down to «let out»');
-        else if (k > 1) html = tx(`<span class="warn">Starlite a ${k.toFixed(1)} m de la puntera</span> · recoge un poco`, `<span class="warn">Starlite ${k.toFixed(1)} m from the tip</span> · reel in a little`);
-        else html = tx(`<span class="ok">Starlite a ${(k * 100).toFixed(0)} cm de la puntera</span> · ¡lanza!`, `<span class="ok">Starlite ${(k * 100).toFixed(0)} cm from the tip</span> · cast!`);
+      case 'idle':
+        // La starlite se coloca sola a un palmo de la puntera.
+        html = tx('<span class="ok">Starlite a un palmo</span> · ¡lanza!', '<span class="ok">Starlite a hand span out</span> · cast!');
         break;
-      }
       case 'casting':
         html = tx('Lanzando...', 'Casting...');
         break;
       case 'fishing': {
         const parts: string[] = [];
-        if (s.snag) parts.push(`<span class="bad">${SNAG_TXT.state(s.snag.kind)}</span> · ${tx('tirones, soltar hilo (carrete abajo) o romper', 'jerk, let out line (reel down) or break off')}`);
+        if (s.snag) parts.push(`<span class="bad">${SNAG_TXT.state(s.snag.kind)}</span> · ${tx('tirones, deja de recoger o rompe', 'jerk, stop reeling or break off')}`);
         else if (s.grabbed) parts.push(tx('<span class="warn">¡La tiene! ¡Clava!</span>', '<span class="warn">It has it! Strike!</span>'));
         else if (s.onBottom) parts.push(tx('En el fondo', 'On the bottom'));
         else if (s.reel > 0.05) parts.push(tx(`Recogiendo ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(muy rápido)</span>' : ''}`, `Reeling ${s.reel.toFixed(1)} m/s${s.tooFastNow ? ' <span class="bad">(too fast)</span>' : ''}`));
@@ -1298,18 +1417,24 @@ export class Game {
         break;
       }
       case 'fight': {
-        const n = s.tensionN;
-        const z = this.reel.zone;
-        const jet = !!s.fight && s.fight.uTarget > 0.3;
+        const v = s.fightView;
+        if (!v) break;
+        const st = v.state;
         html =
-          z === 1 || n > 0.9
-            ? `<span class="bad">${jet ? tx('¡Estira! Para de recoger o abre el freno', 'It is running! Stop reeling or loosen the drag') : tx('¡Muy rápido, que se raja!', 'Too fast, it will tear!')}</span>`
-            : z === -1
-              ? tx('<span class="bad">¡Hilo flojo! Recoge más</span>', '<span class="bad">Slack line! Reel faster</span>')
-              : jet
-                ? tx('<span class="warn">Estira: deja que tire</span>', '<span class="warn">Running: let it pull</span>')
-                : tx('<span class="ok">Tensión buena</span>', '<span class="ok">Good tension</span>');
-        html += ` · ${Math.max(0, s.L - s.spot.tipH).toFixed(0)} m`;
+          v.tau > v.good[1]
+            ? `<span class="bad">${st === 'arrancada' || st === 'avisoJet' ? tx('¡Estira! Suelta el carrete', 'It is running! Let go of the reel') : tx('¡Demasiada tensión, que se raja!', 'Too much tension, it will tear!')}</span>`
+            : v.tau < v.good[0] && !v.trash
+              ? tx('<span class="bad">¡Hilo flojo! Recoge</span>', '<span class="bad">Slack line! Reel in</span>')
+              : st === 'avisoJet'
+                ? tx('<span class="warn">Se encoge: ¡suelta!</span>', '<span class="warn">It tenses up: let go!</span>')
+                : st === 'arrancada'
+                  ? tx('<span class="warn">Estira: deja que cante el freno</span>', '<span class="warn">Running: let the drag sing</span>')
+                  : st === 'avisoViene'
+                    ? tx('<span class="warn">Se gira: ¡recoge!</span>', '<span class="warn">It turns: reel in!</span>')
+                    : st === 'agotado'
+                      ? tx('<span class="ok">¡Agotado! ¡Ahora!</span>', '<span class="ok">Exhausted! Now!</span>')
+                      : tx('<span class="ok">Tensión buena</span>', '<span class="ok">Good tension</span>');
+        html += ` · ${v.distM.toFixed(0)} m`;
         break;
       }
       case 'landing':
@@ -1320,33 +1445,55 @@ export class Game {
         break;
     }
     this.hud.setStatus(html);
-    // En la pelea manda la franja verde del carrete; la barra solo sale enganchado (cuánto falta para que rompa).
+    // Enganchado: barra de cuánto falta para que rompa. En la pelea manda el anillo del carrete.
     this.hud.setTension(s.snag ? s.snagTensionN : null);
     this.hud.btnBreak.classList.toggle('hidden', !s.snag);
     this.hud.btnReelAll.classList.toggle('hidden', s.phase !== 'fishing' || !!s.snag || s.grabbed || this.reelAll);
-    this.hud.setStrikeHint(s.phase === 'fishing' && s.grabbed ? (this.useMotion ? tx('¡Tirón con el móvil para clavar!', 'Jerk the phone to strike!') : tx('¡Toca para clavar!', 'Tap to strike!')) : null);
+    // Picada: anillo que se cierra (dorado = ventana de clavada perfecta).
+    const strikeK = s.grabT / s.perfectStrikeWin;
+    this.hud.setStrikeHint(
+      s.phase === 'fishing' && s.grabbed
+        ? this.useMotion
+          ? tx('¡Tirón con el móvil para clavar!', 'Jerk the phone to strike!')
+          : s.arcade && strikeK < 1
+            ? tx('¡Toca ya: clavada perfecta!', 'Tap now: perfect strike!')
+            : tx('¡Toca para clavar!', 'Tap to strike!')
+        : null,
+      strikeK,
+    );
     // Con los sensores el tirón se da con el móvil: el botón sobra.
-    this.hud.btnJerk.classList.toggle('hidden', this.useMotion || (s.phase !== 'fishing' && s.phase !== 'fight'));
-    this.reel.setBand(s.fightZone());
-    // El freno patina: lo indicamos en el propio deslizador.
-    this.reel.slipping = s.phase === 'fight' && !!s.fight && s.fight.T >= s.tackle.drag * 0.97;
-    // Pelea: barra arriba con la zona buena, y pantalla limpia para que impresione más.
+    // En la pelea tampoco: con el calamar clavado el tirón no hace nada.
+    this.hud.btnJerk.classList.toggle('hidden', this.useMotion || s.phase !== 'fishing');
+    // El freno patina (la bobina gira al revés) y en la pelea no se toca.
+    this.reel.slipping = s.phase === 'fight' && s.dragSlip > 0;
+    this.reel.slip = s.phase === 'fight' ? s.dragSlip : 0;
+    this.reel.dragLocked = s.phase === 'fight' || s.phase === 'landing';
+    // Pelea: anillo de tensión, cabecera con la silueta, rótulo y combo. Pantalla limpia.
     const f = s.fight;
-    const fighting = s.phase === 'fight' && !!f && !f.trash;
+    const v = s.phase === 'fight' ? s.fightView : null;
+    const fighting = !!v && !!f && !f.trash;
     document.body.classList.toggle('fighting', fighting);
     document.body.classList.toggle('boss-fight', fighting && !!f?.boss);
-    this.fightBar.update(dt, {
-      band: s.phase === 'fight' ? s.fightZone() : null,
-      speed: this.reel.speed,
-      zone: this.reel.zone,
-      hold: s.hookHold,
-      progress: s.fightProgress,
-      dist: s.L - s.spot.tipH,
-      name: f?.boss ? tx('El Kraken del puerto', 'The Harbour Kraken') : f?.trash ? tx('¿Basura?', 'Rubbish?') : tx('Calamar', 'Squid'),
-      boss: !!f?.boss,
-    });
-    // Tensión que se nota en los bordes de la pantalla.
-    document.body.style.setProperty('--fight-t', fighting ? String(Math.min(1, s.tensionN)) : '0');
+    if (this.reel.fightMode && !v) this.reel.invalidate();
+    this.reel.fightMode = !!v;
+    const ctx = this.fhCtx;
+    ctx.arcade = s.arcade;
+    ctx.reelSet = this.reel.setNorm;
+    ctx.pressing = this.reel.active;
+    ctx.perfectWin = (s.arcade ? FIGHT_TUNE.arcade : FIGHT_TUNE.experto).perfectWin;
+    this.fightHud.update(dt, v, ctx);
+    // En rojo: pulso de vibración y crujido cada 300 ms (el aviso no depende solo de la vista).
+    if (v && !v.trash && v.tau > v.good[1]) {
+      this.redPulse -= dt;
+      if (this.redPulse <= 0) {
+        this.redPulse = 0.3;
+        this.vibrate(40);
+        this.audio.creak();
+      }
+    } else this.redPulse = 0;
+    // Tensión que se nota en los bordes de la pantalla: solo se enciende en peligro (τ por encima de 0,8).
+    const ft = fighting ? clamp((s.tensionN - 0.8) / 0.4, 0, 1).toFixed(2) : '0';
+    if (ft !== this.lastFightT) document.body.style.setProperty('--fight-t', (this.lastFightT = ft));
   }
 }
 

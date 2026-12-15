@@ -55,6 +55,14 @@ export type PopEvent = { type: 'bite'; squid: Squid } | { type: 'tooFast' } | { 
 
 /** Velocidad máxima a la que la jibionera todavía puede ser atacada. */
 export const MAX_ATTACK_SPEED = 0.6;
+/**
+ * Ajuste (WP2): de día y al atardecer el interés nunca superaba el olvido y en Lobo de Mar no picaba nada
+ * en 10 min de buena pesca. Con este suelo de actividad (solo para despertar el interés) y un olvido más
+ * lento cuando hay poca actividad (de noche no cambia nada), de día pica poco (1 cada 2-4 min) y al anochecer y de noche, cada ~1 min. La cantidad de calamares
+ * y la probabilidad de ataque siguen dependiendo de la actividad real.
+ */
+const INTEREST_ACT_FLOOR = 0.45;
+const INTEREST_DECAY = 0.045;
 
 export class SquidPopulation {
   squids: Squid[] = [];
@@ -198,11 +206,11 @@ export class SquidPopulation {
 
         const help = 1 + 0.8 * (jig.assist ?? 0);
         if (dist < detectR * (1 + 0.3 * (jig.assist ?? 0))) {
-          s.interest += dt * stim * 0.12 * help * s.aggression * act * jig.attraction;
+          s.interest += dt * stim * 0.12 * help * s.aggression * Math.max(act, INTEREST_ACT_FLOOR) * jig.attraction;
         } else {
           s.interest -= dt * (s.state === 'follow' ? 0.3 : 0.05);
         }
-        s.interest = clamp(s.interest - dt * 0.045 / help, 0, 1.5);
+        s.interest = clamp(s.interest - dt * INTEREST_DECAY * clamp(act / 0.6, 0.5, 1) / help, 0, 1.5);
 
         if (s.state === 'roam' && s.interest > 0.45) {
           s.state = 'follow';

@@ -11,11 +11,9 @@ import { CAPTAIN, COIN, ICON, PEARL } from './icons';
 import { installState, promptInstall } from './install';
 import { PEARL_PACKS } from '../data/features';
 import '../styles/menu.css';
-import { TRASH, catchReward, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
+import { TRASH, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
+import { MODE_NAME, recipeBookHtml } from './catchCard';
 import type { SpeciesId } from '../data/species';
-import { judgeCatch } from '../sim/reputation';
-
-const repTxt = (d: number) => `<span class="rep-chg ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${d} ${tx('reputación', 'reputation')}</span>`;
 
 const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
@@ -33,6 +31,8 @@ export interface MenuActions {
   canChangeTackle: () => boolean;
   /** Volver al menú principal (desde la partida). */
   onHome?: () => void;
+  /** Aviso corto (toast) del juego. */
+  toast?: (msg: string) => void;
 }
 
 type Tab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
@@ -149,7 +149,7 @@ export class Menu {
           })
           .join('')}
       </div>
-      <p class="legal">${tx("Si la pierdes (enrocada, bajo roto, nudo en las anillas) se gasta una. Repón en la Tienda con doblones.", "If you lose one (snagged, leader snapped, knot in the guides) it is gone. Restock in the Shop with doubloons.")}</p>
+      <p class="legal">${tx("Si la pierdes (enrocada o con el bajo roto) se gasta una. Repón en la Tienda con doblones.", "If you lose one (snagged or leader snapped) it is gone. Restock in the Shop with doubloons.")}</p>
       <h3>${tx("Línea y bajo", "Line and leader")}</h3>
       ${pick('line', tx('Línea madre', 'Main line'), sel.lineId, LINES.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
       ${pick('leader', tx('Bajo de línea', 'Leader'), sel.leaderId, LEADERS.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
@@ -276,15 +276,18 @@ export class Menu {
       `<div class="seg" data-seg="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     const sw = (id: string, label: string, on: boolean) =>
       `<label class="sw-row"><span>${label}</span><button class="switch ${on ? 'on' : ''}" data-switch="${id}" aria-pressed="${on}"><i></i></button></label>`;
-    const modeHelp =
-      st.mode === 'arcade'
-        ? tx('Acción: en cada lance hay calamar, se clava solo si llegas tarde y habrá minijuegos.', 'Action: a squid on every cast, it hooks itself if you are late, and minigames are coming.')
-        : tx('Como en el muelle de verdad: hay que saber dónde, cuándo y cómo. Sin capturas garantizadas.', 'Like the real quay: you need to know where, when and how. No guaranteed catches.');
+    const modeLocked = !this.a.canChangeTackle();
+    /** Selector de modo en dos tarjetas: Grumete (arcade) y Lobo de Mar (realista). Mismas claves guardadas. */
+    const modeCards = `<div class="mode-cards" data-mode-cards>
+        <button data-gmode="arcade" class="mode-card ${st.mode === 'arcade' ? 'on' : ''}" aria-pressed="${st.mode === 'arcade'}"><span class="mode-tag">${tx('Recomendado', 'Recommended')}</span><b>${MODE_NAME.arcade}</b><small>${tx('Relajado: un calamar en cada lance y ayuda en la pelea', 'Relaxed: a squid on every cast and help in the fight')}</small></button>
+        <button data-gmode="realista" class="mode-card ${st.mode === 'realista' ? 'on' : ''}" aria-pressed="${st.mode === 'realista'}"><span class="mode-tag gold">${tx('×1,5 doblones', '×1.5 doubloons')}</span><b>${MODE_NAME.realista}</b><small>${tx('Como en el muelle de verdad. Más difícil, paga más', 'Like the real quay. Harder, pays more')}</small></button>
+      </div>`;
     body.innerHTML = `
       <section class="opt-card">
         <h3>${tx("Cómo juegas", "How you play")}</h3>
-        <div class="opt-row"><span>${tx('Modo', 'Mode')}</span>${seg('mode', st.mode, [['arcade', 'Arcade'], ['realista', tx('Realista', 'Realistic')]])}</div>
-        <p class="opt-help">${modeHelp}</p>
+        <div class="opt-row"><span>${tx('Modo', 'Mode')}</span></div>
+        ${modeCards}
+        <p class="opt-help">${modeLocked ? tx('Recoge la jibionera para cambiar de modo.', 'Reel in the jig to change mode.') : tx('Lobo de Mar paga ×1,5 doblones en la lonja y ×1,5 de reputación al soltar.', 'Sea Dog pays ×1.5 doubloons at the market and ×1.5 reputation on release.')}</p>
         <div class="opt-row"><span>${tx('Mano', 'Hand')}</span>${seg('hand', st.hand, [['izquierda', tx('Izquierda', 'Left')], ['derecha', tx('Derecha', 'Right')]])}</div>
         <p class="opt-help">${tx("Los controles se colocan en el lado de esa mano.", "Controls are placed on that side.")}</p>
         <div class="opt-row"><span>${tx('Controles', 'Controls')}</span>${seg('controls', st.controls, [['movimiento', tx('Móvil', 'Motion')], ['tactil', tx('Táctil', 'Touch')]])}</div>
@@ -343,13 +346,26 @@ export class Menu {
             }
             return;
           }
-          const k = g.dataset.seg as 'mode' | 'hand' | 'controls' | 'camera' | 'quality';
+          const k = g.dataset.seg as 'hand' | 'controls' | 'camera' | 'quality';
           (st as unknown as Record<string, string>)[k] = b.dataset.v!;
           // Elegida a mano: el juego ya no la cambia solo.
           if (k === 'quality') setGfxManual();
           this.changed();
         }),
       ),
+    );
+    body.querySelectorAll<HTMLButtonElement>('[data-gmode]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const v = b.dataset.gmode as 'arcade' | 'realista';
+        if (v === st.mode) return;
+        // Solo con la jibionera recogida: si no, no cambia nada.
+        if (!this.a.canChangeTackle()) {
+          this.a.toast?.(tx('Recoge antes', 'Reel in first'));
+          return;
+        }
+        st.mode = v;
+        this.changed();
+      }),
     );
     body.querySelectorAll<HTMLButtonElement>('[data-switch]').forEach((b) =>
       b.addEventListener('click', (e) => {
@@ -382,7 +398,7 @@ export class Menu {
         <div class="me-cap">${CAPTAIN}</div>
         <div class="me-say"><b>${who}</b><p>${tx('¡Este cuaderno está más vacío que la bodega de un pirata sin suerte! Lanza la jibionera y aquí apuntaremos cada calamar: especie, peso y dónde picó.', 'This logbook is emptier than an unlucky pirate\'s hold! Cast your jig and we will note every squid here: species, weight and where it bit.')}</p></div>
         ${sv.cleaned ? `<div class="me-clean">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</div>` : ''}
-      </div>${this.nextPlates()}`;
+      </div>${recipeBookHtml(sv)}${this.nextPlates()}`;
       return;
     }
     const best = c.reduce((a, b) => (b.weightG > a.weightG ? b : a));
@@ -402,52 +418,18 @@ export class Menu {
           return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · ${tx('récord', 'record')} ${top.weightG} g</small></div>`;
         })
         .join('')}</div>
+      ${recipeBookHtml(sv)}
       ${this.nextPlates()}
       <div class="log">${[...c]
         .reverse()
         .slice(0, 60)
-        .map((x) => `<div><b>${SPECIES[x.species].common}</b> · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
+        .map((x) => `<div><b>${SPECIES[x.species].common}</b>${(x as { mode?: string }).mode === 'realista' ? ` <span class="ck-seal mode">${MODE_NAME.realista} ${tx('×1,5', '×1.5')}</span>` : ''} · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
         .join('')}</div>`;
   }
 }
 
-/** Ficha de la captura: especie en latín, peso, normativa y la decisión del pescador. */
-export function showCatchCard(c: Catch, onDecide: (keep: boolean) => void) {
-  const modal = document.getElementById('catchCard')!;
-  const panel = document.getElementById('catchPanel')!;
-  const sp = SPECIES[c.species];
-  const small = c.weightG < sp.goodPracticeMinG;
-  const illegal = sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value;
-  const rk = catchReward(c.weightG, true, small || illegal, c.boss);
-  panel.innerHTML = `
-    ${c.boss ? `<div class="legend-tag">${tx("Captura legendaria", "Legendary catch")}</div>` : ""}
-    <div class="card-art ${c.boss ? "boss" : ""}">${speciesArt(c.species)}</div>
-    <h2>${c.boss ? tx("El Kraken del puerto", "The Harbour Kraken") : sp.common}</h2>
-    <p class="latin">${sp.latin}</p>
-    <div class="stats">
-      <div class="stat"><b>${c.weightG} g</b>${tx("<small>peso</small>", "<small>weight</small>")}</div>
-      <div class="stat"><b>${c.mantleCm.toFixed(1)} cm</b>${tx("<small>manto</small>", "<small>mantle</small>")}</div>
-      <div class="stat"><b>${c.x.toFixed(0)} m</b>${tx("<small>distancia</small>", "<small>distance</small>")}</div>
-      <div class="stat"><b>${c.depth.toFixed(1)} m</b>${tx("<small>profundidad</small>", "<small>depth</small>")}</div>
-    </div>
-    <p class="legal ${small || illegal ? 'warn' : ''}">
-      ${illegal ? tx('<b>Por debajo de la talla legal.</b> ', '<b>Below the legal size.</b> ') : small ? tx('<b>Es muy pequeño.</b> Lo suyo es devolverlo al agua. ', '<b>It is very small.</b> It should go back in the water. ') : ''}
-      ${sp.legal.note}
-    </p>
-    <p class="legal">${sp.info}</p>
-    <div class="row" style="margin-top:12px">
-      <button id="btnRelease" class="ghost choice-btn">${tx('Soltarlo', 'Release')}<small>${repTxt(judgeCatch(c, false).delta)}</small></button>
-      <button id="btnKeep" class="choice-btn">${tx('A la lonja', 'Sell it')}<small>${rk > 0 ? coin(rk) : tx('no se puede vender', 'cannot be sold')}${judgeCatch(c, true).delta ? ' · ' + repTxt(judgeCatch(c, true).delta) : ''}</small></button>
-    </div>
-    <p class="legal deal-help">${tx('Lo que te quedas lo vendes en la lonja (doblones). Lo que sueltas sube tu reputación, y con buena reputación la tienda te hace descuento.', 'What you keep you sell at the fish market (doubloons). What you release raises your reputation, and with a good reputation the shop gives you a discount.')}</p>`;
-  modal.classList.remove('hidden');
-  const done = (k: boolean) => {
-    modal.classList.add('hidden');
-    onDecide(k);
-  };
-  panel.querySelector('#btnKeep')!.addEventListener('click', () => done(true));
-  panel.querySelector('#btnRelease')!.addEventListener('click', () => done(false));
-}
+/** Ficha de la captura con tres destinos: vive en ./catchCard (WP3). */
+export { showCatchCard } from './catchCard';
 
 /** Ficha de basura sacada del fondo: al contenedor y unos doblones por limpiar el puerto. */
 export function showTrashCard(c: Catch, onDone: () => void) {

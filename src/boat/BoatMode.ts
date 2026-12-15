@@ -10,6 +10,9 @@ import { TRASH } from '../data/economy';
 import { Rng, clamp } from '../sim/rng';
 import { tx } from '../i18n';
 
+/** Zona del indicador del carrete en la pelea: soltar (en cero) o recoger. */
+const CUE_LETGO = { lo: 0, hi: 0.05 };
+const CUE_REEL = { lo: 0.3, hi: 1.4 };
 const MAX_SPEED = 7; // m/s (unos 13.5 nudos)
 const KN = 1.944;
 
@@ -382,8 +385,6 @@ export class BoatMode {
   private cast() {
     const s = this.session;
     if (!s || s.phase !== 'idle') return;
-    // Nudo fuera de las anillas antes de lanzar.
-    s.L = s.tackle.leaderLen + 0.3;
     s.doCast(0.55);
     this.casts++;
   }
@@ -394,6 +395,8 @@ export class BoatMode {
     if (!s || !h) return;
     const reel = h.keyReel() ? 0.6 : h.reelHeld ? h.reel : 0;
     s.setReel(reel);
+    // Pelea nueva: mantener recoge, soltar deja que el freno dé hilo solo.
+    s.reelHeld = h.keyReel() || h.reelHeld;
     const ev = s.update(dt);
     for (const e of ev) this.onEvent(e);
     h.fishControls({
@@ -401,7 +404,8 @@ export class BoatMode {
       snag: !!s.snag,
       onLand: () => s.land('salabre'),
       onBreak: () => s.breakOff(),
-      zone: s.fightZone(),
+      // Qué pide el calamar: soltar (zona en cero) o recoger.
+      zone: s.fightCue < 0 ? CUE_LETGO : s.fightCue > 0 ? CUE_REEL : null,
     });
     h.fishView.draw(s, dt, this.night);
   }
@@ -410,15 +414,13 @@ export class BoatMode {
     const h = this.hud!;
     const T = (es: string, en: string, secs?: number) => h.toast(tx(es, en), secs);
     switch (e.type) {
-      case 'castBreak':
-        return T('Nudo en las anillas: jig perdido', 'Knot in the guides: jig lost');
       case 'bottom':
         return T('Toca fondo: recoge y da tirones', 'On the bottom: reel and jerk', 1.4);
       case 'bite':
         this.bites++;
         return T('¡Toque!', 'Bite!', 0.9);
       case 'hooked':
-        return e.trash ? T('Algo pesa...', 'Something heavy...') : T('¡Clavado! Recoge dentro de la franja verde', 'Hooked! Reel inside the green band', 2);
+        return e.trash ? T('Algo pesa...', 'Something heavy...') : T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
       case 'missed':
         return T('Ha soltado', 'Missed');
       case 'tooFast':

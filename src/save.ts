@@ -4,8 +4,10 @@ import type { StarliteColor } from './data/tackle';
 import { DEFAULT_LOOK, type AnglerLook } from './render/angler';
 import type { Quality } from './render/world';
 import type { KnowledgeData } from './sim/knowledge';
-import { START_DOBLONES, jigKey, starterBox } from './data/economy';
+import { START_DOBLONES, starterBox } from './data/economy';
 import type { AchState, DailyState, FeatStats } from './features/state';
+import type { Buff, Cookbook, Records } from './features/cooking';
+import { readSave } from './saveMigrate';
 
 export interface Settings {
   music: boolean;
@@ -50,6 +52,14 @@ export interface SaveData {
   fstats?: FeatStats;
   /** Logros: id → 'got' (conseguido) o 'claimed' (recompensa cobrada). */
   achievements?: Record<string, AchState>;
+  /** Recetario del Capitán: receta → veces cocinada, primera vez y mayor pieza. */
+  cookbook?: Cookbook;
+  /** Efecto «barriga llena» activo (uno solo) o null. */
+  buff?: Buff | null;
+  /** Récord personal por especie (y del Kraken). */
+  records?: Records;
+  /** Avisos de una sola vez (invitación del Capitán a Lobo de Mar). */
+  flags?: { proInvite?: boolean };
   /** Cuándo se guardó por última vez (ms). Sirve para decidir entre la partida local y la de la nube. */
   savedAt?: number;
 }
@@ -75,20 +85,7 @@ function defaults(): SaveData {
 export function loadSave(): SaveData {
   const d = defaults();
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return d;
-    const s = JSON.parse(raw) as Partial<SaveData>;
-    return {
-      ...d,
-      ...s,
-      settings: { ...d.settings, ...(s.settings ?? {}) },
-      tackle: { ...d.tackle, ...(s.tackle ?? {}) },
-      look: { ...d.look, ...(s.look ?? {}) },
-      knowledge: s.knowledge ?? {},
-      // Partidas de antes de la caja: la inicial más la jibionera que llevaba montada.
-      box: s.box ?? { ...d.box, ...(s.tackle ? { [jigKey(s.tackle.jigId, s.tackle.colorIdx)]: 2 } : {}) },
-      catches: (s.catches ?? []).map((c) => ({ ...c, time: new Date(c.time) })),
-    };
+    return readSave(localStorage.getItem(SAVE_KEY), d);
   } catch {
     return d;
   }

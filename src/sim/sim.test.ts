@@ -71,7 +71,9 @@ describe('jibionera', () => {
 
   it('un tirón la levanta y con mucho hilo suelto no hace nada', () => {
     const s = session();
-    s.doCast(1);
+    // Potencia 0,69: la misma distancia que antes daba potencia 1 con la starlite colgando lejos
+    // (ese recorte por «starlite mal colocada» ya no existe: ahora siempre está a un palmo).
+    s.doCast(0.69);
     run(s, 4);
     run(s, 6);
     const y0 = s.jig.y;
@@ -89,16 +91,27 @@ describe('jibionera', () => {
     expect(s2.jig.y).toBeGreaterThanOrEqual(0);
   });
 
-  it('con el nudo dentro de las anillas, lanzar puede romper', () => {
-    let breaks = 0;
+  // Antes: «con el nudo dentro de las anillas, lanzar puede romper». Se ha quitado esa mecánica
+  // (diseno-pesca-costa.md §3): la starlite se coloca sola a un palmo y ningún lance revienta.
+  it('la starlite queda sola a un palmo de la puntera y el lance nunca revienta', () => {
     for (let i = 0; i < 200; i++) {
       const s = session(NIGHT, i + 1);
-      s.L = 1.0;
+      expect(s.knotOutside).toBe(true);
+      // En reposo el carrete no mueve la línea (ni recogiendo ni «soltando»).
+      s.setReel(1.5);
+      run(s, 1);
+      s.setReel(-1.5);
+      run(s, 1);
+      expect(s.phase).toBe('idle');
+      expect(s.knotOutside).toBe(true);
+      expect(s.knotToTip).toBeCloseTo(0.35, 5);
+      const ev: SimEvent[] = [];
       s.doCast(1);
-      if (s.phase === 'idle') breaks++;
+      ev.push(...run(s, 0.2));
+      expect(s.phase).toBe('casting');
+      expect(ev.map((e) => e.type)).not.toContain('castBreak');
+      expect(s.lostJigs).toBe(0);
     }
-    expect(breaks).toBeGreaterThan(40);
-    expect(breaks).toBeLessThan(110);
   });
 });
 
@@ -148,13 +161,13 @@ function fishBot(style: 'egging' | 'lento' | 'rapido', seed: number, minutes = 2
           s.setReel(style === 'lento' ? 0.5 : 1.6);
         }
         break;
-      case 'fight': {
-        // Un jugador atento sigue la franja verde del carrete.
-        const b = s.fightZone();
-        s.setReel(b ? (b.lo + b.hi) / 2 : 0.5);
+      case 'fight':
+        // Un jugador atento: suelta cuando el calamar va a arrancar y recoge el resto del tiempo.
+        s.reelHeld = s.fightCue > 0;
+        s.setReel(s.reelHeld ? 1 : 0);
         break;
-      }
       case 'landing':
+        s.reelHeld = false;
         s.land('salabre');
         break;
       case 'result':
@@ -232,24 +245,29 @@ describe('reputación', () => {
 });
 
 describe('pelea', () => {
-  it('al clavar arranca y, con el freno suave, el freno suelta hilo (chicharra)', () => {
+  // La pelea nueva (avisos, mantener/soltar, energía, calidad) se prueba a fondo con bots en fight.test.ts.
+  // Aquí quedan las comprobaciones básicas que ya había, adaptadas al modelo nuevo (ya no hay franja de
+  // velocidad ni se suelta hilo con el carrete).
+  it('al clavar arranca y el freno suelta hilo solo (chicharra)', () => {
     const s = session(NIGHT, 5);
     s.tackle = { ...s.tackle, drag: 0.3 };
     s.doCast(0.9);
     run(s, 8);
     const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG: 400, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
     (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
+    expect(s.fightView!.state).toBe('avisoJet');
     let maxSlip = 0;
-    run(s, 0.6, 1 / 60, (x) => (maxSlip = Math.max(maxSlip, x.dragSlip)));
+    const L0 = s.L;
+    run(s, 1.0, 1 / 60, (x) => (maxSlip = Math.max(maxSlip, x.dragSlip)));
     expect(maxSlip).toBeGreaterThan(0.1);
+    expect(s.L).toBeGreaterThan(L0);
   });
 
-  function fight(weightG: number, reel: number | 'band' | 'sloppy', drag: number, seed: number, opts: { arcade?: boolean; boss?: boolean } = {}) {
+  function fight(weightG: number, how: 'cue' | 'always' | 'never', drag: number, seed: number, opts: { arcade?: boolean; boss?: boolean } = {}) {
     const s = session(NIGHT, seed);
     if (opts.arcade) s.assist = 1;
     s.bossChance = opts.boss ? 1 : 0;
     s.tackle = { ...s.tackle, drag };
-    s.L = 2.3;
     s.doCast(0.9);
     run(s, 8);
     const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
@@ -258,89 +276,98 @@ describe('pelea', () => {
     s.arcade = !!opts.arcade;
     (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
     const ev: string[] = [];
-    let lastT = -9;
-    let sloppy = 0.5;
     let surfT = -1;
     const t0 = s.time;
     run(s, 200, 1 / 60, (x, e) => {
-      const b = x.fightZone();
-      const mid = b ? (b.lo + b.hi) / 2 : 0;
-      // Torpe: reacciona tarde (cambia de velocidad solo cada segundo) y siempre recoge algo.
-      if (reel === 'sloppy') {
-        if (x.time - lastT > 1) ((lastT = x.time), (sloppy = Math.max(0.3, mid)));
-        x.setReel(sloppy);
-      } else x.setReel(reel === 'band' ? mid : reel);
+      x.reelHeld = how === 'always' || (how === 'cue' && x.fightCue > 0);
+      x.setReel(x.reelHeld ? 1 : 0);
       ev.push(...e.map((k) => k.type));
       if (e.some((k) => k.type === 'surface')) surfT = surfT < 0 ? x.time - t0 : surfT;
     });
     return { phase: s.phase, ev, surfT };
   }
 
-  it('siguiendo la franja y con el freno suave se saca incluso uno grande', () => {
-    for (const w of [80, 260, 400, 900]) for (const seed of [1, 2, 3]) expect(fight(w, 'band', 0.5, w + seed).ev).toContain('surface');
+  it('soltando en las arrancadas y recogiendo el resto se saca incluso uno grande', () => {
+    for (const w of [80, 260, 400, 900]) for (const seed of [1, 2, 3]) expect(fight(w, 'cue', 0.5, w + seed).ev).toContain('surface');
   });
 
-  it('en Arcade, aunque se reaccione tarde, se sacan la mayoría', () => {
-    let ok = 0;
-    for (let i = 1; i <= 12; i++) if (fight(300, 'sloppy', 0.5, 40 + i, { arcade: true }).ev.includes('surface')) ok++;
-    expect(ok).toBeGreaterThanOrEqual(9);
-  });
-
-  it('el calamar gigante (jefe) se puede sacar siguiendo la franja, pero cuesta más', () => {
+  it('el calamar gigante (jefe) se puede sacar, pero cuesta mucho más', () => {
     let ok = 0;
     let tBoss = 0;
     let tNormal = 0;
     for (const seed of [1, 2, 3, 4]) {
-      const b = fight(300, 'band', 0.5, seed, { arcade: true, boss: true });
+      const b = fight(300, 'cue', 0.5, seed, { arcade: true, boss: true });
       expect(b.ev).toContain('bossInk');
       if (b.ev.includes('surface')) (ok++, (tBoss += b.surfT));
-      tNormal += fight(300, 'band', 0.5, seed, { arcade: true }).surfT;
+      tNormal += fight(300, 'cue', 0.5, seed, { arcade: true }).surfT;
     }
     expect(ok).toBeGreaterThanOrEqual(3);
     expect(tBoss / ok).toBeGreaterThan((tNormal / 4) * 1.8);
   });
 
-  it('recogiendo rápido sin parar en las arrancadas se rajan (aunque el freno sea suave)', () => {
+  it('recogiendo sin parar en las arrancadas se rajan (aunque el freno sea suave)', () => {
     let tears = 0;
-    for (let i = 1; i <= 10; i++) if (fight(200, 1.5, 0.5, i).ev.includes('tear')) tears++;
+    for (let i = 1; i <= 10; i++) if (fight(200, 'always', 0.3, i).ev.includes('tear')) tears++;
     expect(tears).toBeGreaterThanOrEqual(7);
   });
 
-  it('en una arrancada hay que aflojar, y abrir el freno da más margen', () => {
-    const band = (drag: number) => {
-      const s = session(NIGHT, 3);
-      s.tackle = { ...s.tackle, drag };
-      s.doCast(0.9);
-      run(s, 8);
-      const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG: 300, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
-      (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
-      s.fight!.u = s.fight!.uTarget = -0.15; // se deja traer
-      const calm = s.fightBand()!;
-      s.fight!.u = s.fight!.uTarget = 0.5 + 0.9 * 0.3; // arrancada
-      return { calm, jet: s.fightBand()! };
-    };
-    const tight = band(1.5);
-    const soft = band(0.4);
-    expect(tight.jet.hi).toBeLessThan(tight.calm.hi * 0.5);
-    expect(soft.jet.hi).toBeGreaterThan(tight.jet.hi + 0.2);
-  });
-
-  it('recogiendo muy despacio el hilo se afloja y se suelta', () => {
+  it('con el freno a tope y recogiendo a lo bestia, se rajan o se parte el bajo', () => {
     let lost = 0;
-    for (let i = 1; i <= 10; i++) if (fight(300, 0.15, 0.5, i).ev.includes('unhooked')) lost++;
-    expect(lost).toBeGreaterThanOrEqual(6);
-  });
-
-  it('con el freno a tope y recogiendo a lo bestia, se rajan', () => {
-    let tears = 0;
-    for (let i = 1; i <= 10; i++) if (fight(150, 2.2, 2.5, i).ev.includes('tear')) tears++;
-    expect(tears).toBeGreaterThanOrEqual(5);
+    for (let i = 1; i <= 10; i++) {
+      const ev = fight(150, 'always', 2.5, i).ev;
+      if (ev.includes('tear') || ev.includes('lineBreak')) lost++;
+    }
+    expect(lost).toBeGreaterThanOrEqual(8);
   });
 
   it('sin recoger el hilo se queda flojo y se sueltan', () => {
     let lost = 0;
-    for (let i = 1; i <= 10; i++) if (fight(200, 0, 0.8, i).ev.includes('unhooked')) lost++;
-    expect(lost).toBeGreaterThanOrEqual(6);
+    for (let i = 1; i <= 10; i++) if (fight(200, 'never', 0.8, i).ev.includes('unhooked')) lost++;
+    expect(lost).toBeGreaterThanOrEqual(9);
+  });
+
+  it('con el calamar clavado el tirón no hace nada (ni sube la tensión ni emite fightJerk)', () => {
+    const s = session(NIGHT, 3);
+    s.doCast(0.9);
+    run(s, 8);
+    const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG: 300, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
+    (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
+    const tau = s.tensionN;
+    s.jerk(1);
+    expect(s.tensionN).toBe(tau);
+    expect(run(s, 0.05).map((e) => e.type)).not.toContain('fightJerk');
+  });
+});
+
+describe('sin soltar hilo a mano', () => {
+  it('setReel nunca admite negativos', () => {
+    const s = session();
+    s.setReel(-1);
+    expect(s.reel).toBe(0);
+    s.setReel(-99);
+    expect(s.reel).toBe(0);
+  });
+
+  it('pescando, un carrete «negativo» no saca hilo', () => {
+    const s = session(NIGHT, 2);
+    s.doCast(0.8);
+    run(s, 4);
+    run(s, 3);
+    const L0 = s.L;
+    run(s, 2, 1 / 60, (x) => x.setReel(-1.5));
+    expect(s.L).toBeLessThanOrEqual(L0 + 1e-9);
+  });
+
+  it('ya no existen letOut ni MAX_LET_OUT', async () => {
+    const mod = await import('./fishing');
+    expect((mod as Record<string, unknown>).MAX_LET_OUT).toBeUndefined();
+    expect('letOut' in session()).toBe(false);
+  });
+
+  it('ningún código del juego suelta hilo con el carrete', () => {
+    const files = import.meta.glob(['../input/touch.ts', '../game.ts', './fishing.ts', '../ui/tutorial.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    expect(Object.keys(files)).toHaveLength(4);
+    for (const [f, src] of Object.entries(files)) expect(src, f).not.toMatch(/letOut\(|MAX_LET_OUT|noLetOut|reelArcOut/);
   });
 });
 
@@ -375,7 +402,7 @@ describe('fondo y enroques', () => {
     s.phase = 'fishing';
     s.jig = { x: 38, y: PORT_SPOT.depth(38) };
     s.L = Math.hypot(38 - s.tip.x, s.jig.y - s.tip.y);
-    (s as unknown as { snag: unknown }).snag = { kind: 'roca', x: 38, y: s.jig.y, T: 0, slackTryT: 0 };
+    (s as unknown as { snag: unknown }).snag = { kind: 'roca', x: 38, y: s.jig.y, T: 0, slackTryT: 0, noReelT: 0, fails: 0 };
     const ev: string[] = [];
     run(s, 10, 1 / 60, (x, e) => {
       x.setReel(1);
@@ -383,6 +410,48 @@ describe('fondo y enroques', () => {
     });
     expect(ev).toContain('snagBreak');
     expect(s.lostJigs).toBe(1);
+  });
+
+  it('enrocado, sin recoger 1,2 s el hilo se destensa solo (L +1,5 m) y a veces se suelta', () => {
+    let freed = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const s = session(NIGHT, seed);
+      s.phase = 'fishing';
+      s.jig = { x: 38, y: PORT_SPOT.depth(38) };
+      s.L = Math.hypot(38 - s.tip.x, s.jig.y - s.tip.y);
+      (s as unknown as { snag: unknown }).snag = { kind: 'roca', x: 38, y: s.jig.y, T: 0, slackTryT: 0, noReelT: 0, fails: 0 };
+      const L0 = s.L;
+      const ev = run(s, 1.1, 1 / 60, (x) => x.setReel(0)).map((e) => e.type);
+      expect(s.L).toBe(L0);
+      ev.push(...run(s, 0.2, 1 / 60, (x) => x.setReel(0)).map((e) => e.type));
+      expect(s.L).toBeCloseTo(L0 + 1.5, 5);
+      if (ev.includes('unsnag')) freed++;
+    }
+    expect(freed).toBeGreaterThan(2);
+    expect(freed).toBeLessThan(20);
+  });
+
+  it('en Arcade, a partir del segundo tirón fallido, cada tirón ayuda más', () => {
+    const tries = (arcade: boolean) => {
+      let total = 0;
+      for (let seed = 1; seed <= 40; seed++) {
+        const s = session(NIGHT, seed);
+        s.arcade = arcade;
+        s.phase = 'fishing';
+        s.jig = { x: 38, y: PORT_SPOT.depth(38) };
+        s.L = Math.hypot(38 - s.tip.x, s.jig.y - s.tip.y);
+        (s as unknown as { snag: unknown }).snag = { kind: 'roca', x: 38, y: s.jig.y, T: 0, slackTryT: 0, noReelT: 0, fails: 0 };
+        let n = 0;
+        while (s.snag && n < 40) {
+          s.jerk(0.5);
+          (s.snag as unknown as { T: number } | null) && ((s.snag as unknown as { T: number }).T = 0);
+          n++;
+        }
+        total += n;
+      }
+      return total / 40;
+    };
+    expect(tries(true)).toBeLessThan(tries(false) * 0.6);
   });
 
   it('el fondo se va descubriendo: al principio no se sabe nada', () => {
@@ -437,24 +506,23 @@ describe('cabos y franja de pelea', () => {
     expect(hits).toBeGreaterThanOrEqual(3);
   });
 
-  it('la franja de la barra se mueve: rápido si viene, despacio si arranca', () => {
+  // Antes: «la franja de la barra se mueve». La franja de velocidad desaparece (diseno-pesca-costa.md §2.7):
+  // ahora la pelea pide «soltar» en el aviso y la arrancada y «recoger» en lo demás (fightCue / fightView).
+  it('la pelea pide soltar en el aviso de arrancada y en la arrancada, y recoger cuando viene', () => {
     const s = session(NIGHT, 3);
     s.doCast(0.9);
     run(s, 8);
     const sq = { id: 1, species: 'loligo' as const, x: s.jig.x, y: s.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0, weightG: 300, state: 'follow' as const, interest: 1, stateT: 0, aggression: 1, cooldown: 0, excite: 1, tooFastT: 0 };
     (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, false);
-    const at = (u: number) => {
-      s.fight!.u = s.fight!.uTarget = u;
-      return s.fightZone()!;
-    };
-    const calm = at(-0.15);
-    const coming = at(-0.6);
-    const jet = at(1);
-    expect(calm.lo).toBeGreaterThan(0.1);
-    expect(coming.lo).toBeGreaterThan(calm.lo + 0.2);
-    expect(jet.lo).toBe(0);
-    expect(jet.hi).toBeLessThan(calm.hi);
-    // Siempre es una franja (no toda la barra).
-    for (const z of [calm, coming, jet]) expect(z.hi - z.lo).toBeLessThan(0.45);
+    const seen = new Map<string, number>();
+    run(s, 25, 1 / 60, (x) => {
+      const v = x.fightView;
+      if (!v || x.phase !== 'fight') return;
+      x.reelHeld = x.fightCue > 0;
+      seen.set(v.state, x.fightCue);
+    });
+    expect(seen.get('avisoJet')).toBe(-1);
+    expect(seen.get('arrancada')).toBe(-1);
+    for (const st of ['calma', 'avisoViene', 'viene']) if (seen.has(st)) expect(seen.get(st)).toBe(1);
   });
 });

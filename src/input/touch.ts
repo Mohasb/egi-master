@@ -1,4 +1,3 @@
-import { MAX_LET_OUT } from '../sim/fishing';
 import { tx } from '../i18n';
 
 /** Recorrido del dedo (px) para pasar de parado a la velocidad máxima. */
@@ -8,11 +7,15 @@ const SPEED_PX = 150;
  * Carrete simulado (una mano):
  * - Mantener pulsado: la manivela gira y recoge a la velocidad elegida. Al soltar, se para.
  * - Mientras está pulsado, deslizar arriba/abajo sube o baja esa velocidad (se recuerda para la próxima vez).
- *   Por debajo de cero, suelta hilo (gira al revés).
- * - Freno (solo en modo Realista): deslizador vertical al lado del carrete.
+ * - Nunca gira al revés por el dedo: el hilo solo sale por el freno (automático en la pelea) y entonces
+ *   la bobina gira hacia atrás.
+ * - Freno (solo en Lobo de Mar): deslizador vertical al lado del carrete; en la pelea queda bloqueado.
+ *
+ * Rendimiento: solo escribe en el DOM lo que cambia (transform, dashoffset y textos cacheados).
+ * En la pelea, el anillo, la aguja y el centro los pinta FightHud (fightMode = true).
  */
 export class ReelSpin {
-  /** Velocidad elegida: 0..1 recogiendo, -1..0 soltando hilo. */
+  /** Velocidad elegida: 0..1 (nunca negativa). */
   private set = 0.45;
   private lastPos = 0.45;
   turns = 0;
@@ -22,45 +25,54 @@ export class ReelSpin {
   drag: number;
   onDragChange: ((kg: number) => void) | null = null;
   onDragCommit: (() => void) | null = null;
+  /** Flancos del dedo (para respuesta inmediata: sonido, vibración). */
+  onPress: (() => void) | null = null;
+  onRelease: (() => void) | null = null;
+  /** Pelea: el anillo y el centro los dibuja FightHud. */
+  fightMode = false;
+  /** Pelea: el freno no se toca (solo se ve). */
+  dragLocked = false;
+  /** Hilo que suelta el freno (m/s): la bobina gira al revés. */
+  slip = 0;
   private pressing = false;
   private pointer = -1;
   private y0 = 0;
   private v0 = 0;
-  private band: { lo: number; hi: number } | null = null;
   private el: Record<string, HTMLElement> = {};
-  private spinAngle = 0;
-  /** En la pelea no se suelta hilo con el carrete (lo hace el freno). */
-  noLetOut = false;
+  private spin = 0;
+  private c = { spin: '', needle: '', arc: '', speed: '', state: '', pressing: false, fill: '', knob: '', val: '', slip: false, locked: false };
 
   constructor(private pad: HTMLElement, drag: number) {
     this.drag = drag;
-    for (const id of ['reelSpool', 'reelSpeed', 'reelArc', 'reelArcOut', 'reelNeedle', 'reelState', 'brakeV', 'brakeFill', 'brakeKnob', 'brakeVal'])
+    for (const id of ['reelSpool', 'reelSpeed', 'reelArc', 'reelNeedle', 'reelState', 'brakeV', 'brakeFill', 'brakeKnob', 'brakeVal'])
       this.el[id] = document.getElementById(id)!;
     pad.addEventListener('pointerdown', (e) => {
       pad.setPointerCapture(e.pointerId);
       this.pointer = e.pointerId;
+      const was = this.pressing;
       this.pressing = true;
       this.y0 = e.clientY;
       this.v0 = this.set;
       e.preventDefault();
+      if (!was) this.onPress?.();
     });
     pad.addEventListener('pointermove', (e) => {
       if (!this.pressing || e.pointerId !== this.pointer) return;
-      // Por debajo de cero (soltar hilo) es mucho más sensible: el carrete está abajo y no hay sitio para deslizar.
       const raw = this.v0 + (this.y0 - e.clientY) / SPEED_PX;
-      this.set = Math.max(this.noLetOut ? 0 : -1, Math.min(1, raw < 0 ? raw * 3.5 : raw));
+      this.set = Math.max(0, Math.min(1, raw));
     });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return;
       this.pressing = false;
       this.pointer = -1;
-      // Soltar hilo no se recuerda: la próxima vez vuelve a recoger como antes.
+      // Una velocidad casi nula no se recuerda: la próxima vez vuelve a recoger como antes.
       if (this.set > 0.05) this.lastPos = this.set;
       else this.set = this.lastPos;
+      this.onRelease?.();
     };
     pad.addEventListener('pointerup', end);
     pad.addEventListener('pointercancel', end);
-    // Freno vertical (Realista): arriba más duro.
+    // Freno vertical (Lobo de Mar): arriba más duro.
     const bv = this.el.brakeV;
     const track = bv.querySelector('.bv-track') as HTMLElement;
     let bp = -1;
@@ -74,12 +86,13 @@ export class ReelSpin {
       }
     };
     bv.addEventListener('pointerdown', (e) => {
+      if (this.dragLocked) return;
       bv.setPointerCapture(e.pointerId);
       bp = e.pointerId;
       setFromY(e.clientY);
       e.preventDefault();
     });
-    bv.addEventListener('pointermove', (e) => e.pointerId === bp && setFromY(e.clientY));
+    bv.addEventListener('pointermove', (e) => e.pointerId === bp && !this.dragLocked && setFromY(e.clientY));
     const bEnd = (e: PointerEvent) => {
       if (e.pointerId !== bp) return;
       bp = -1;
@@ -91,8 +104,10 @@ export class ReelSpin {
 
   /** Para el carrete (p. ej. el tutorial no deja recoger todavía). */
   stop() {
+    const was = this.pressing;
     this.pressing = false;
     this.pointer = -1;
+    if (was) this.onRelease?.();
   }
 
   get active(): boolean {
@@ -108,20 +123,26 @@ export class ReelSpin {
     this.drag = Math.max(this.minDrag, Math.min(this.maxDrag, kg));
   }
 
-  /** Muestra u oculta el freno (solo en Realista). */
+  /** Muestra u oculta el freno (solo en Lobo de Mar). */
   set showBrake(v: boolean) {
     this.el.brakeV.classList.toggle('hidden', !v);
     document.body.classList.toggle('with-brake', v);
   }
 
   set slipping(v: boolean) {
+    if (v === this.c.slip) return;
+    this.c.slip = v;
     this.el.brakeV.classList.toggle('slipping', v);
     this.pad.classList.toggle('slipping', v);
   }
 
   private speedFor(v: number): number {
-    if (this.noLetOut && v < 0) return 0;
-    return v >= 0 ? Math.pow(v, 1.3) * this.maxSpeed : v * MAX_LET_OUT;
+    return Math.pow(Math.max(0, v), 1.3) * this.maxSpeed;
+  }
+
+  /** Velocidad elegida normalizada para la pelea en Lobo de Mar (0,3..1). */
+  get setNorm(): number {
+    return Math.max(0.3, Math.min(1, this.set));
   }
 
   get speed(): number {
@@ -133,83 +154,44 @@ export class ReelSpin {
     return this.speedFor(this.set);
   }
 
-  setBand(band: { lo: number; hi: number } | null) {
-    this.band = band;
-  }
-
-  get zone(): -1 | 0 | 1 {
-    if (!this.band) return 0;
-    const sp = this.speed;
-    return sp < this.band.lo - 0.02 ? -1 : sp > this.band.hi + 0.02 ? 1 : 0;
-  }
-
   update(dt: number): number {
     const sp = this.speed;
     this.turns += (sp / 0.75) * dt;
     const E = this.el;
-    // La bobina gira con la manivela (más rápido cuanto más recoges, al revés si suelta).
-    this.spinAngle = (this.turns * 360) % 360;
-    E.reelSpool.style.transform = `rotate(${this.spinAngle}deg)`;
-    // Arco de velocidad: de -soltar (izquierda) a máxima (derecha), 240º.
-    const k = (this.set + 1) / 2;
-    const ang = -120 + k * 240;
-    E.reelNeedle.style.transform = `rotate(${ang}deg)`;
-    E.reelArc.style.strokeDashoffset = `${100 - Math.max(0, this.set) * 100}`;
-    E.reelArcOut.style.strokeDashoffset = `${100 - Math.max(0, -this.set) * 100}`;
-    const shown = this.speedFor(this.set);
-    E.reelSpeed.textContent = Math.abs(shown) < 0.05 ? '0' : (shown < 0 ? '−' : '') + Math.abs(shown).toFixed(1);
-    E.reelState.textContent = this.set < -0.05 ? tx('soltar', 'let out') : this.pressing ? tx('recogiendo', 'reeling') : tx('pulsa', 'hold');
-    this.pad.classList.toggle('pressing', this.pressing);
-    this.pad.classList.toggle('out', this.set < -0.05);
-    const z = this.zone;
-    this.pad.classList.toggle('over', !!this.band && z === 1);
-    this.pad.classList.toggle('under', !!this.band && z === -1);
-    this.pad.classList.toggle('good', !!this.band && z === 0);
+    const c = this.c;
+    // La bobina gira con la manivela (más rápido cuanto más recoges) y al revés si el freno da hilo.
+    this.spin = (this.spin + ((sp / 0.75) * 360 - this.slip * 900) * dt) % 360;
+    const spin = `rotate(${this.spin.toFixed(1)}deg)`;
+    if (spin !== c.spin) E.reelSpool.style.transform = c.spin = spin;
+    if (!this.fightMode) {
+      // Arco de velocidad: de parado (arriba) a máxima (derecha), la mitad derecha del arco de 240º.
+      const needle = `rotate(${(this.set * 120).toFixed(1)}deg)`;
+      if (needle !== c.needle) E.reelNeedle.style.transform = c.needle = needle;
+      const arc = (100 - this.set * 100).toFixed(1);
+      if (arc !== c.arc) E.reelArc.style.strokeDashoffset = c.arc = arc;
+      const shown = this.speedFor(this.set);
+      const t = shown < 0.05 ? '0' : shown.toFixed(1);
+      if (t !== c.speed) E.reelSpeed.textContent = c.speed = t;
+      const st = this.pressing ? tx('recogiendo', 'reeling') : tx('pulsa', 'hold');
+      if (st !== c.state) E.reelState.textContent = c.state = st;
+    } else c.needle = c.arc = c.speed = c.state = '';
+    if (this.pressing !== c.pressing) this.pad.classList.toggle('pressing', (c.pressing = this.pressing));
     // Freno.
     const kb = (this.drag - this.minDrag) / (this.maxDrag - this.minDrag);
-    E.brakeFill.style.height = `${kb * 100}%`;
-    E.brakeKnob.style.bottom = `calc(${kb * 100}% - 9px)`;
-    E.brakeVal.textContent = `${this.drag.toFixed(1)}`;
+    const fill = `scaleY(${kb.toFixed(3)})`;
+    if (fill !== c.fill) {
+      E.brakeFill.style.transform = c.fill = fill;
+      E.brakeKnob.style.bottom = `calc(${kb * 100}% - 9px)`;
+    }
+    const val = this.drag.toFixed(1);
+    if (val !== c.val) E.brakeVal.textContent = c.val = val;
+    if (this.dragLocked !== c.locked) E.brakeV.classList.toggle('locked', (c.locked = this.dragLocked));
     return sp;
   }
-}
 
-/** Barra de pelea arriba: zona buena de recogida que se mueve según tire el calamar, tu velocidad y el agarre. */
-export class FightBar {
-  private root = document.getElementById('fightBar')!;
-  private bandEl = this.root.querySelector('.fb-band') as HTMLElement;
-  private needle = this.root.querySelector('.fb-needle') as HTMLElement;
-  private zeroEl = this.root.querySelector('.fb-zero') as HTMLElement;
-  private holdEl = document.getElementById('fbHold')!;
-  private progEl = document.getElementById('fbProg')!;
-  private txt = document.getElementById('fbTxt')!;
-  private nameEl = document.getElementById('fbName')!;
-  private distEl = document.getElementById('fbDist')!;
-  private show = { lo: 0, hi: 0 };
-
-  constructor(private maxSpeed: number) {}
-
-  update(dt: number, o: { band: { lo: number; hi: number } | null; speed: number; zone: -1 | 0 | 1; hold: number; progress: number; dist: number; name: string; boss: boolean }) {
-    this.root.classList.toggle('hidden', !o.band);
-    if (!o.band) return;
-    const min = 0;
-    const max = this.maxSpeed;
-    const pct = (v: number) => ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100;
-    const kk = 1 - Math.exp(-9 * dt);
-    this.show.lo += (o.band.lo - this.show.lo) * kk;
-    this.show.hi += (o.band.hi - this.show.hi) * kk;
-    this.bandEl.style.left = `${pct(this.show.lo)}%`;
-    this.bandEl.style.width = `${Math.max(6, pct(this.show.hi) - pct(this.show.lo))}%`;
-    this.needle.style.left = `${pct(o.speed)}%`;
-    this.zeroEl.style.left = `${pct(0)}%`;
-    this.holdEl.style.width = `${Math.max(0, o.hold) * 100}%`;
-    this.holdEl.classList.toggle('low', o.hold < 0.35);
-    this.progEl.style.width = `${o.progress * 100}%`;
-    this.root.dataset.zone = o.zone === 1 ? 'over' : o.zone === -1 ? 'under' : 'good';
-    this.root.classList.toggle('boss', o.boss);
-    this.txt.textContent = o.zone === 1 && o.band.lo < 0.02 ? tx('¡Estira! Deja de recoger', 'It is running! Stop reeling') : o.zone === 1 ? tx('¡Más despacio!', 'Slow down!') : o.zone === -1 ? tx('¡Recoge más!', 'Reel faster!') : tx('Bien', 'Good');
-    this.nameEl.textContent = o.name;
-    this.distEl.textContent = `${Math.max(0, o.dist).toFixed(0)} m`;
+  /** Para FightHud: que vuelva a pintar todo al salir de la pelea. */
+  invalidate() {
+    this.c.needle = this.c.arc = this.c.speed = this.c.state = '';
   }
 }
 
@@ -219,19 +201,26 @@ export class SwipeInput {
   onSwipe: ((power: number, angle: number) => void) | null = null;
   /** Mientras se arrastra hacia arriba: ángulo para apuntar (null al soltar). */
   onAim: ((angle: number | null) => void) | null = null;
-  private start: { x: number; y: number; t: number } | null = null;
+  private start: { x: number; y: number; t: number; id: number } | null = null;
 
   constructor(el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => {
-      this.start = { x: e.clientX, y: e.clientY, t: performance.now() };
+      // Captura: aunque el dedo (o el ratón) acabe encima de un rótulo o del bocadillo del capitán,
+      // el gesto termina aquí. Sin esto, un lance que acababa sobre otro elemento no hacía nada.
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* algunos navegadores no dejan capturar en ciertos estados: el gesto sigue valiendo */
+      }
+      this.start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     });
     el.addEventListener('pointermove', (e) => {
-      if (!this.start) return;
+      if (!this.start || e.pointerId !== this.start.id) return;
       const dy = this.start.y - e.clientY;
       if (dy > 25) this.onAim?.(Math.atan2(e.clientX - this.start.x, dy));
     });
-    el.addEventListener('pointerup', (e) => {
-      if (!this.start) return;
+    const up = (e: PointerEvent) => {
+      if (!this.start || e.pointerId !== this.start.id) return;
       this.onAim?.(null);
       const dy = this.start.y - e.clientY;
       const ang = Math.atan2(e.clientX - this.start.x, Math.max(1, dy));
@@ -240,7 +229,9 @@ export class SwipeInput {
       if (dy < 40) return;
       const v = dy / dt; // px/ms
       this.onSwipe?.(Math.min(1, Math.max(0.15, v / 2.2)), ang);
-    });
+    };
+    el.addEventListener('pointerup', up);
+    // Si se pierde la captura sin pointerup (p. ej. el sistema roba el gesto), no se queda colgado.
     el.addEventListener('pointercancel', () => {
       this.start = null;
       this.onAim?.(null);

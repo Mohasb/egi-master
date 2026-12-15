@@ -5,6 +5,7 @@
  */
 import type { Catch } from '../sim/fishing';
 import { SPECIES } from '../data/species';
+import type { RecipeId } from '../data/recipes';
 
 /** Zonas de pesca: el puerto (muelle y espigones), la Cala y la Punta. */
 export type Zone = 'puerto' | 'cala' | 'punta';
@@ -42,6 +43,8 @@ export interface DailyState {
   streak: number;
   /** Último día en que se abrió el cofre. */
   lastChest?: string;
+  /** Plato del día que pide el Capitán (src/features/cooking.ts). */
+  dish?: { day: string; recipe: RecipeId; done: boolean };
 }
 
 /** Contadores de toda la partida que no se pueden sacar de save.catches. */
@@ -65,6 +68,8 @@ export interface FeatSave {
   daily?: DailyState;
   fstats?: FeatStats;
   achievements?: Record<string, AchState>;
+  /** Recetario del Capitán (src/features/cooking.ts). */
+  cookbook?: Partial<Record<RecipeId, { n: number }>>;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -160,8 +165,19 @@ export function observe(s: FeatSave, prev: Snap, now = new Date()): { snap: Snap
     if (!st.zones.includes(zone)) st.zones.push(zone);
     changed = true;
   }
-  // Solo se deduce si se soltó cuando hay una única captura nueva (si no, no sabemos a cuál toca).
-  if (fresh.length === 1 && snap.n === prev.n + 1) {
+  // Capturas que traen su destino (ficha de tres opciones): se cuenta directamente.
+  const withFate = fresh.filter((c) => (c as { fate?: string }).fate !== undefined);
+  for (const c of withFate) {
+    if ((c as { fate?: string }).fate !== 'release') continue;
+    d.prog.released++;
+    st.released++;
+    if (isSmall(c)) {
+      d.prog.releasedSmall++;
+      st.releasedSmall++;
+    }
+  }
+  // Partidas viejas (sin destino): solo se deduce si se soltó cuando hay una única captura nueva.
+  if (!withFate.length && fresh.length === 1 && snap.n === prev.n + 1) {
     const dRep = snap.rep - prev.rep;
     const dCoins = snap.coins - prev.coins;
     // Reputación al 100: soltar no sube nada, pero tampoco se cobra (quedársela da doblones o baja la reputación).

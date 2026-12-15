@@ -26,16 +26,37 @@ export function starterBox(): Record<string, number> {
   };
 }
 
+/** Modo de juego (misma clave que settings.mode). Copia local para no importar save.ts (motor 3D). */
+export type EcoMode = 'arcade' | 'realista';
+export type Stars = 1 | 2 | 3;
+
+/** Lobo de Mar (realista) paga más: ×1,5 doblones en la lonja y ×1,5 de reputación al soltar. */
+export const MODE_MUL: Record<EcoMode, { coins: number; rep: number }> = { arcade: { coins: 1, rep: 1 }, realista: { coins: 1.5, rep: 1.5 } };
+/** Multiplicador de lonja por estrellas de calidad. */
+export const QUALITY_MUL: Record<Stars, number> = { 1: 0.7, 2: 1.0, 3: 1.25 };
+/** Combo de sueltas perfectas: +5 % por punto, hasta +25 %. */
+export const comboMul = (combo: number) => 1 + Math.min(0.25, 0.05 * Math.max(0, combo));
+
+/** Estrellas: 3 = limpia (nunca rojo ni flojo, sin brazo roto); 2 = normal; 1 = brazo arrancado. */
+export function catchQuality(c: { torn?: boolean; clean?: boolean }): Stars {
+  return c.torn ? 1 : c.clean ? 3 : 2;
+}
+
 /**
- * Doblones por una captura: quedársela es venderla en la lonja (más cuanto más pesa).
+ * Doblones por una captura vendida en la lonja (más cuanto más pesa), por modo, estrellas y combo.
  * Soltarla no da doblones, da reputación (y la reputación abarata la tienda).
- * Uno pequeño no se puede vender: quedárselo no da nada y cuesta reputación.
+ * Uno pequeño o ilegal no se puede vender: 0.
  */
-export function catchReward(weightG: number, keep: boolean, small: boolean, boss = false): number {
-  if (!keep) return 0;
-  if (boss) return 300;
-  if (small) return 0;
-  return Math.round(8 + Math.min(70, weightG / 10));
+export function catchReward(
+  weightG: number,
+  keep: boolean,
+  small: boolean,
+  boss = false,
+  o: { mode?: EcoMode; quality?: Stars; combo?: number } = {},
+): number {
+  if (!keep || small) return 0;
+  const base = boss ? 300 : 8 + Math.min(70, weightG / 10);
+  return Math.round(base * MODE_MUL[o.mode ?? 'arcade'].coins * QUALITY_MUL[o.quality ?? 2] * comboMul(o.combo ?? 0));
 }
 
 /** Descuento (o recargo) de la tienda según la reputación: en el puerto todos se conocen. */

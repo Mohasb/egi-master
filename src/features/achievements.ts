@@ -19,6 +19,8 @@ export interface Achievement {
   value: (s: FeatSave) => number;
 }
 
+/** Recetas distintas cocinadas. */
+const cooked = (s: FeatSave) => Object.values(s.cookbook ?? {}).filter((e) => e && e.n > 0).length;
 const fish = (s: FeatSave) => s.catches.filter((c) => !c.trash);
 /** Calamares: los de la lista de capturas o el contador del vigía, lo que sea mayor (la lista se recorta a 300). */
 const squidCount = (s: FeatSave) => Math.max(s.catches.filter(isSquid).length, s.fstats?.squid ?? 0);
@@ -35,6 +37,9 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'legend', t: ['Leyenda del muelle', 'Legend of the quay'], d: ['Llega a 85 de reputación', 'Reach 85 reputation'], goal: 85, reward: 400, tier: 'gold', emblem: 'star', value: (s) => s.reputation },
   { id: 'zones', t: ['Trotacostas', 'Coast roamer'], d: ['Saca algo en los 3 sitios', 'Land something at all 3 spots'], goal: ZONES.length, reward: 200, tier: 'silver', emblem: 'map', value: (s) => s.fstats?.zones.length ?? 0 },
   { id: 'night20', t: ['Búho del muelle', 'Quay owl'], d: ['20 capturas de noche', '20 catches at night'], goal: 20, reward: 150, tier: 'bronze', emblem: 'moon', value: (s) => fish(s).filter(isNight).length },
+  { id: 'chef1', t: ['Primera receta', 'First recipe'], d: ['Cocina un plato del recetario del Capitán', "Cook a dish from the Captain's recipe book"], goal: 1, reward: 80, tier: 'bronze', emblem: 'book', value: (s) => cooked(s) },
+  { id: 'cookbook', t: ['Recetario completo', 'Full recipe book'], d: ['Las 9 recetas del Capitán', "All 9 of the Captain's recipes"], goal: 9, reward: 600, tier: 'gold', emblem: 'book', value: (s) => cooked(s) },
+  { id: 'krakenChef', t: ['Cocinero del Kraken', 'Kraken chef'], d: ['Cocina el Kraken a la gallega', 'Cook the Kraken Galician style'], goal: 1, reward: 300, tier: 'gold', emblem: 'kraken', value: (s) => (s.cookbook?.kraken ? 1 : 0) },
   { id: 'species', t: ['Naturalista', 'Naturalist'], d: ['Calamar y chipirón en el cuaderno', 'Squid and little squid in the log'], goal: 2, reward: 100, tier: 'bronze', emblem: 'book', value: (s) => new Set(fish(s).filter(isSquid).map((c) => c.species)).size },
 ];
 

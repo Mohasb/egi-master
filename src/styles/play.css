@@ -258,3 +258,738 @@
     border-left: 2px solid var(--ink);
   }
 }
+
+/* ================================================ PELEA (WP2)
+   Anillo de tensión en el carrete, cabecera con la silueta del calamar, rótulo de acción, combo.
+   Rendimiento (iPhone): lo que se anima es transform u opacity; nada de filter ni box-shadow animados. */
+#hud {
+  --t-slack: #7fb2e0;
+  --t-good: #3ddc97;
+  --t-sweet: #ffcf3f;
+  --t-red: #ff4d6d;
+  --t-come: #4db8ff;
+}
+
+/* ---------------------------------------------- anillo del carrete */
+#reel .rz,
+#reel .arc-tau,
+#reel .arc-spd,
+#reel .warn-ring {
+  display: none;
+}
+#reel.fight .arc-in {
+  display: none;
+}
+#reel.fight .rz,
+#reel.fight .arc-tau,
+#reel.fight .warn-ring {
+  display: inline;
+}
+#reel.fight.lobo .arc-spd {
+  display: inline;
+}
+#reel .rz path {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: butt;
+  opacity: 0.42;
+}
+#reel .rz .rz-slack { stroke: var(--t-slack); opacity: 0.32; }
+#reel .rz .rz-good { stroke: var(--t-good); }
+#reel .rz .rz-sweet { stroke: var(--t-sweet); stroke-width: 9; opacity: 0.6; }
+#reel .rz .rz-red { stroke: var(--t-red); opacity: 0.5; }
+#reel .arc-tau {
+  fill: none;
+  stroke: var(--t-good);
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke 0.12s;
+}
+#reel[data-z='slack'] .arc-tau { stroke: var(--t-slack); }
+#reel[data-z='sweet'] .arc-tau { stroke: var(--t-sweet); }
+#reel[data-z='red'] .arc-tau { stroke: var(--t-red); }
+#reel.tired .arc-tau { stroke: var(--t-sweet); }
+#reel .arc-spd {
+  fill: none;
+  stroke: #9fe3ff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0.85;
+}
+/* Cuenta atrás del aviso alrededor del carrete: dorada = ventana de la suelta perfecta. */
+#reel .warn-ring {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+#reel .warn-ring.on { opacity: 1; }
+#reel .warn-ring.jet { stroke: var(--t-red); }
+#reel .warn-ring.come { stroke: var(--t-come); }
+#reel .warn-ring.gold { stroke: var(--t-sweet); stroke-width: 5.5; }
+#reel.fight #reelNeedle {
+  fill: #fff;
+}
+/* Centro: metros grandes y qué hacer debajo. */
+#reel.fight .reel-center {
+  width: 58px;
+  height: 58px;
+  border-width: 2px;
+  border-color: var(--t-good);
+  transition: border-color 0.12s;
+}
+#reel.fight .reel-center b {
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+#reel.fight .reel-center small {
+  font-size: 0.52rem;
+  color: #fff;
+  white-space: nowrap;
+}
+#reel.fight[data-z='slack'] .reel-center { border-color: var(--t-slack); }
+#reel.fight[data-z='sweet'] .reel-center { border-color: var(--t-sweet); }
+#reel.fight[data-z='red'] .reel-center { border-color: var(--t-red); }
+#reel.fight[data-z='red'] .reel-center small { color: #ffb3c0; }
+#reel.fight[data-z='sweet'] .reel-center small { color: #ffe39a; }
+/* Latido del aviso por fuera del carrete (2 latidos). */
+#reel::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 4px solid transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+#reel.warn-jet::after {
+  border-color: var(--t-red);
+  animation: warnBeat 0.3s ease-out 3;
+}
+#reel.warn-come::after {
+  border-color: var(--t-come);
+  animation: warnBeat 0.3s ease-out 2;
+}
+#reel.tired::after {
+  border-color: var(--t-sweet);
+  animation: warnBeat 0.9s ease-out infinite;
+}
+@keyframes warnBeat {
+  0% { opacity: 0; transform: scale(0.94); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.1); }
+}
+/* En la pelea el borde del carrete no compite con los colores del anillo. */
+#reel.fight.pressing {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 0 0 3px rgba(255, 255, 255, 0.55);
+}
+/* Red de seguridad (cámara lenta): destello blanco. */
+#reel::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+#reel.rescue::before {
+  animation: rescueFlash 0.2s linear infinite alternate;
+}
+@keyframes rescueFlash {
+  from { opacity: 0.15; }
+  to { opacity: 0.9; }
+}
+
+/* Combo encima del carrete y «¡Perfecto!». */
+#fightCombo {
+  position: absolute;
+  top: -14px;
+  left: -10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 9px 3px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffe08a, #f2b33d 60%, #c98a1c);
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+  color: #2a1606;
+  pointer-events: none;
+  line-height: 1;
+}
+#fightCombo small {
+  font-size: 0.45rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+#fightCombo b {
+  font-size: 1rem;
+  font-weight: 900;
+}
+body.zurdo #fightCombo {
+  left: auto;
+  right: -10px;
+}
+#fightPop {
+  position: absolute;
+  right: -2px;
+  transform-origin: 100% 100%;
+  bottom: calc(100% + 16px);
+  z-index: 3;
+  white-space: nowrap;
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: var(--t-sweet);
+  -webkit-text-stroke: 1.5px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--ink);
+  pointer-events: none;
+  opacity: 0;
+}
+body.zurdo #fightPop {
+  right: auto;
+  left: -2px;
+}
+#fightPop.bad {
+  color: #ff8095;
+}
+/* En la pelea (Lobo de Mar) el freno se ve pero no se toca. */
+#brakeFill {
+  top: 0;
+  transform-origin: 50% 100%;
+}
+#brakeV.locked {
+  opacity: 0.6;
+}
+#brakeV.locked .bv-track {
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0 4px, rgba(255, 255, 255, 0.04) 4px 8px);
+}
+body:not(.lobo) .rl-spd {
+  display: none;
+}
+
+/* ---------------------------------------------- cabecera de pelea */
+#fightBar {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: calc(10px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(calc(100vw - 20px), 340px);
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 9px 6px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(20, 42, 64, 0.95), rgba(7, 16, 26, 0.95));
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1.5px rgba(242, 179, 61, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: #fff;
+  pointer-events: none;
+  overflow: hidden;
+}
+#fightBar.hidden {
+  display: none;
+}
+.fh-sq {
+  position: relative;
+  height: 48px;
+  border-radius: 11px;
+  background: radial-gradient(ellipse at 50% 40%, #1d4f73, #0a2234 75%);
+  border: 1.5px solid rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.fh-pose {
+  position: absolute;
+  inset: 5px 6px;
+  transition: transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1);
+  --sq: #f4c7a4;
+}
+.fh-pose svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.fh-body,
+.fh-head,
+.fh-fin {
+  fill: var(--sq);
+  stroke: rgba(5, 7, 13, 0.75);
+  stroke-width: 1.2;
+  transition: fill 0.12s;
+}
+.fh-fin {
+  opacity: 0.85;
+}
+.fh-arms {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  transition: transform 0.15s;
+}
+.fh-arms path {
+  fill: none;
+  stroke: var(--sq);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  transition: stroke 0.12s;
+}
+.fh-arms .fh-tent {
+  stroke-width: 1.5;
+}
+.fh-eye {
+  fill: #fff;
+}
+.fh-pupil {
+  fill: #05070d;
+}
+/* Poses (las cambia FightHud por clase). */
+#fightBar.pose-relax .fh-pose {
+  animation: fhBob 2.2s ease-in-out infinite;
+}
+@keyframes fhBob {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-2px, -1.5px); }
+}
+/* Se encoge: va a salir disparado. */
+#fightBar.pose-crouch .fh-pose {
+  --sq: #ff5c72;
+  transform: translateX(-3px) scale(1.08, 0.66);
+}
+#fightBar.pose-crouch .fh-pose svg {
+  animation: fhBlink 0.16s steps(2, jump-none) infinite alternate;
+}
+#fightBar.pose-crouch .fh-arms {
+  transform: scaleX(0.55);
+}
+@keyframes fhBlink {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+/* Arrancada: chorro, sale disparado hacia fuera. */
+#fightBar.pose-jet .fh-pose {
+  --sq: #ff9b84;
+  transform: translateX(9px) scale(1.2, 0.8);
+}
+#fightBar.pose-jet .fh-arms {
+  transform: scaleX(1.25);
+}
+/* Se gira hacia ti. */
+#fightBar.pose-turn .fh-pose {
+  --sq: #63c3ff;
+  transform: scaleX(-1);
+}
+#fightBar.pose-turn .fh-pose svg {
+  animation: fhBlink 0.2s steps(2, jump-none) infinite alternate;
+}
+#fightBar.pose-come .fh-pose {
+  --sq: #9fd8ff;
+  transform: scaleX(-1) translateX(6px);
+}
+/* Agotado: pálido y lacio. */
+#fightBar.pose-tired .fh-pose {
+  --sq: #e3d9cc;
+  transform: rotate(13deg) translateY(3px) scale(0.94);
+}
+#fightBar.pose-tired .fh-arms {
+  transform: scaleX(0.9) rotate(-10deg);
+}
+#fightBar.pose-trash .fh-pose {
+  --sq: #8b8f86;
+}
+#fightBar.boss .fh-pose {
+  --sq: #b784ff;
+}
+#fightBar.boss.pose-crouch .fh-pose { --sq: #ff5c9a; }
+#fightBar.boss.pose-turn .fh-pose,
+#fightBar.boss.pose-come .fh-pose { --sq: #7fb0ff; }
+#fightBar.boss .fh-pose svg {
+  transform: scale(1.16);
+}
+#fightBar.torn .fh-arm-x {
+  display: none;
+}
+/* Chorro de agua (arrancada). */
+.fh-jet {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 20px;
+  height: 14px;
+  margin-top: -7px;
+  opacity: 0;
+}
+.fh-jet b {
+  position: absolute;
+  left: 0;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(220, 245, 255, 0.9);
+}
+.fh-jet b:nth-child(1) { top: 1px; }
+.fh-jet b:nth-child(2) { top: 6px; left: 3px; }
+.fh-jet b:nth-child(3) { top: 11px; }
+#fightBar.pose-jet .fh-jet {
+  opacity: 1;
+}
+#fightBar.pose-jet .fh-jet b {
+  animation: fhJet 0.28s linear infinite;
+}
+#fightBar.pose-jet .fh-jet b:nth-child(2) { animation-delay: 0.09s; }
+#fightBar.pose-jet .fh-jet b:nth-child(3) { animation-delay: 0.18s; }
+@keyframes fhJet {
+  from { transform: translateX(8px); opacity: 1; }
+  to { transform: translateX(-8px); opacity: 0; }
+}
+/* Brazo que sale volando. */
+.fh-armfly {
+  position: absolute;
+  left: 12px;
+  top: 21px;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ff8a9b;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Tinta del Kraken: la silueta no se ve (solo quedan sonido y vibración). */
+.fh-inkblot {
+  position: absolute;
+  inset: -6px;
+  background: radial-gradient(circle at 45% 50%, #06030a 0%, #120820 45%, rgba(20, 8, 30, 0.85) 75%);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+#fightBar.inked .fh-inkblot {
+  opacity: 0.96;
+}
+.fh-main {
+  min-width: 0;
+}
+.fh-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fh-row #fbName {
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+}
+#fhEst {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--amber);
+}
+.fh-row #fbDist {
+  margin-left: auto;
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  font-variant-numeric: tabular-nums;
+}
+#fightBar.boss #fbName {
+  color: #d9b8ff;
+}
+.fh-meters {
+  margin-top: 3px;
+  gap: 5px;
+}
+.fh-lbl {
+  font-size: 0.5rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+#fhEnL.tired {
+  color: var(--t-sweet);
+  animation: fhBlink 0.3s steps(2, jump-none) infinite alternate;
+}
+.fh-en {
+  display: flex;
+  gap: 2px;
+  margin-right: 4px;
+}
+.fh-en i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+}
+.fh-en i.on { background: #ff9a5a; }
+.fh-en i.on.mid { background: #ffcf3f; }
+.fh-en i.on.low { background: #ff4d6d; }
+.fh-hold {
+  flex: 1;
+  height: 8px;
+  min-width: 40px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+#fbHold {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #2fb07c, #7ef0a0);
+  transition: transform 0.15s;
+}
+#fbHold.mid { background: linear-gradient(90deg, #d99a1c, #ffd166); }
+#fbHold.low {
+  background: #ff4d6d;
+  animation: fhBlink 0.25s steps(2, jump-none) infinite alternate;
+}
+.fh-prog {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+#fbProg {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: var(--amber);
+}
+#fightBar.boss {
+  background: linear-gradient(180deg, rgba(60, 16, 70, 0.96), rgba(16, 5, 20, 0.96));
+  box-shadow: inset 0 0 0 1.5px rgba(255, 77, 109, 0.7), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+#fightBar.fury::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  border: 2px solid var(--t-red);
+  animation: warnBeat 0.7s ease-out infinite;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------- rótulo de acción */
+#fightCue {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  text-align: center;
+  --cc: var(--t-red);
+}
+#fightCue.hidden {
+  display: none;
+}
+#fightCue b {
+  display: block;
+  font-size: clamp(2.3rem, 12vw, 3.4rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #fff;
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 var(--ink), 0 0 26px var(--cc);
+}
+#fightCue small {
+  padding: 3px 12px 4px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--cc);
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+}
+#fightCue.cue-jet b {
+  color: #ffe3e8;
+  animation: cueThrob 0.22s ease-in-out infinite alternate;
+}
+#fightCue.cue-come {
+  --cc: var(--t-come);
+}
+#fightCue.cue-come b {
+  color: #e3f4ff;
+}
+#fightCue.cue-tired {
+  --cc: #e0a21c;
+}
+#fightCue.cue-tired b {
+  color: #ffe9a8;
+  font-size: clamp(1.6rem, 8vw, 2.6rem);
+}
+@keyframes cueThrob {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+/* Nube de tinta: mientras dura, la pantalla se oscurece un 40 %. */
+#inkFx.hold {
+  opacity: 0.4;
+  transition: opacity 0.3s;
+}
+
+/* ---------------------------------------------- picada: anillo que se cierra (clavada perfecta) */
+#hud #strikeHint {
+  z-index: 31;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  animation: none;
+  transform: translate(-50%, -50%);
+}
+#hud #strikeHint.hidden {
+  display: none;
+}
+.sh-target {
+  position: relative;
+  z-index: 0;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  background: radial-gradient(circle, rgba(255, 138, 61, 0.45), rgba(255, 138, 61, 0.1) 70%);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.sh-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: #fff;
+}
+.sh-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 5px solid var(--amber);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+#strikeHint.late .sh-ring {
+  display: none;
+}
+#strikeHint.late .sh-target {
+  animation: strikeBeat 0.45s ease-in-out infinite alternate;
+}
+@keyframes strikeBeat {
+  from { transform: scale(1); }
+  to { transform: scale(1.1); }
+}
+.sh-txt {
+  position: relative;
+  z-index: 2; /* por encima del aro que se cierra */
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 138, 61, 0.95);
+  border: 2px solid var(--ink);
+  font-weight: 900;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+}
+#strikeHint:not(.late) .sh-txt {
+  background: linear-gradient(180deg, #ffd56a, #f2b33d);
+  color: #2a1606;
+}
+
+/* Sacarlo: en Grumete, la opción aconsejada resalta. */
+#hud #btnPulso.rec,
+#hud #btnSalabre.rec {
+  box-shadow: 0 0 0 3px var(--amber), 0 4px 0 var(--ink);
+}
+
+/* ---------------------------------------------- horizontal: cabecera arriba a la izquierda, rótulo cerca del pulgar */
+@media (orientation: landscape) {
+  #fightBar {
+    left: calc(10px + var(--safe-l));
+    transform: none;
+    width: min(320px, 42vw);
+  }
+  body.zurdo #fightBar {
+    left: auto;
+    right: calc(10px + var(--safe-r));
+  }
+  #fightCue {
+    left: 56%;
+    top: 50%;
+  }
+  body.zurdo #fightCue {
+    left: 44%;
+  }
+  #fightCue b {
+    font-size: clamp(2rem, 7vh, 3rem);
+  }
+  #hud #strikeHint {
+    top: 36%;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #fightBar {
+    top: calc(6px + var(--safe-t));
+    padding-top: 4px;
+    padding-bottom: 8px;
+  }
+  #fightCue b {
+    font-size: 2.3rem;
+  }
+  .sh-target {
+    width: 66px;
+    height: 66px;
+  }
+}
+
+/* ---------------------------------------------- huecos de los controles: no se comen el gesto de lanzar
+   (#controls > * recibía toques en todo su rectángulo; en Lobo de Mar, con el freno, la columna mide
+   200 px y un lance que empezaba encima del carrete no hacía nada). Solo los controles reales reciben toques. */
+#hud #controls > #reelWrap,
+#hud #controls > #actions,
+#hud #reelWrap .reel-row {
+  pointer-events: none;
+}
+#hud #reelWrap > #btnSide,
+#hud #reelWrap .reel-row > #brakeV,
+#hud #reelWrap .reel-row > #reel,
+#hud #actions > button {
+  pointer-events: auto;
+}

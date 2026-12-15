@@ -190,7 +190,8 @@ function showSetup() {
   const scr = $('setup');
   const go = $('setupGo') as HTMLButtonElement;
   $('setupCaptain').innerHTML = CAPTAIN;
-  const picked: Record<string, string | undefined> = {};
+  // Grumete (arcade) viene elegido por defecto; el resto hay que elegirlo.
+  const picked: Record<string, string | undefined> = { mode: 'arcade' };
   const ready = () => (go.disabled = !(picked.controls && picked.hand && picked.mode));
   scr.querySelectorAll<HTMLElement>('[data-choice]').forEach((row) =>
     row.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>

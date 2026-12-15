@@ -7,6 +7,8 @@ import { COIN, ICON } from '../ui/icons';
 import { writeSave, type SaveData } from '../save';
 import { DEFAULT_LOOK, type AnglerLook } from '../render/angler';
 import { ensureDay, nextMidnight } from './state';
+import { ensureDish } from './cooking';
+import { RECIPE, recipeArt } from '../data/recipes';
 import { STREAK_DAYS, STREAK_REWARD, CHEST_REWARD, chestReward, claimChest, claimTask, dailyTasks, taskComplete, taskDone, type DailyTask } from './daily';
 import { claimAchievement, syncAchievements, type Emblem, type Tier } from './achievements';
 
@@ -90,6 +92,12 @@ export function dailyHtml(save: SaveData, now = new Date()): string {
   return `
     <div class="ft-renew">${ICON.clock}<span>${tx('Se renuevan en', 'New ones in')}</span><b data-until="${nextMidnight(now)}">--:--:--</b>${devTag()}</div>
     <div class="ft-list">${rows}</div>
+    ${(() => {
+      // Plato del día (WP3): lo pide el Capitán; se cocina desde la ficha de captura y paga el doble de la lonja.
+      const dish = ensureDish(save, now);
+      const r = RECIPE[dish.recipe];
+      return `<div class="ft-card ft-task ${dish.done ? 'done claimed' : ''}"><span class="ft-tic2">${dish.done ? CHECK : recipeArt(r)}</span><span class="ft-rt"><b>${tx('Plato del día', 'Dish of the day')}: ${r.name}</b><small>${r.text} · ${tx('cocínalo desde la ficha: paga el doble de la lonja y +2 de reputación', 'cook it from the catch card: pays double the market and +2 reputation')}</small></span>${dish.done ? `<span class="ft-paid">${CHECK}<small>${tx('Servido', 'Served')}</small></span>` : `<span class="ft-rv">×2</span>`}</div>`;
+    })()}
     <div class="ft-card ft-chest ${chestReady ? 'ready' : ''} ${d.chest ? 'claimed' : ''}"><span class="ft-chestic">${d.chest ? ICON.gift : ICON.chest}</span><span class="ft-rt"><b>${tx('Cofre del día', 'Daily chest')}</b><small>${tx('Cobra los 3 encargos', 'Claim all 3 jobs')} · ${done}/3</small>${bar(done / 3)}</span>${chestSide}</div>
     <div class="ft-card ft-streak"><b>${tx('Racha', 'Streak')}: ${streak} ${streak === 1 ? tx('día', 'day') : tx('días', 'days')}</b>
       <div class="ft-dots">${Array.from({ length: STREAK_DAYS }, (_, i) => `<i class="${i < inCycle ? 'on' : ''} ${i === STREAK_DAYS - 1 ? 'big' : ''}">${i === STREAK_DAYS - 1 ? ICON.gift : i + 1}</i>`).join('')}</div>

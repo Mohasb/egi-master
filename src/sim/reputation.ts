@@ -1,14 +1,23 @@
 import { SPECIES } from '../data/species';
 import type { Catch } from './fishing';
 import { tx } from '../i18n';
+import { MODE_MUL, type EcoMode } from '../data/economy';
 
 export interface RepChange {
   delta: number;
   reason: string;
 }
 
-/** Valoración de quedarse o soltar una captura. */
-export function judgeCatch(c: Catch, keep: boolean): RepChange {
+/**
+ * Valoración de quedarse o soltar una captura. En Lobo de Mar los deltas positivos (soltar) se
+ * multiplican por MODE_MUL.rep; las penalizaciones no, para no castigar el doble al experto.
+ */
+export function judgeCatch(c: Catch, keep: boolean, mode: EcoMode = 'arcade'): RepChange {
+  const r = judgeRaw(c, keep);
+  return r.delta > 0 ? { ...r, delta: Math.round(r.delta * MODE_MUL[mode].rep) } : r;
+}
+
+function judgeRaw(c: Catch, keep: boolean): RepChange {
   const sp = SPECIES[c.species];
   const illegal = sp.legal.kind === 'weight' && sp.legal.value !== undefined && c.weightG < sp.legal.value;
   const small = c.weightG < sp.goodPracticeMinG;

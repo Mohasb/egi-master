@@ -69,12 +69,35 @@
         <div class="row"><button id="timeCancel" class="small ghost" data-en="Cancel">Cancelar</button><button id="timeOk" class="small" data-en="Skip 1 h">Pasar 1 h</button></div>
       </div>
       <div id="status"></div>
-      <div id="fightBar" class="hidden" data-zone="good">
-        <div class="fb-head"><b id="fbName">Calamar</b><span class="fb-hold-l" data-en="grip">agarre</span><div class="fb-hold"><i id="fbHold"></i></div><span id="fbDist">0 m</span></div>
-        <div class="fb-track"><div class="fb-band"></div><div class="fb-zero"></div><div class="fb-needle"></div></div>
-        <div class="fb-foot"><span data-en="stop">parar</span><b id="fbTxt">Bien</b><span data-en="fast">rápido</span></div>
-        <div class="fb-prog"><i id="fbProg"></i></div>
+      <!-- Pelea: cabecera pequeña (silueta del calamar con sus avisos, metros, energía y agarre). -->
+      <div id="fightBar" class="hidden">
+        <div class="fh-sq" id="fhSq" aria-hidden="true">
+          <div class="fh-pose">
+            <svg viewBox="0 0 72 36">
+              <g class="fh-arms">
+                <path d="M19 14 Q11 9 3 10" /><path d="M19 16 Q10 14 2 15" /><path class="fh-arm-x" d="M19 20 Q10 22 2 21" /><path d="M19 22 Q11 27 3 26" />
+                <path class="fh-tent" d="M19 18 Q8 18 0 13" />
+              </g>
+              <path class="fh-fin" d="M52 18 L64 4 L71 18 L64 32 Z" />
+              <path class="fh-body" d="M24 11 Q46 6 62 14 Q67 18 62 22 Q46 30 24 25 Z" />
+              <ellipse class="fh-head" cx="22" cy="18" rx="6.5" ry="6" />
+              <circle class="fh-eye" cx="21" cy="16.5" r="2.6" /><circle class="fh-pupil" cx="20.4" cy="16.5" r="1.2" />
+            </svg>
+          </div>
+          <i class="fh-jet"><b></b><b></b><b></b></i>
+          <i class="fh-inkblot"></i>
+        </div>
+        <div class="fh-main">
+          <div class="fh-row"><b id="fbName">Calamar</b><small id="fhEst"></small><span id="fbDist">0 m</span></div>
+          <div class="fh-row fh-meters">
+            <span class="fh-lbl" id="fhEnL" data-en="energy">energía</span><span class="fh-en" id="fhEn"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="fh-lbl" data-en="grip">agarre</span><span class="fh-hold"><i id="fbHold"></i></span>
+          </div>
+        </div>
+        <div class="fh-prog"><i id="fbProg"></i></div>
       </div>
+      <!-- Rótulo de acción (Grumete y red de seguridad). -->
+      <div id="fightCue" class="hidden" aria-live="assertive"><b id="fightCueTxt"></b><small id="fightCueSub"></small></div>
       <div id="bossBanner" class="hidden"><small data-en="Legendary catch">Captura legendaria</small><b data-en="GIANT SQUID!">¡CALAMAR GIGANTE!</b></div>
       <div id="inkFx"></div>
       <div id="toasts"></div>
@@ -115,9 +138,18 @@
             </div>
             <div id="reel">
               <svg viewBox="0 0 140 140" aria-hidden="true">
+                <circle id="reelWarnRing" class="warn-ring" cx="70" cy="70" r="68.5" pathLength="100" transform="rotate(-90 70 70)" />
                 <path class="arc-bg" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                <g class="rz">
+                  <path id="rzSlack" class="rz-slack" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                  <path id="rzGood1" class="rz-good" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                  <path id="rzSweet" class="rz-sweet" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                  <path id="rzGood2" class="rz-good" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                  <path id="rzRed" class="rz-red" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
+                </g>
+                <path id="reelTau" class="arc-tau" pathLength="100" d="M16.3 101 A62 62 0 1 1 123.7 101" />
                 <path id="reelArc" class="arc-in" pathLength="100" d="M70 8 A62 62 0 0 1 123.7 101" />
-                <path id="reelArcOut" class="arc-out" pathLength="100" d="M70 8 A62 62 0 0 0 16.3 101" />
+                <path id="reelSpd" class="arc-spd" pathLength="100" d="M24.1 96.5 A53 53 0 1 1 115.9 96.5" />
                 <g id="reelNeedle"><path d="M70 2 L75 13 L65 13 Z" /></g>
                 <g id="reelSpool">
                   <circle class="sp-rim" cx="70" cy="70" r="46" />
@@ -129,15 +161,17 @@
                 </g>
               </svg>
               <div class="reel-center"><b id="reelSpeed">0.7</b><small id="reelState">pulsa</small></div>
+              <div id="fightCombo" class="hidden"><small>combo</small><b id="fightComboN">x1</b></div>
+              <div id="fightPop"></div>
             </div>
           </div>
-          <span class="reel-label" data-en="hold to reel · ↕ speed">mantén para recoger · ↕ velocidad</span>
+          <span class="reel-label"><span data-en="hold to reel">mantén para recoger</span><span class="rl-spd" data-en=" · ↕ speed"> · ↕ velocidad</span></span>
         </div>
       </div>
 
 
       <div id="biteFlash"></div>
-      <div id="strikeHint" class="hidden" data-en="Tap to strike!">¡Toca para clavar!</div>
+      <div id="strikeHint" class="hidden"><div class="sh-target"><i class="sh-ring" id="strikeRing"></i><i class="sh-dot"></i></div><span class="sh-txt" id="strikeTxt">¡Toca para clavar!</span></div>
 
       <div id="catchCard" class="modal hidden"><div class="panel" id="catchPanel"></div></div>
     </div>
@@ -199,9 +233,10 @@
         </div>
         <h3 data-en="How do you want to fish?">¿Cómo quieres pescar?</h3>
         <div class="choice-row" data-choice="mode">
-          <button data-v="arcade" class="choice" data-en="<b>Arcade</b><small>Action: a squid on every cast, plus minigames</small>"><b>Arcade</b><small>Acción: calamar en cada lance y minijuegos</small></button>
-          <button data-v="realista" class="choice" data-en="<b>Realistic</b><small>Like the real quay</small>"><b>Realista</b><small>Como en el muelle de verdad</small></button>
+          <button data-v="arcade" class="choice on" data-en="<span class='mode-tag'>Recommended</span><b>Deckhand</b><small>Relaxed: a squid on every cast and help in the fight</small>"><span class="mode-tag">Recomendado</span><b>Grumete</b><small>Relajado: un calamar en cada lance y ayuda en la pelea</small></button>
+          <button data-v="realista" class="choice" data-en="<span class='mode-tag gold'>×1.5 doubloons</span><b>Sea Dog</b><small>Like the real quay. Harder, pays more</small>"><span class="mode-tag gold">×1,5 doblones</span><b>Lobo de Mar</b><small>Como en el muelle de verdad. Más difícil, paga más</small></button>
         </div>
+        <p class="mode-note" data-en="You can change it whenever you like in Settings.">Lo puedes cambiar cuando quieras en Ajustes.</p>
         <button id="setupGo" class="cta" disabled data-en="Continue">Continuar</button>
       </div>
     </div>

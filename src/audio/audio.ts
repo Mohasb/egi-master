@@ -314,4 +314,109 @@ export class GameAudio {
   tap() {
     this.tone(900, 0.05, 0.06, 'sine');
   }
+
+  // ---------------------------------------------------------------- pelea (avisos y premios)
+  // Todo se tiene que entender sin vibración (iOS no la tiene): cada aviso suena distinto.
+
+  /** Tono que empieza un poco más tarde (para arpegios sin setTimeout). */
+  private toneAt(delay: number, freq: number, dur: number, vol: number, type: OscillatorType = 'sine', to?: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Aviso de arrancada: «chup» grave (el manto se encoge y va a soltar el chorro). */
+  warnJet() {
+    this.burst(0.12, 380, 0.55, 'lowpass', 90);
+    this.tone(150, 0.14, 0.32, 'sine', 70);
+    this.toneAt(0.16, 150, 0.12, 0.26, 'sine', 80);
+  }
+
+  /** Aviso de que viene: burbuja aguda que sube. */
+  warnCome() {
+    this.tone(520, 0.12, 0.16, 'sine', 1100);
+    this.toneAt(0.1, 700, 0.1, 0.12, 'sine', 1400);
+  }
+
+  /** Suelta perfecta o clavada perfecta: dos blips; sube un semitono por cada punto de combo (máx. 5). */
+  perfect(combo = 1) {
+    const up = Math.pow(2, Math.min(5, Math.max(0, combo - 1)) / 12);
+    this.toneAt(0, 880 * up, 0.08, 0.13, 'sine');
+    this.toneAt(0.065, 1320 * up, 0.12, 0.13, 'sine');
+  }
+
+  /** Brazo arrancado: el «perdido» atenuado y un desgarro. */
+  tornArm() {
+    this.burst(0.18, 1400, 0.22, 'bandpass', 300);
+    this.tone(300, 0.4, 0.09, 'sine', 150);
+  }
+
+  /** Tensión en rojo: crujido suave del hilo. */
+  creak() {
+    this.burst(0.07, 2600 + Math.random() * 900, 0.09, 'bandpass', 1800);
+  }
+
+  /** Agotado: acorde ascendente. */
+  exhausted() {
+    [69, 73, 76, 81].forEach((m, i) => this.toneAt(i * 0.07, this.hz(m), 0.45, 0.1, 'triangle'));
+  }
+
+  /** Nube de tinta del Kraken: borboteo grave. */
+  ink() {
+    for (let i = 0; i < 5; i++) this.toneAt(i * 0.09 + Math.random() * 0.04, 140 + Math.random() * 120, 0.12, 0.12, 'sine', 60 + Math.random() * 40);
+    this.burst(0.6, 300, 0.25, 'lowpass', 120);
+  }
+
+  /** Furia final del Kraken: golpe grave y disonante. */
+  fury() {
+    this.tone(98, 0.6, 0.3, 'sawtooth', 55);
+    this.toneAt(0.02, 104, 0.6, 0.18, 'sawtooth', 58);
+  }
+
+  /** Chisporroteo de la sartén (cocina del Capitán), ~1,4 s. */
+  sizzle() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2400;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.09, t + 0.08);
+    g.gain.setValueAtTime(0.09, t + 1.0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.45);
+    s.connect(hp).connect(g).connect(this.sfxBus);
+    s.start(t, Math.random() * 2);
+    s.stop(t + 1.5);
+    // Chasquidos del aceite.
+    for (let i = 0; i < 16; i++) {
+      const at = t + Math.random() * 1.3;
+      const b = ctx.createBufferSource();
+      b.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 3000 + Math.random() * 3000;
+      f.Q.value = 2;
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.18 * Math.random() + 0.05, at);
+      bg.gain.exponentialRampToValueAtTime(0.0001, at + 0.02);
+      b.connect(f).connect(bg).connect(this.sfxBus);
+      b.start(at, Math.random() * 3);
+      b.stop(at + 0.03);
+    }
+  }
 }
