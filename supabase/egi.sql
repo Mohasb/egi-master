@@ -93,9 +93,11 @@ create trigger egi_saves_touch before insert or update on public.egi_saves
 
 -- (Tripulaciones, torneos y chat se añadirán aquí cuando se monte el multijugador.)
 
--- 3) Testers: cuentas con todo desbloqueado en el juego -------------------
--- Nadie puede leer ni tocar esta tabla desde la web; el juego solo pregunta
--- «¿soy tester?» con la función de abajo. Se gestiona desde el SQL Editor.
+-- 3) Testers y administración ------------------------------------------
+-- El administrador es el mismo que el de Pocopescas (tabla pocopescas_admins,
+-- creada por el admin.sql de Pocopescas). El admin tiene todo desbloqueado y,
+-- desde el juego (Tu cuenta → Panel de administración), ve las cuentas
+-- registradas y marca o desmarca testers. Nadie más puede leer estas tablas.
 create table if not exists public.egi_testers (
   user_id  uuid primary key references auth.users (id) on delete cascade,
   note     text,
@@ -103,18 +105,54 @@ create table if not exists public.egi_testers (
 );
 alter table public.egi_testers enable row level security; -- sin políticas a propósito
 
+-- ¿Tengo todo desbloqueado? (tester o admin)
 create or replace function public.egi_is_tester()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from egi_testers where user_id = auth.uid());
+  select exists (select 1 from egi_testers where user_id = auth.uid()) or pocopescas_is_admin();
 $$;
-grant execute on function public.egi_is_tester() to authenticated;
 
--- Para añadir testers (la persona tiene que haber creado ya su cuenta):
---   insert into public.egi_testers (user_id, note)
---   select id, 'yo' from auth.users where email = 'correo@ejemplo.com'
---   on conflict do nothing;
--- Para quitar uno:
---   delete from public.egi_testers
---   where user_id = (select id from auth.users where email = 'correo@ejemplo.com');
--- Para ver la lista:
---   select u.email, t.note, t.added_at from public.egi_testers t join auth.users u on u.id = t.user_id;
+-- Lista de cuentas para el panel (solo admin)
+create or replace function public.egi_admin_users()
+returns table (
+  user_id uuid, email text, username text, name text, provider text,
+  created_at timestamptz, last_sign_in_at timestamptz, confirmed boolean,
+  is_tester boolean, is_admin boolean, has_save boolean, coins int, save_at timestamptz
+)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not pocopescas_is_admin() then raise exception 'Solo administradores'; end if;
+  return query
+  select u.id, u.email::text,
+         u.raw_user_meta_data ->> 'username',
+         coalesce(u.raw_user_meta_data ->> 'name', u.raw_user_meta_data ->> 'full_name'),
+         coalesce(u.raw_app_meta_data ->> 'provider', 'email'),
+         u.created_at, u.last_sign_in_at, u.email_confirmed_at is not null,
+         exists (select 1 from egi_testers t where t.user_id = u.id),
+         exists (select 1 from pocopescas_admins a where a.user_id = u.id),
+         s.user_id is not null,
+         (s.data ->> 'doblones')::numeric::int,
+         s.updated_at
+  from auth.users u
+  left join egi_saves s on s.user_id = u.id
+  order by u.last_sign_in_at desc nulls last;
+end $$;
+
+-- Marcar / desmarcar tester (solo admin)
+create or replace function public.egi_admin_set_tester(p_user uuid, p_on boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not pocopescas_is_admin() then raise exception 'Solo administradores'; end if;
+  if p_on then
+    insert into egi_testers (user_id) values (p_user) on conflict do nothing;
+  else
+    delete from egi_testers where user_id = p_user;
+  end if;
+end $$;
+
+revoke all on function public.egi_is_tester() from public, anon;
+revoke all on function public.egi_admin_users() from public, anon;
+revoke all on function public.egi_admin_set_tester(uuid, boolean) from public, anon;
+grant execute on function public.egi_is_tester() to authenticated;
+grant execute on function public.egi_admin_users() to authenticated;
+grant execute on function public.egi_admin_set_tester(uuid, boolean) to authenticated;

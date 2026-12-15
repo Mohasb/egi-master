@@ -7,6 +7,7 @@ import { tx, LOCALE } from '../i18n';
 import { CAPTAIN, ICON } from '../ui/icons';
 import { cloudHint, supabase } from './client';
 import { setTester, isTester } from '../tester';
+import { amAdmin, forgetAdmin, openAdmin } from './admin';
 import { initAccount, profile, onProfile, signInGoogle, signInEmail, signUp, resetPassword, signOut, inRecovery, updatePassword, USERNAME_RE } from './account';
 import { syncNow, startAutoSync, syncState, onSync, forgetLink, type Choice } from './sync';
 
@@ -207,9 +208,18 @@ export async function openAccount() {
       user.classList.toggle('bad', !!user.value && !USERNAME_RE.test(user.value));
     });
     body.querySelector('[data-sync]')?.addEventListener('click', () => void syncNow(askChoice));
+    // Panel de administración: solo aparece para el admin.
+    const slot = body.querySelector<HTMLElement>('[data-admin-slot]');
+    if (slot)
+      void amAdmin().then((yes) => {
+        if (!yes || !slot.isConnected) return;
+        slot.innerHTML = `<button class="ft-btn amber wide acct-admin">${ICON.gear}<span>${tx('Panel de administración', 'Admin panel')}</span></button>`;
+        slot.querySelector('button')!.addEventListener('click', () => void openAdmin());
+      });
     body.querySelector('[data-logout]')?.addEventListener('click', async () => {
       await signOut();
       forgetLink();
+      forgetAdmin();
       if (setTester(null)) location.reload();
       view = 'login';
       render();
@@ -287,6 +297,7 @@ function html(view: View, sentTo: string): string {
         ${isTester() ? `<p class="acct-tester">${tx('Modo tester · todo desbloqueado', 'Tester mode · everything unlocked')}</p>` : ''}
         <div class="acct-sync ${s.kind}">${ICON.cloud}<span>${status}</span><button data-sync>${tx('Sincronizar', 'Sync')}</button></div>
         <p class="acct-p small">${tx('Tu partida se guarda sola en la nube cada vez que juegas. Los ajustes (gráficos, controles) son de cada dispositivo.', 'Your game is saved to the cloud automatically as you play. Settings (graphics, controls) stay on each device.')}</p>
+        <div data-admin-slot></div>
         ${sib}
         <button class="acct-out" data-logout>${tx('Cerrar sesión', 'Sign out')}</button>`;
     }
