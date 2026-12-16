@@ -37,6 +37,8 @@ export interface Catch {
   torn?: boolean;
   /** Mejor combo de sueltas perfectas de la pelea. */
   combo?: number;
+  /** Montaje de barco: pesos (g) de los otros calamares clavados a la vez (doblete o triplete). */
+  extra?: number[];
   perfectStrike?: boolean;
   mode?: GameMode;
 }
@@ -55,7 +57,7 @@ export type SimEvent =
   | { type: 'jerk'; strength: number; effective: number }
   | { type: 'slackJerk' }
   | { type: 'bite'; weightG: number }
-  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean }
+  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean; count?: number }
   | { type: 'bossInk' }
   | { type: 'trashLost' }
   | { type: 'missed' }
@@ -339,6 +341,8 @@ export class FishingSession {
    * el plomo lo hunde más rápido y tres jibioneras atraen más que una.
    */
   rigJigs = 1;
+  /** Calamares que se han clavado además del primero en las otras jibioneras del montaje (pesos en g). */
+  extraHooked: number[] = [];
   sinkMul = 1;
   /** Carrete abierto mientras baja el montaje: sale hilo solo hasta tocar fondo o recoger. */
   private freeSpool = false;
@@ -568,6 +572,7 @@ export class FishingSession {
         combo: f.bestCombo,
         perfectStrike: f.perfectStrike,
         mode: this.arcade ? 'arcade' : 'realista',
+        extra: this.extraHooked.length ? this.extraHooked.slice() : undefined,
       };
       this.pendingCatch = c;
       if (!trash) this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
@@ -655,6 +660,15 @@ export class FishingSession {
     // De vez en cuando, lo que se clava es un calamar gigante: el jefe del puerto.
     const boss = !this.forgiving && !sq.tutorial && sq.species === 'loligo' && this.rng.chance(this.bossChance * this.spotBonus);
     let W = sq.weightG / 1000;
+    // Montaje de varias jibioneras: a veces entran otros calamares del banco en las demás (doblete, triplete).
+    this.extraHooked = [];
+    if (this.rigJigs > 1 && !boss && !sq.tutorial && !this.forgiving) {
+      const p = clamp(0.1 + 0.2 * (this.spotBonus - 0.5), 0.06, 0.38);
+      for (let k = 1; k < this.rigJigs; k++) {
+        if (!this.rng.chance(k === 1 ? p : p * 0.55)) break;
+        this.extraHooked.push(Math.round(clamp(sq.weightG * this.rng.range(0.6, 1.3), 60, 1400)));
+      }
+    }
     if (boss) {
       sq.weightG = Math.round(this.rng.range(2600, 3900));
       W = sq.weightG / 1000;
@@ -663,6 +677,8 @@ export class FishingSession {
       W = sq.weightG / 1000;
     }
     // La carne del calamar aguanta poco: si tiras de más, le arrancas un brazo o el manto.
+    // Con doblete o triplete tiran más entre todos (y aguantan más juntos).
+    for (const g of this.extraHooked) W += (g / 1000) * 0.7;
     const tearLimit = (0.35 + 0.9 * W) * (1 + 0.1 * this.assist);
     // Peso estimado (Lobo de Mar): redondeado a 50 g y con un ±20 % de error.
     const est = Math.max(50, Math.round((sq.weightG * this.rng.range(0.8, 1.2)) / 50) * 50);
@@ -676,7 +692,7 @@ export class FishingSession {
     this.phase = 'fight';
     // En Arcade no hay que tocar el freno: se ajusta solo a lo que aguanta este calamar.
     if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(tearLimit * 0.75, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
-    this.emit({ type: 'hooked', auto, boss });
+    this.emit({ type: 'hooked', auto, boss, count: 1 + this.extraHooked.length });
     if (strike === 'perfect') this.emit({ type: 'perfect', combo: 1, strike: true });
     // Al notar el anzuelo, lo primero que hace SIEMPRE es una arrancada (avisada).
     this.nextFightState(f, this.tune);
@@ -708,6 +724,7 @@ export class FishingSession {
 
   private toIdle() {
     this.phase = 'idle';
+    this.extraHooked = [];
     this.freeSpool = false;
     this.dragSlip = 0;
     this.grab = null;

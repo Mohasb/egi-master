@@ -535,15 +535,21 @@ export class Angler {
       }
       add(MeshBuilder.CreateTube(this.name + 'tnt', { path: pts, radiusFunction: (k) => (long && k > 6 ? 0.006 : 0.008 * (1 - k / 9) + 0.0015), tessellation: 6 }, s));
     }
+    // Clavado SIEMPRE por los brazos: el modelo se da la vuelta para que las puntas de los brazos queden
+    // en el origen (la corona de la jibionera) y el manto cuelgue hacia abajo.
+    const flip = new TransformNode(this.name + 'sqFlip', s);
+    flip.parent = node;
+    flip.rotation.z = Math.PI;
+    flip.position.y = -0.15;
     const merged = Mesh.MergeMeshes(parts, true, true)!;
     merged.material = m;
-    merged.parent = node;
+    merged.parent = flip;
     const eyeM = mat(s, this.name + 'sqEye', '#0c0d10', { rough: 0.05, clearCoat: 1, metal: 0.3 });
     for (const side of [-1, 1]) {
       const e = MeshBuilder.CreateSphere(this.name + 'sqEye', { diameter: 0.026, segments: 10 }, s);
       e.position.set(side * 0.03, 0.04, 0.005);
       e.material = eyeM;
-      e.parent = node;
+      e.parent = flip;
     }
     return node;
   }
@@ -1283,15 +1289,19 @@ export class Angler {
       }
     }
 
-    this.jig.setEnabled(v.jigInAir !== null && v.squidHanging === null);
-    if (v.jigInAir) {
+    // La jibionera se ve también con el calamar: él va agarrado a ella por los brazos.
+    const jigAt = v.jigInAir ?? v.squidHanging;
+    this.jig.setEnabled(jigAt !== null);
+    if (jigAt) {
       // Cuelga con la cabeza hacia la puntera.
-      this.jig.node.position.copyFrom(v.jigInAir);
+      this.jig.node.position.copyFrom(jigAt);
       this.jig.node.lookAt(tip);
     }
     this.squid.setEnabled(v.squidHanging !== null);
     if (v.squidHanging) {
+      // Los brazos abrazan la corona de púas (la parte baja de la jibionera); el manto cuelga debajo.
       this.squid.position.copyFrom(v.squidHanging);
+      this.squid.position.y -= 0.05;
       this.squid.rotation.y = Math.sin(this.t * 2) * 0.4;
       this.squid.rotation.z = Math.sin(this.t * 3.1) * 0.15;
     }

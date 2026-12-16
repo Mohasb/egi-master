@@ -206,13 +206,29 @@ export class FishView {
     ctx.restore();
   }
 
-  /** Calamar visto de lado (dir = 1 mira a la derecha). */
-  private squid(qx: number, qy: number, weightG: number, dir: number, excite: number, dpr: number, alpha = 0.92) {
+  private sqSize(weightG: number, dpr: number) {
+    return (10 + Math.min(24, weightG / 18)) * dpr;
+  }
+
+  /**
+   * Calamar clavado: SIEMPRE por los brazos. Cuelga de la jibionera (jx, jy) con los brazos agarrados
+   * a la corona de púas y el manto colgando hacia abajo (con un poco de vaivén).
+   */
+  private hookedSquid(jx: number, jy: number, weightG: number, excite: number, dpr: number, lean = 0) {
+    const size = this.sqSize(weightG, dpr);
+    const ang = -Math.PI / 2 + lean + Math.sin(this.t * 2.3 + weightG) * 0.12;
+    // Las puntas de los brazos (x local = size) quedan justo en la jibionera.
+    this.squid(jx - Math.cos(ang) * size, jy - Math.sin(ang) * size, weightG, 1, excite, dpr, 1, ang);
+  }
+
+  /** Calamar visto de lado (dir = 1 mira a la derecha: brazos a la derecha). */
+  private squid(qx: number, qy: number, weightG: number, dir: number, excite: number, dpr: number, alpha = 0.92, ang = 0) {
     const ctx = this.ctx;
-    const size = (10 + Math.min(24, weightG / 18)) * dpr;
+    const size = this.sqSize(weightG, dpr);
     const ex = excite;
     ctx.save();
     ctx.translate(qx, qy);
+    if (ang) ctx.rotate(ang);
     ctx.scale(dir, 1);
     ctx.globalAlpha = alpha;
     // Brazos (por detrás).
@@ -294,6 +310,7 @@ export class FishView {
     ctx.fill();
     const cols = ['#ff8a2a', '#ff5fa2', '#7ad35a'];
     const sway = s.phase === 'fishing' ? Math.sin(this.t * 2) * 0.12 : 0;
+    const jigs: [number, number][] = [];
     for (let k = 1; k <= 3; k++) {
       const off = Math.min(d * 0.9, k * RIG_GAP * pxPerM);
       // Cada jibionera cuelga de su brazolada, un poco separada de la línea madre.
@@ -306,8 +323,16 @@ export class FishView {
       ctx.lineTo(ax + 6 * dpr, ay + 4 * dpr);
       ctx.stroke();
       this.jig(ax + 7 * dpr, ay + 8 * dpr, Math.PI / 2 + sway * (k % 2 ? 1 : -1) - 0.3, dpr, cols[k - 1]);
+      // La corona de púas (donde se agarra el calamar) queda en la punta de abajo.
+      jigs.push([ax + 7 * dpr, ay + 18 * dpr]);
     }
-    this.squids(s, f);
+    this.squids(s, f, true);
+    // Clavados (por los brazos): el primero en la jibionera de abajo y, si hay doblete o triplete, en las otras.
+    if ((s.phase === 'fight' || s.phase === 'landing') && s.fight) {
+      const sq = s.fight.squid;
+      if (!s.fight.trash) this.hookedSquid(jigs[0][0], jigs[0][1], sq.weightG, sq.excite, dpr, 0.25);
+      s.extraHooked.forEach((g, i) => this.hookedSquid(jigs[i + 1][0], jigs[i + 1][1], g, 0.6, dpr, i % 2 ? 0.35 : -0.15));
+    }
     // Profundidad del montaje.
     ctx.font = `600 ${12 * dpr}px system-ui, sans-serif`;
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -315,8 +340,9 @@ export class FishView {
     ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m`, jx + 10 * dpr, jy + 4 * dpr);
   }
 
-  private squids(s: FishingSession, f: Frame) {
+  private squids(s: FishingSession, f: Frame, skipHooked = false) {
     for (const q of s.pop.squids) {
+      if (skipHooked && q.state === 'hooked') continue;
       const qx = f.X(q.x);
       const qy = f.Y(q.y);
       if (qx < -40 || qx > f.W + 40) continue;
@@ -375,7 +401,9 @@ export class FishView {
     if (c.phase === 'fight' || c.phase === 'landing') {
       // Clavado en la potera: mira hacia el barco y tira hacia atrás.
       const ex = c.mood === 'tira' ? 1 : c.mood === 'aviso' ? 0.6 : 0.2;
-      this.squid(lx + 40 * dpr, ly + 4 * dpr, c.weightG, -1, ex, dpr, 1);
+      // Clavado por los brazos en la corona de la potera, tirando hacia atrás.
+      const jx = lx + 34 * dpr;
+      this.squid(jx + this.sqSize(c.weightG, dpr), ly + 3 * dpr, c.weightG, -1, ex, dpr, 1);
       if (c.mood === 'tira') {
         // Chorro de agua del sifón.
         ctx.strokeStyle = 'rgba(220,240,255,0.5)';

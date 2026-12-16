@@ -79,6 +79,8 @@ export class BoatMode {
   private night = false;
   private casts = 0;
   private bites = 0;
+  /** Puntos de la salida en barco (dobletes y tripletes valen más). */
+  private points = 0;
 
   constructor(canvas: HTMLCanvasElement, opts: { attract: boolean; quality: 'alta' | 'baja' }) {
     this.canvas = canvas;
@@ -628,7 +630,9 @@ export class BoatMode {
       case 'landed': {
         k?.audio.landed();
         this.catches.push({ x: this.pose.x, z: this.pose.z });
-        h.showCatch({ species: SPECIES.loligo.common, weightG: e.weightG, mantleCm: e.mantleCm, depth: 0 });
+        const pts = Math.round(e.weightG / 10);
+        this.points += pts;
+        h.showCatch({ species: SPECIES.loligo.common, weightG: e.weightG, mantleCm: e.mantleCm, depth: 0, count: 1, points: pts, total: this.points });
         return;
       }
     }
@@ -727,7 +731,10 @@ export class BoatMode {
         return T('¡Toque!', 'Bite!', 0.9);
       case 'hooked':
         k?.audio.hook();
-        return e.trash ? T('Algo pesa...', 'Something heavy...') : T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
+        if (e.trash) return T('Algo pesa...', 'Something heavy...');
+        if ((e.count ?? 1) >= 3) return T('¡¡TRIPLETE!! Uno en cada jibionera', 'TRIPLE! One on every jig', 2.4);
+        if ((e.count ?? 1) === 2) return T('¡DOBLETE! Dos calamares a la vez', 'DOUBLE! Two squid at once', 2.4);
+        return T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
       case 'missed':
         k?.audio.lost();
         return T('Ha soltado', 'Missed');
@@ -759,7 +766,12 @@ export class BoatMode {
         const c = e.catch;
         const name = c.trash ? TRASH[c.trash].name : SPECIES[c.species].common;
         if (!c.trash) this.catches.push({ x: this.anchorAt.x, z: this.anchorAt.z });
-        h.showCatch({ species: name, weightG: c.weightG, mantleCm: c.trash ? 0 : c.mantleCm, depth: Math.max(0, c.depth) });
+        const n = 1 + (c.extra?.length ?? 0);
+        const total = c.weightG + (c.extra ?? []).reduce((a, b) => a + b, 0);
+        // Puntos: un punto cada 10 g; el doblete vale doble y el triplete, triple.
+        const pts = c.trash ? 0 : Math.round((total / 10) * n);
+        this.points += pts;
+        h.showCatch({ species: name, weightG: total, mantleCm: c.trash || n > 1 ? 0 : c.mantleCm, depth: Math.max(0, c.depth), count: n, points: pts, total: this.points });
         return;
       }
     }

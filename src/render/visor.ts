@@ -279,8 +279,9 @@ export class VisorView {
 
     // El calamar solo se ve cuando ya está clavado.
     if (s.fight) {
+      // Clavado SIEMPRE por los brazos: las puntas en la corona de la jibionera, el manto hacia fuera.
       const q = s.fight.squid;
-      this.drawSquid(ctx, sx(q.x) + scale * 0.15, sy(q.y), scale, q.weightG, 1, -1, true);
+      this.drawSquid(ctx, sx(s.jig.x), sy(s.jig.y), scale, q.weightG, 1, 1, true, true);
     }
 
     if (inWater || s.phase === 'landing') {
@@ -525,11 +526,13 @@ export class VisorView {
     ctx.restore();
   }
 
-  private drawSquid(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, weightG: number, excite: number, dir: number, grabbing: boolean) {
+  /** Con `byArms`, (x, y) es donde acaban los brazos (la jibionera) y el cuerpo queda detrás. */
+  private drawSquid(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, weightG: number, excite: number, dir: number, grabbing: boolean, byArms = false) {
     const len = scale * Math.min(0.6, 0.08 + Math.pow(weightG, 0.45) * 0.022);
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(dir, 1);
+    if (byArms) ctx.translate(len * (0.36 + (grabbing ? 0.55 : 0.32)), 0);
     const flick = 0.15 * Math.sin(this.t * 18);
     const e = Math.min(1, excite + flick);
     const col = mix([235, 215, 210], [170, 40, 40], e);

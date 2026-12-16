@@ -722,3 +722,13 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
   opacity: 0;
   pointer-events: none;
 }
+.bm-card .bm-pts {
+  margin: -6px 0 14px;
+  font-size: 14px;
+  color: #cfe0ea;
+}
+.bm-card .bm-pts b {
+  color: #ffcf3f;
+  font-size: 20px;
+  font-weight: 900;
+}

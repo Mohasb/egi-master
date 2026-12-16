@@ -571,3 +571,30 @@ describe('montaje de barco (3 jibioneras y plomo)', () => {
     expect(a.attraction()).toBeCloseTo(one);
   });
 });
+
+describe('dobletes y tripletes (montaje de 3 jibioneras)', () => {
+  function hookMany(rigJigs: number, n = 300) {
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const s = new FishingSession(PORT_SPOT, defaultTackle(), computeConditions(NIGHT), new Rng(100 + i));
+      s.bossChance = 0;
+      s.rigJigs = rigJigs;
+      s.spotBonus = 1.4;
+      s.pop.spawnNear(5, 3, 'loligo', 300, false);
+      const sq = s.pop.squids[s.pop.squids.length - 1];
+      (s as unknown as { startFight: (q: typeof sq, a: boolean) => void }).startFight(sq, true);
+      counts[1 + s.extraHooked.length]++;
+    }
+    return counts;
+  }
+  it('con una sola jibionera nunca hay dobletes', () => {
+    expect(hookMany(1)[1]).toBe(300);
+  });
+  it('con tres, a veces entra un doblete y, más raro, un triplete', () => {
+    const c = hookMany(3);
+    expect(c[2]).toBeGreaterThan(20);
+    expect(c[3]).toBeGreaterThan(3);
+    expect(c[3]).toBeLessThan(c[2]);
+    expect(c[1]).toBeGreaterThan(c[2]);
+  });
+});

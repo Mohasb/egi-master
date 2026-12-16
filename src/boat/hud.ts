@@ -454,14 +454,20 @@ export class BoatHud {
     }
   }
 
-  showCatch(c: { species: string; weightG: number; mantleCm: number; depth: number }) {
+  showCatch(c: { species: string; weightG: number; mantleCm: number; depth: number; count?: number; points?: number; total?: number }) {
     const card = this.card;
     card.innerHTML = '';
-    el('h3', '', card, tx('Captura', 'Catch'));
-    el('div', 'bm-sp', card, c.species);
+    const n = c.count ?? 1;
+    el('h3', '', card, n >= 3 ? tx('¡Triplete!', 'Triple!') : n === 2 ? tx('¡Doblete!', 'Double!') : tx('Captura', 'Catch'));
+    el('div', 'bm-sp', card, n > 1 ? `${n} × ${c.species}` : c.species);
     el('div', 'bm-w', card, c.weightG >= 1000 ? `${(c.weightG / 1000).toFixed(2)} kg` : `${Math.round(c.weightG)} g`);
     const at = tx(`a ${c.depth.toFixed(1)} m`, `at ${c.depth.toFixed(1)} m`);
     el('div', 'bm-meta', card, c.mantleCm > 0 ? `${tx('Manto', 'Mantle')} ${c.mantleCm.toFixed(0)} cm · ${at}` : at);
+    if (c.points) {
+      const pts = el('div', 'bm-pts', card);
+      el('b', '', pts, `+${c.points}`);
+      pts.append(` ${tx('puntos', 'points')}${n > 1 ? ` (×${n})` : ''} · ${tx('total', 'total')} ${c.total ?? c.points}`);
+    }
     const row = el('div', 'bm-row', card);
     const keep = el('button', 'bm-btn bm-cta', row, tx('Seguir pescando', 'Keep fishing'));
     keep.addEventListener('click', () => this.onKeep?.());

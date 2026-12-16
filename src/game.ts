@@ -1035,6 +1035,12 @@ export class Game {
               if (out.fate === 'release') this.audio.splash();
               return out;
             },
+            onCookBonus: (coins, perfect) => {
+              if (coins > 0) this.earn(coins, tx('propina del Capitán', "the Captain's tip"));
+              if (perfect && this.save.buff) this.save.buff.left += 1;
+              writeSave(this.save);
+              syncBuffChip(this.save.buff);
+            },
             onDone: () => {
               this.session.finishCatch();
               this.netStart = -1;

@@ -1,6 +1,6 @@
 /**
  * Ficha de captura con tres destinos (diseño, sección 5): Soltar, Lonja o Cocina del Capitán.
- * También el momento de cocina (1,5 s, sin minijuego), la invitación del Capitán a Lobo de Mar,
+ * También el minijuego de cocina (cortar y sartén), la invitación del Capitán a Lobo de Mar,
  * el recetario (para el Cuaderno) y la chapa del efecto «barriga llena» junto a los doblones.
  */
 import { tx, LOCALE } from '../i18n';
@@ -10,11 +10,14 @@ import { speciesArt } from './art';
 import { CAPTAIN, COIN, ICON } from './icons';
 import { RECIPES, RECIPE, recipeArt, type CatchX, type Recipe, type RecipeId } from '../data/recipes';
 import { ensureDish, type Buff, type CatchOffer, type Cookbook, type CookSave, type Fate, type Outcome } from '../features/cooking';
+import { CookGame, CUT_MARKS, HEAT_ZONE, BURN_AT, chefTip, type CookGrade } from '../features/cookGame';
 import '../styles/cook.css';
 
 const coinB = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const PAN = `<svg viewBox="0 0 120 70" aria-hidden="true" class="ck-pan"><path d="M92 40 h26" stroke="#3a2416" stroke-width="8" stroke-linecap="round"/><ellipse cx="52" cy="42" rx="44" ry="22" fill="#20272e" stroke="#8a96a0" stroke-width="3"/><ellipse cx="52" cy="39" rx="34" ry="14" fill="#3a2a1c"/></svg>`;
+/** Manto del calamar sobre la tabla (horizontal, cabeza y patas a la derecha). */
+const SQUID_BODY = `<svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true" class="mg-body"><path d="M6 30 L26 12 Q90 8 150 16 Q162 30 150 44 Q90 52 26 48 Z" fill="#f2d7c4" stroke="#c99b86" stroke-width="2"/><path d="M14 30 L30 18 L30 42 Z" fill="#e8c2ae"/><ellipse cx="160" cy="30" rx="12" ry="11" fill="#efcfba" stroke="#c99b86" stroke-width="2"/><circle cx="163" cy="26" r="3" fill="#20272e"/><path d="M170 24 Q186 18 198 14 M171 28 Q188 26 198 24 M171 32 Q188 34 198 36 M170 36 Q186 42 198 46" stroke="#e6bba5" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
 export const MODE_NAME = { arcade: tx('Grumete', 'Deckhand'), realista: tx('Lobo de Mar', 'Sea Dog') } as const;
 const X15 = tx('×1,5', '×1.5');
 
@@ -43,6 +46,8 @@ export interface CatchCardOpts {
   onDone: (o: Outcome) => void;
   /** Sonido de la sartén (opcional: audio.sizzle si existe). */
   onSizzle?: () => void;
+  /** Resultado del minijuego de cocina: propina en doblones y si ha salido perfecto (+1 uso del efecto). */
+  onCookBonus?: (coins: number, perfect: boolean) => void;
 }
 
 /** Ficha de la captura: sellos, peso animado, estrellas, normativa y los tres destinos. */
@@ -116,7 +121,7 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
     if (decided) return;
     decided = true;
     const out = o.onDecide(fate, fate === 'cook' ? recipe?.id : undefined);
-    if (out.fate === 'cook' && out.recipe) cookMoment(panel, out, o.onSizzle, () => close(out));
+    if (out.fate === 'cook' && out.recipe) cookMoment(panel, out, c.weightG, o.onSizzle, o.onCookBonus, () => close(out));
     else close(out);
   };
   panel.querySelector('#ckRelease')!.addEventListener('click', () => decide('release'));
@@ -124,14 +129,111 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
   cookBtn.addEventListener('click', () => decide('cook'));
 }
 
-/** Momento de cocina: sartén que chisporrotea y la página de la receta que se gira. Un toque cierra. */
-function cookMoment(panel: HTMLElement, out: Outcome, sizzle: (() => void) | undefined, done: () => void) {
+const GRADE_TXT: Record<CookGrade, string> = {
+  perfecto: tx('¡Perfecto!', 'Perfect!'),
+  bien: tx('Bien hecho', 'Well done'),
+  pasado: tx('Se te ha pasado', 'Overcooked'),
+};
+
+/**
+ * Minijuego de cocina (unos 15 s, con un dedo): cortar el calamar en 3 marcas al paso del cuchillo
+ * y luego llevar la sartén con el fuego en la zona dorada, dándole la vuelta cuando lo pida.
+ * Al acabar sale la nota y la propina del Capitán, y luego la receta como antes.
+ */
+function cookMoment(panel: HTMLElement, out: Outcome, weightG: number, sizzle: (() => void) | undefined, bonus: CatchCardOpts['onCookBonus'], done: () => void) {
   const r = out.recipe!;
+  const g = new CookGame();
+  const marks = CUT_MARKS.map((m) => `<i class="mg-mark" style="left:${m * 100}%"></i>`).join('');
+  panel.innerHTML = `
+    <div class="ck-mg">
+      <div class="mg-head"><small>${tx('Cocina del Capitán', "The Captain's kitchen")} · ${r.name}</small><b id="mgTitle">${tx('Corta el calamar', 'Slice the squid')}</b><span id="mgHelp">${tx('Toca cuando el cuchillo pase por cada marca', 'Tap as the knife passes each mark')}</span></div>
+      <div class="mg-board" id="mgBoard">
+        <div class="mg-squid">${SQUID_BODY}${marks}<i class="mg-cuts" id="mgCuts"></i></div>
+        <i class="mg-knife" id="mgKnife"></i>
+      </div>
+      <div class="mg-fry hidden" id="mgFry">
+        <div class="mg-pan">${PAN}<i class="mg-rings" id="mgRings"></i><i class="ck-sz s1"></i><i class="ck-sz s2"></i><i class="ck-sz s3"></i></div>
+        <div class="mg-heat"><i class="mg-zone" style="bottom:${HEAT_ZONE[0] * 100}%;height:${(HEAT_ZONE[1] - HEAT_ZONE[0]) * 100}%"></i><i class="mg-burn" style="bottom:${BURN_AT * 100}%"></i><i class="mg-needle" id="mgNeedle"></i></div>
+        <div class="mg-prog"><i id="mgProg"></i></div>
+      </div>
+      <b class="mg-pop" id="mgPop"></b>
+    </div>`;
+  const box = panel.querySelector<HTMLElement>('.ck-mg')!;
+  const $ = (id: string) => panel.querySelector<HTMLElement>('#' + id)!;
+  const knife = $('mgKnife'), cuts = $('mgCuts'), title = $('mgTitle'), help = $('mgHelp'), pop = $('mgPop');
+  const needle = $('mgNeedle'), prog = $('mgProg'), rings = $('mgRings'), pan = panel.querySelector<HTMLElement>('.mg-pan')!;
+  const say = (txt: string, cls: string) => {
+    pop.textContent = txt;
+    pop.className = `mg-pop show ${cls}`;
+    void pop.offsetWidth;
+  };
+  const down = (e: PointerEvent) => {
+    e.preventDefault();
+    g.holding = true;
+    g.tap();
+  };
+  const up = () => (g.holding = false);
+  box.addEventListener('pointerdown', down);
+  box.addEventListener('pointerup', up);
+  box.addEventListener('pointercancel', up);
+  box.addEventListener('pointerleave', up);
+  let last = performance.now();
+  const loop = (t: number) => {
+    if (!box.isConnected) return;
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    for (const ev of g.update(dt)) {
+      if (ev.type === 'cut') {
+        cuts.insertAdjacentHTML('beforeend', `<i class="mg-cut ${ev.hit}" style="left:${g.knife * 100}%"></i>`);
+        say(ev.hit === 'perfect' ? tx('¡Limpio!', 'Clean!') : ev.hit === 'good' ? tx('Bien', 'Good') : tx('Torcido', 'Crooked'), ev.hit);
+      } else if (ev.type === 'fry') {
+        g.holding = false;
+        setTimeout(() => {
+          $('mgBoard').classList.add('hidden');
+          $('mgFry').classList.remove('hidden');
+          title.textContent = tx('A la sartén', 'Into the pan');
+          help.textContent = tx('Mantén pulsado para subir el fuego. Tenlo en la zona dorada', 'Hold to raise the heat. Keep it in the golden zone');
+          sizzle?.();
+        }, 350);
+      } else if (ev.type === 'flipNow') {
+        say(tx('¡Dale la vuelta! Toca', 'Flip it! Tap'), 'flip');
+        pan.classList.add('ask');
+      } else if (ev.type === 'flip') {
+        pan.classList.remove('ask');
+        if (ev.ok) pan.classList.add('flip');
+        say(ev.ok ? tx('¡Vuelta!', 'Flipped!') : tx('Se ha pegado', 'It stuck'), ev.ok ? 'perfect' : 'miss');
+      } else if (ev.type === 'burning') {
+        say(tx('¡Que se quema!', "It's burning!"), 'miss');
+      } else if (ev.type === 'done') {
+        finish();
+        return;
+      }
+    }
+    knife.style.left = `calc(14px + ${g.knife.toFixed(4)} * (100% - 28px))`;
+    needle.style.bottom = `${g.heat * 100}%`;
+    needle.classList.toggle('hot', g.heat > BURN_AT);
+    prog.style.width = `${Math.min(1, g.done) * 100}%`;
+    rings.style.opacity = String(0.25 + g.heat * 0.75);
+    rings.style.filter = `sepia(1) saturate(${1 + g.done * 2}) brightness(${1.15 - g.done * 0.35 - g.burn * 0.2})`;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  const finish = () => {
+    box.removeEventListener('pointerdown', down);
+    const tip = chefTip(g.grade, weightG);
+    const perfect = g.grade === 'perfecto';
+    bonus?.(tip, perfect);
+    setTimeout(() => result(out, g.grade, tip, perfect), 500);
+  };
+
+  const result = (out: Outcome, grade: CookGrade, tip: number, perfect: boolean) => {
   const lines: string[] = [];
   if (out.isNew) lines.push(`<b class="ck-new">${tx('¡Nueva receta!', 'New recipe!')}</b>`);
   if (out.dish) lines.push(`<b class="ck-new">${tx('¡Plato del día!', 'Dish of the day!')}</b>`);
   const pay = out.firstCoins + out.dishCoins;
   const buff = out.buff;
+  const gradeLine = `<p class="mg-grade ${grade}"><b>${GRADE_TXT[grade]}</b>${tip > 0 ? ` · ${tx('propina del Capitán', "the Captain's tip")} +${coinB(tip)}` : ''}${perfect && buff ? ` · ${tx('+1 de barriga llena', '+1 full belly')}` : ''}</p>`;
   panel.innerHTML = `
     <div class="ck-cook">
       <div class="ck-stage">
@@ -142,21 +244,22 @@ function cookMoment(panel: HTMLElement, out: Outcome, sizzle: (() => void) | und
       <div class="ck-res">
         ${lines.join(' ')}
         <h2>${r.name}</h2>
+        ${gradeLine}
         <p>${pay > 0 ? `+${coinB(pay)} ` : ''}${out.dish ? `· +2 ${tx('reputación', 'reputation')}` : ''}</p>
         ${buff ? `<p class="ck-buffline">${tx('Barriga llena', 'Full belly')}: ${r.effect} (${buff.left})</p>` : ''}
         <small class="ck-tap">${tx('Toca para seguir', 'Tap to continue')}</small>
       </div>
     </div>`;
-  sizzle?.();
-  const box = panel.querySelector<HTMLElement>('.ck-cook')!;
+  const card = panel.querySelector<HTMLElement>('.ck-cook')!;
   let ready = false;
   setTimeout(() => {
-    box.classList.add('done');
+    card.classList.add('done');
     ready = true;
-  }, 1500);
-  box.addEventListener('click', () => {
+  }, 1200);
+  card.addEventListener('click', () => {
     if (ready) done();
   });
+  };
 }
 
 /** Invitación del Capitán a Lobo de Mar (una sola vez). */

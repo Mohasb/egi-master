@@ -306,6 +306,196 @@
   font-size: 0.72rem;
 }
 
+/* ---- minijuego de cocina: cortar y sartén */
+.ck-mg {
+  position: relative;
+  padding: 4px 0 8px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+  min-height: 230px;
+}
+.mg-head small {
+  display: block;
+  opacity: 0.7;
+  font-size: 0.72rem;
+}
+.mg-head b {
+  display: block;
+  font-size: 1.15rem;
+  margin: 2px 0;
+}
+.mg-head span {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.mg-board {
+  position: relative;
+  margin: 18px 8px 0;
+  padding: 22px 14px;
+  border-radius: 12px;
+  background: repeating-linear-gradient(90deg, #a8743f 0 18px, #9c6a37 18px 36px);
+  box-shadow: inset 0 0 0 3px #6e4520;
+}
+.mg-squid {
+  position: relative;
+  height: 64px;
+}
+.mg-body {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.mg-mark {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 0;
+  border-left: 2px dashed rgba(58, 37, 8, 0.6);
+}
+.mg-cut {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  margin-left: -1px;
+  background: #3a2508;
+  border-radius: 2px;
+}
+.mg-cut.perfect { background: #2c7a3c; }
+.mg-cut.miss { background: #a83224; transform: rotate(14deg); }
+.mg-knife {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #dfe6ea, #8a96a0);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+}
+.mg-knife::before {
+  content: '';
+  position: absolute;
+  top: -16px;
+  left: -2px;
+  width: 10px;
+  height: 18px;
+  border-radius: 3px;
+  background: #3a2416;
+}
+.mg-fry {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.mg-pan {
+  position: relative;
+  width: 190px;
+  height: 120px;
+}
+.mg-pan .ck-pan {
+  animation: none;
+  transform: translateX(-56%);
+}
+.mg-pan .ck-sz { bottom: 52px; }
+.mg-rings {
+  position: absolute;
+  left: 23%;
+  bottom: 40px;
+  width: 64px;
+  height: 22px;
+  border-radius: 50%;
+  border: 7px solid #f6efe3;
+  box-shadow: 30px -2px 0 -3px #f6efe3, -14px 6px 0 -4px #f6efe3;
+  transition: transform 0.3s;
+}
+.mg-pan.ask { animation: ckShake 0.12s ease-in-out infinite alternate; }
+.mg-pan.flip .mg-rings { animation: mgFlip 0.45s ease-out; }
+@keyframes mgFlip {
+  0% { transform: translateY(0) rotateX(0); }
+  50% { transform: translateY(-40px) rotateX(180deg); }
+  100% { transform: translateY(0) rotateX(360deg); }
+}
+.mg-heat {
+  position: relative;
+  width: 22px;
+  height: 118px;
+  border-radius: 11px;
+  background: linear-gradient(0deg, #2b4a63, #8a4a2a 70%, #d23a22);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+  overflow: visible;
+}
+.mg-zone {
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  border-radius: 4px;
+  background: rgba(255, 213, 107, 0.55);
+  box-shadow: 0 0 0 2px #ffd56b;
+}
+.mg-burn {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 0;
+  border-top: 2px dashed #ff6a4d;
+}
+.mg-needle {
+  position: absolute;
+  left: -9px;
+  right: -9px;
+  height: 6px;
+  margin-bottom: -3px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+}
+.mg-needle.hot { background: #ff6a4d; }
+.mg-prog {
+  flex-basis: 100%;
+  height: 8px;
+  margin: 4px 18px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.mg-prog i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #ffd56b, #c9772f);
+}
+.mg-pop {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  font-size: 1.2rem;
+  pointer-events: none;
+  opacity: 0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.mg-pop.show { animation: mgPop 0.9s ease-out forwards; }
+.mg-pop.perfect { color: #9ff0b8; }
+.mg-pop.good { color: #fff; }
+.mg-pop.miss { color: #ff8a70; }
+.mg-pop.flip { color: #ffd56b; animation-duration: 1.4s; }
+@keyframes mgPop {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.8); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -90%) scale(1); }
+}
+.mg-grade b { font-size: 1.05rem; }
+.mg-grade.perfecto b { color: #ffd56b; }
+.mg-grade.pasado b { color: #ff8a70; }
+
 /* ---- invitación del Capitán */
 .ck-invite .ck-cap {
   width: 84px;
