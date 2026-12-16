@@ -1,5 +1,6 @@
 import type { FishingSession } from '../sim/fishing';
 import type { BottomType } from '../sim/spot';
+import type { CurrySim } from './curry';
 
 const BOTTOM_FILL: Record<BottomType, string> = {
   arena: '#b89a62',
@@ -7,8 +8,29 @@ const BOTTOM_FILL: Record<BottomType, string> = {
   posidonia: '#24452a',
 };
 
+/** Perfil del fondo a lo largo de la vista (x = metros desde el barco). */
+export interface Profile {
+  depth(x: number): number;
+  bottom(x: number): BottomType;
+}
+
+interface Frame {
+  W: number;
+  H: number;
+  dpr: number;
+  surf: number;
+  bob: number;
+  X: (x: number) => number;
+  Y: (y: number) => number;
+}
+
+/** Separación (m) entre las jibioneras del montaje de barco y del plomo. */
+const RIG_GAP = 0.9;
+
 /**
- * Vista lateral bajo el barco fondeado: superficie, casco, sedal, jig y calamares.
+ * Vista lateral bajo el barco: superficie, casco, sedal, aparejo y calamares.
+ * Fondeado: el montaje de 3 jibioneras con el plomo al final, en vertical.
+ * Al curry: el hilo que va por detrás del barco hasta el pajarito (unas 15 brazas).
  * Es un dibujo 2D sencillo pero cuidado (degradados, luz desde arriba, partículas).
  */
 export class FishView {
@@ -26,7 +48,8 @@ export class FishView {
     for (let i = 0; i < 60; i++) this.motes.push({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random() * 1.5 });
   }
 
-  draw(s: FishingSession, dt: number, night: boolean) {
+  /** Fondo común: cielo, agua, rayos, partículas, perfil del fondo, superficie y casco. */
+  private frame(prof: Profile, wantX: number, dt: number, night: boolean, maxD = 40): Frame {
     this.t += dt;
     const cv = this.el;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -37,12 +60,9 @@ export class FishView {
       cv.height = H;
     }
     const ctx = this.ctx;
-    const spot = s.spot;
-    // Encuadre: lo bastante ancho para ver el jig y algo de fondo.
-    const wantX = Math.max(14, s.jig.x + 6);
     let maxBottom = 0;
-    for (let x = 0; x <= wantX; x += 1) maxBottom = Math.max(maxBottom, spot.depth(x));
-    const wantD = Math.max(6, Math.min(maxBottom + 1.5, 40));
+    for (let x = 0; x <= wantX; x += Math.max(1, wantX / 30)) maxBottom = Math.max(maxBottom, prof.depth(x));
+    const wantD = Math.max(6, Math.min(maxBottom + 1.5, maxD));
     this.viewX += (wantX - this.viewX) * Math.min(1, dt * 2);
     this.viewD += (wantD - this.viewD) * Math.min(1, dt * 2);
     const surf = H * 0.16;
@@ -94,9 +114,9 @@ export class FishView {
     const step = Math.max(0.25, this.viewX / 80);
     let prev: BottomType | null = null;
     for (let x = -x0 / sc - step; x <= this.viewX + 2; x += step) {
-      const b = spot.bottom(x);
-      const y0 = Y(spot.depth(x));
-      const y1 = Y(spot.depth(x + step));
+      const b = prof.bottom(x);
+      const y0 = Y(prof.depth(x));
+      const y1 = Y(prof.depth(x + step));
       ctx.fillStyle = BOTTOM_FILL[b];
       ctx.beginPath();
       ctx.moveTo(X(x), y0);
@@ -162,6 +182,81 @@ export class FishView {
     ctx.lineTo(-120 * dpr, 12 * dpr);
     ctx.fill();
     ctx.restore();
+    return { W, H, dpr, surf, bob, X, Y };
+  }
+
+  /** Jibionera (gambita naranja con corona de púas) en (x, y) píxeles, girada `ang`. */
+  private jig(x: number, y: number, ang: number, dpr: number, col = '#ff8a2a') {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.2 * dpr, 9 * dpr, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffe6a0';
+    ctx.lineWidth = 1 * dpr;
+    for (let k = -2; k <= 2; k++) {
+      ctx.beginPath();
+      ctx.moveTo(k * 1.2 * dpr, 8 * dpr);
+      ctx.lineTo(k * 2 * dpr, 12 * dpr);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Calamar visto de lado (dir = 1 mira a la derecha). */
+  private squid(qx: number, qy: number, weightG: number, dir: number, excite: number, dpr: number, alpha = 0.92) {
+    const ctx = this.ctx;
+    const size = (10 + Math.min(24, weightG / 18)) * dpr;
+    const ex = excite;
+    ctx.save();
+    ctx.translate(qx, qy);
+    ctx.scale(dir, 1);
+    ctx.globalAlpha = alpha;
+    // Brazos (por detrás).
+    ctx.strokeStyle = `rgba(${200 + 40 * ex},${120 - 60 * ex},${110 - 60 * ex},0.9)`;
+    ctx.lineWidth = 1.6 * dpr;
+    for (let k = 0; k < 5; k++) {
+      const wv = Math.sin(this.t * 6 + k) * 2 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.45, 0);
+      ctx.quadraticCurveTo(size * 0.75, (k - 2) * 1.4 * dpr + wv, size * 1.0, (k - 2) * 2.2 * dpr + wv);
+      ctx.stroke();
+    }
+    // Manto translúcido con cromatóforos.
+    const mg = ctx.createLinearGradient(-size * 0.6, -size * 0.2, size * 0.5, size * 0.2);
+    mg.addColorStop(0, `rgba(${230 - 40 * ex},${200 - 120 * ex},${190 - 120 * ex},0.95)`);
+    mg.addColorStop(1, `rgba(${250},${220 - 80 * ex},${210 - 90 * ex},0.95)`);
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.7, 0);
+    ctx.quadraticCurveTo(-size * 0.2, -size * 0.22, size * 0.45, -size * 0.14);
+    ctx.quadraticCurveTo(size * 0.55, 0, size * 0.45, size * 0.14);
+    ctx.quadraticCurveTo(-size * 0.2, size * 0.22, -size * 0.7, 0);
+    ctx.fill();
+    // Aletas.
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.7, 0);
+    ctx.lineTo(-size * 0.45, -size * 0.2);
+    ctx.lineTo(-size * 0.35, 0);
+    ctx.lineTo(-size * 0.45, size * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    // Ojo.
+    ctx.fillStyle = '#10202c';
+    ctx.beginPath();
+    ctx.arc(size * 0.36, -size * 0.04, 1.8 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Fondeado: el montaje (3 jibioneras y el plomo al final) colgando del costado. */
+  draw(s: FishingSession, dt: number, night: boolean) {
+    const f = this.frame(s.spot, Math.max(14, s.jig.x + 6), dt, night);
+    const { dpr, surf, bob, X, Y } = f;
+    const ctx = this.ctx;
     // Caña y sedal.
     const tipPx = X(s.tip.x);
     const tipPy = Y(s.tip.y) + bob;
@@ -179,78 +274,125 @@ export class FishView {
     ctx.beginPath();
     ctx.moveTo(tipPx, tipPy);
     const sag = s.slack * 8 * dpr;
-    ctx.quadraticCurveTo((tipPx + jx) / 2, Math.max(tipPy, (tipPy + jy) / 2) + sag, jx, jy);
+    const mx = (tipPx + jx) / 2;
+    const my = Math.max(tipPy, (tipPy + jy) / 2) + sag;
+    ctx.quadraticCurveTo(mx, my, jx, jy);
     ctx.stroke();
-    // Jig (gambita naranja con corona de púas).
-    const ang = Math.atan2(s.vel.y, s.vel.x || 0.001);
-    ctx.save();
-    ctx.translate(jx, jy);
-    ctx.rotate(s.phase === 'fishing' ? Math.PI / 2 + Math.sin(this.t * 2) * 0.15 : ang);
-    ctx.fillStyle = '#ff8a2a';
+    if (s.phase === 'idle') return this.squids(s, f);
+    // Plomo al final (gota gris) y las tres jibioneras por encima, en la misma línea.
+    const d = Math.hypot(jx - tipPx, jy - tipPy) || 1;
+    const ux = (tipPx - jx) / d;
+    const uy = (tipPy - jy) / d;
+    const pxPerM = Math.abs(Y(1) - Y(0));
+    ctx.fillStyle = '#7d8790';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 3.2 * dpr, 9 * dpr, 0, 0, Math.PI * 2);
+    ctx.ellipse(jx, jy, 3.6 * dpr, 5.4 * dpr, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#ffe6a0';
-    ctx.lineWidth = 1 * dpr;
-    for (let k = -2; k <= 2; k++) {
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(jx - 1.2 * dpr, jy - 1.6 * dpr, 1.2 * dpr, 2 * dpr, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const cols = ['#ff8a2a', '#ff5fa2', '#7ad35a'];
+    const sway = s.phase === 'fishing' ? Math.sin(this.t * 2) * 0.12 : 0;
+    for (let k = 1; k <= 3; k++) {
+      const off = Math.min(d * 0.9, k * RIG_GAP * pxPerM);
+      // Cada jibionera cuelga de su brazolada, un poco separada de la línea madre.
+      const ax = jx + ux * off;
+      const ay = jy + uy * off;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 0.8 * dpr;
       ctx.beginPath();
-      ctx.moveTo(k * 1.2 * dpr, 8 * dpr);
-      ctx.lineTo(k * 2 * dpr, 12 * dpr);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax + 6 * dpr, ay + 4 * dpr);
       ctx.stroke();
+      this.jig(ax + 7 * dpr, ay + 8 * dpr, Math.PI / 2 + sway * (k % 2 ? 1 : -1) - 0.3, dpr, cols[k - 1]);
     }
-    ctx.restore();
-    // Calamares.
-    for (const q of s.pop.squids) {
-      const qx = X(q.x);
-      const qy = Y(q.y);
-      if (qx < -40 || qx > W + 40) continue;
-      const dir = q.vx >= 0 ? 1 : -1;
-      const size = (10 + Math.min(24, q.weightG / 18)) * dpr;
-      const ex = q.excite;
-      ctx.save();
-      ctx.translate(qx, qy);
-      ctx.scale(dir, 1);
-      ctx.globalAlpha = q.state === 'hooked' ? 1 : 0.92;
-      // Brazos (por detrás).
-      ctx.strokeStyle = `rgba(${200 + 40 * ex},${120 - 60 * ex},${110 - 60 * ex},0.9)`;
-      ctx.lineWidth = 1.6 * dpr;
-      for (let k = 0; k < 5; k++) {
-        const wv = Math.sin(this.t * 6 + k) * 2 * dpr;
-        ctx.beginPath();
-        ctx.moveTo(size * 0.45, 0);
-        ctx.quadraticCurveTo(size * 0.75, (k - 2) * 1.4 * dpr + wv, size * 1.0, (k - 2) * 2.2 * dpr + wv);
-        ctx.stroke();
-      }
-      // Manto translúcido con cromatóforos.
-      const mg = ctx.createLinearGradient(-size * 0.6, -size * 0.2, size * 0.5, size * 0.2);
-      mg.addColorStop(0, `rgba(${230 - 40 * ex},${200 - 120 * ex},${190 - 120 * ex},0.95)`);
-      mg.addColorStop(1, `rgba(${250},${220 - 80 * ex},${210 - 90 * ex},0.95)`);
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.7, 0);
-      ctx.quadraticCurveTo(-size * 0.2, -size * 0.22, size * 0.45, -size * 0.14);
-      ctx.quadraticCurveTo(size * 0.55, 0, size * 0.45, size * 0.14);
-      ctx.quadraticCurveTo(-size * 0.2, size * 0.22, -size * 0.7, 0);
-      ctx.fill();
-      // Aletas.
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.7, 0);
-      ctx.lineTo(-size * 0.45, -size * 0.2);
-      ctx.lineTo(-size * 0.35, 0);
-      ctx.lineTo(-size * 0.45, size * 0.2);
-      ctx.closePath();
-      ctx.fill();
-      // Ojo.
-      ctx.fillStyle = '#10202c';
-      ctx.beginPath();
-      ctx.arc(size * 0.36, -size * 0.04, 1.8 * dpr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    // Profundidad del jig.
+    this.squids(s, f);
+    // Profundidad del montaje.
     ctx.font = `600 ${12 * dpr}px system-ui, sans-serif`;
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.textAlign = 'left';
-    if (s.phase !== 'idle') ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m`, jx + 10 * dpr, jy + 4 * dpr);
+    ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m`, jx + 10 * dpr, jy + 4 * dpr);
+  }
+
+  private squids(s: FishingSession, f: Frame) {
+    for (const q of s.pop.squids) {
+      const qx = f.X(q.x);
+      const qy = f.Y(q.y);
+      if (qx < -40 || qx > f.W + 40) continue;
+      this.squid(qx, qy, q.weightG, q.vx >= 0 ? 1 : -1, q.excite, f.dpr, q.state === 'hooked' ? 1 : 0.92);
+    }
+  }
+
+  /**
+   * Al curry: el hilo sale de la mano, entra en el agua por detrás del barco y llega al pajarito,
+   * que va a unos metros de profundidad. En la pelea se ve el calamar clavado en la potera.
+   */
+  drawCurry(c: CurrySim, prof: Profile, dt: number, night: boolean) {
+    const L = Math.max(1, c.phase === 'fight' || c.phase === 'landing' ? c.X : c.L);
+    const f = this.frame(prof, Math.max(16, L + 4), dt, night, 24);
+    const { dpr, surf, bob, X, Y } = f;
+    const ctx = this.ctx;
+    // Profundidad del pajarito: con el barco en marcha trabaja a pocos metros; al acercarlo, sube.
+    const lureD = Math.min(Math.max(0.3, prof.depth(L) - 0.6), 1.5 + 0.12 * L);
+    const lx = X(L * 0.96);
+    const ly = Y(lureD) + Math.sin(this.t * 1.7) * 1.5 * dpr;
+    // Hilo: desde la mano (popa) hasta el agua y luego en diagonal hasta el pajarito.
+    const hx = X(0) - 14 * dpr;
+    const hy = surf - 12 * dpr + bob;
+    const taut = c.phase === 'fight' ? c.T : 0.4;
+    const sag = (1 - Math.min(1, taut * 1.6)) * 14 * dpr;
+    ctx.strokeStyle = c.phase === 'fight' && c.T > c.tune.good[1] ? '#ff6b4a' : 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.3 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.quadraticCurveTo((hx + lx) / 2, (hy + ly) / 2 + sag, lx, ly);
+    ctx.stroke();
+    if (c.phase === 'off') return;
+    // Pajarito: plomo con dos alas de alambre y la potera detrás.
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.fillStyle = '#8b949c';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6 * dpr, 3 * dpr, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c8d0d6';
+    ctx.lineWidth = 1.2 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(-2 * dpr, 0);
+    ctx.lineTo(-10 * dpr, -8 * dpr);
+    ctx.moveTo(-2 * dpr, 0);
+    ctx.lineTo(-10 * dpr, 7 * dpr);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 0.8 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(6 * dpr, 0);
+    ctx.lineTo(22 * dpr, 2 * dpr);
+    ctx.stroke();
+    ctx.restore();
+    this.jig(lx + 28 * dpr, ly + 2 * dpr, -Math.PI / 2 + Math.sin(this.t * 3) * 0.08, dpr);
+    if (c.phase === 'fight' || c.phase === 'landing') {
+      // Clavado en la potera: mira hacia el barco y tira hacia atrás.
+      const ex = c.mood === 'tira' ? 1 : c.mood === 'aviso' ? 0.6 : 0.2;
+      this.squid(lx + 40 * dpr, ly + 4 * dpr, c.weightG, -1, ex, dpr, 1);
+      if (c.mood === 'tira') {
+        // Chorro de agua del sifón.
+        ctx.strokeStyle = 'rgba(220,240,255,0.5)';
+        ctx.lineWidth = 1.2 * dpr;
+        for (let k = 0; k < 3; k++) {
+          const o = ((this.t * 60 + k * 9) % 26) * dpr;
+          ctx.beginPath();
+          ctx.moveTo(lx + 36 * dpr - o, ly + (k - 1) * 3 * dpr);
+          ctx.lineTo(lx + 30 * dpr - o, ly + (k - 1) * 3 * dpr);
+          ctx.stroke();
+        }
+      }
+    }
+    // Brazas fuera.
+    ctx.font = `700 ${12 * dpr}px system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${(L / 1.83).toFixed(0)} br`, f.W - 10 * dpr, surf + 18 * dpr);
   }
 }

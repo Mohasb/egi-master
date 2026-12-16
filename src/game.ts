@@ -18,6 +18,7 @@ import { GameAudio } from './audio/audio';
 import { MotionInput } from './input/motion';
 import { ReelSpin, SwipeInput } from './input/touch';
 import { FightHud, type FightHudCtx } from './ui/fightHud';
+import type { BoatKit } from './boat/kit';
 import { SpotPicker } from './ui/spotPicker';
 import { placeInfo, placeSpot, DEFAULT_PLACE, inHarbour, type Place } from './sim/quay';
 import { CoastMap } from './ui/coastMap';
@@ -626,6 +627,19 @@ export class Game {
     this.hud.setWind(windName(this.cond.windFrom), this.cond.windKn, this.cond.windFrom, this.session.spot.facing);
     this.hud.setMoon(this.cond.moonPhase);
     if (this.spotPlace) this.updateSpotBonus();
+  }
+
+  /** Lo que el barco toma prestado de la costa: carrete, pelea, picada y sonidos (ver boat/kit.ts). */
+  boatKit(): BoatKit {
+    return {
+      reel: this.reel,
+      fightHud: this.fightHud,
+      audio: this.audio,
+      arcade: this.save.settings.mode === 'arcade',
+      strikeHint: (t, k) => this.hud.setStrikeHint(t, k),
+      flashBite: () => this.hud.flashBite(),
+      vibrate: (p) => this.vibrate(p),
+    };
   }
 
   /** Para el render del puerto (mientras se juega en barco). */

@@ -526,3 +526,48 @@ describe('cabos y franja de pelea', () => {
     for (const st of ['calma', 'avisoViene', 'viene']) if (seen.has(st)) expect(seen.get(st)).toBe(1);
   });
 });
+
+describe('montaje de barco (3 jibioneras y plomo)', () => {
+  /** Fondo plano de 12 m bajo el barco. */
+  function boatSession() {
+    const s = session();
+    s.spot = { ...PORT_SPOT, id: 'barco-test', kind: 'barco', tipX: 0.6, tipH: 2.8, depth: () => 12, bottom: () => 'arena', mixed: false };
+    // El extremo de la caña se fija al construir: una sesión nueva con ese sitio.
+    const b = new FishingSession(s.spot, s.tackle, s.cond, new Rng(3));
+    b.assist = 0;
+    b.bossChance = 0;
+    b.sinkMul = 2.5;
+    b.rigJigs = 3;
+    return b;
+  }
+  it('baja en vertical con el carrete abierto hasta tocar fondo, sin lanzar', () => {
+    const s = boatSession();
+    expect(s.dropRig()).toBe(true);
+    expect(s.phase).toBe('fishing');
+    const ev = run(s, 20);
+    expect(ev.some((e) => e.type === 'bottom')).toBe(true);
+    expect(s.jig.y).toBeGreaterThan(11.5);
+    // Cae junto al costado: apenas se separa del barco.
+    expect(Math.abs(s.jig.x - s.tip.x)).toBeLessThan(2.5);
+  });
+  it('con plomo baja bastante más rápido que una jibionera sola', () => {
+    const a = boatSession();
+    const b = boatSession();
+    b.sinkMul = 1;
+    a.dropRig();
+    b.dropRig();
+    run(a, 4);
+    run(b, 4);
+    expect(a.jig.y).toBeGreaterThan(b.jig.y * 1.8);
+  });
+  it('tres jibioneras atraen más que una', () => {
+    const a = boatSession();
+    a.rigJigs = 1;
+    const one = a.attraction();
+    a.rigJigs = 3;
+    const one3 = a.attraction();
+    a.rigJigs = 1;
+    expect(one3).toBeGreaterThan(one * 1.3);
+    expect(a.attraction()).toBeCloseTo(one);
+  });
+});

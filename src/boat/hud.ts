@@ -2,6 +2,7 @@ import { tx } from '../i18n';
 import { MAP, heightAt } from './coast';
 import { Sonar } from './sonar';
 import { FishView } from './fishView';
+import { PULL_MAX, LET_MAX, BRAZA } from './curry';
 import './boat.css';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string): HTMLElementTagNameMap[K] {
@@ -13,6 +14,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?:
 }
 
 const MAP_Z0 = -170;
+export type HudMode = 'sail' | 'anchor' | 'curry';
+/** Recorrido del dedo (px/s) que equivale a 1 m/s de hilo. */
+const HAND_PX = 170;
+/** Al levantar el dedo para volver a agarrar (mano sobre mano), el hilo no corre hasta pasado esto (ms). */
+const REGRIP_MS = 380;
 /** Flecha de volver (mismo trazo que los iconos del juego). */
 const BACK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12H5M11 5.5L4.5 12l6.5 6.5"/></svg>';
@@ -34,6 +40,11 @@ export class BoatHud {
   onJerk: (() => void) | null = null;
   onLift: (() => void) | null = null;
   onKeep: (() => void) | null = null;
+  onCurry: (() => void) | null = null;
+  onCurryStop: (() => void) | null = null;
+  onCurryLand: (() => void) | null = null;
+  onCurrySpeed: ((d: number) => void) | null = null;
+  mode: HudMode = 'sail';
 
   private depthEl: HTMLElement;
   private speedEl: HTMLElement;
@@ -58,6 +69,25 @@ export class BoatHud {
   private castMode: 'cast' | 'land' | 'snag' = 'cast';
   private onLand: (() => void) | null = null;
   private onBreak: (() => void) | null = null;
+  private curryBtn: HTMLButtonElement;
+  private curryBar: HTMLDivElement;
+  private curryMain: HTMLButtonElement;
+  private currySpd: HTMLElement;
+  private hand: HTMLDivElement;
+  private track: HTMLDivElement;
+  private gZones: HTMLDivElement;
+  private gNeedle: HTMLDivElement;
+  private gRed: HTMLDivElement;
+  private handInfo: HTMLElement;
+  private cueEl: HTMLDivElement;
+  private trackOff = 0;
+  private hp = -1;
+  private hY = 0;
+  private hT = 0;
+  private hMoveT = 0;
+  private hUpT = -1e9;
+  private hV = 0;
+  private c = { zones: '', needle: '', red: '', info: '', cue: '', main: '', track: '' };
   private keys = new Set<string>();
   private kd = (e: KeyboardEvent) => this.keys.add(e.key.toLowerCase());
   private ku = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
@@ -145,13 +175,16 @@ export class BoatHud {
     this.anchorBtn = el('button', 'bm-btn bm-cta bm-anchor bm-off', root, tx('Fondear y pescar', 'Anchor & fish'));
     this.anchorBtn.addEventListener('click', () => this.onAnchor?.());
     this.sail.push(this.anchorBtn);
+    this.curryBtn = el('button', 'bm-btn bm-curry-btn bm-off', root, tx('Pescar al curry', 'Troll for squid'));
+    this.curryBtn.addEventListener('click', () => this.onCurry?.());
+    this.sail.push(this.curryBtn);
 
     // Pesca fondeado.
     this.fish = el('div', 'bm-fish bm-hidden', root);
     const fv = el('div', 'bm-panel bm-fishview', this.fish);
     fv.appendChild(this.fishView.el);
     const bar = el('div', 'bm-fishbar', this.fish);
-    this.castBtn = el('button', 'bm-btn bm-cta', bar, tx('Lanzar', 'Cast'));
+    this.castBtn = el('button', 'bm-btn bm-cta', bar, tx('Bajar montaje', 'Drop rig'));
     this.castBtn.addEventListener('click', () => {
       if (this.castMode === 'land') this.onLand?.();
       else if (this.castMode === 'snag') this.onBreak?.();
@@ -191,6 +224,60 @@ export class BoatHud {
     this.reelEl.addEventListener('pointerup', rup);
     this.reelEl.addEventListener('pointercancel', rup);
 
+    // Curry: barra (velocidad, recoger / salabre) y el volantín (el hilo en la mano).
+    this.curryBar = el('div', 'bm-currybar bm-hidden', root);
+    const minus = el('button', 'bm-btn bm-spd', this.curryBar, '−');
+    minus.addEventListener('click', () => this.onCurrySpeed?.(-1));
+    this.currySpd = el('span', 'bm-spd-v', this.curryBar, '2.3 kn');
+    const plus = el('button', 'bm-btn bm-spd', this.curryBar, '+');
+    plus.addEventListener('click', () => this.onCurrySpeed?.(1));
+    this.curryMain = el('button', 'bm-btn bm-curry-main', this.curryBar, tx('Recoger', 'Reel in'));
+    this.curryMain.addEventListener('click', () => (this.c.main === 'land' ? this.onCurryLand?.() : this.onCurryStop?.()));
+    this.hand = el('div', 'bm-panel bm-hand bm-hidden', root);
+    el('div', 'bm-hand-lbl', this.hand, tx('Volantín', 'Handline'));
+    const gauge = el('div', 'bm-gauge', this.hand);
+    this.gZones = el('div', 'bm-gauge-zones', gauge);
+    this.gRed = el('div', 'bm-gauge-red', gauge);
+    this.gNeedle = el('div', 'bm-gauge-needle', gauge);
+    this.track = el('div', 'bm-hand-track', this.hand);
+    el('i', 'bm-hand-grip', this.track);
+    this.handInfo = el('div', 'bm-hand-info', this.hand, '');
+    el('div', 'bm-hand-help', this.hand, tx('↓ recoge · ↑ refila', '↓ pull · ↑ let out'));
+    this.cueEl = el('div', 'bm-cue', root, '');
+    const hdown = (e: PointerEvent) => {
+      if (this.hp !== -1) return;
+      this.hp = e.pointerId;
+      this.hand.setPointerCapture(e.pointerId);
+      this.hY = e.clientY;
+      this.hT = e.timeStamp;
+      this.hMoveT = performance.now();
+      this.hV = 0;
+      this.hand.classList.add('bm-grip');
+      e.preventDefault();
+    };
+    const hmove = (e: PointerEvent) => {
+      if (e.pointerId !== this.hp) return;
+      const dtm = (e.timeStamp - this.hT) / 1000;
+      if (dtm <= 0) return;
+      // Abajo = recoger (+), arriba = refilar (−).
+      const v = (e.clientY - this.hY) / dtm / HAND_PX;
+      this.hV = this.hV * 0.4 + Math.max(-LET_MAX, Math.min(PULL_MAX, v)) * 0.6;
+      this.hY = e.clientY;
+      this.hT = e.timeStamp;
+      this.hMoveT = performance.now();
+    };
+    const hup = (e: PointerEvent) => {
+      if (e.pointerId !== this.hp) return;
+      this.hp = -1;
+      this.hUpT = performance.now();
+      this.hV = 0;
+      this.hand.classList.remove('bm-grip');
+    };
+    this.hand.addEventListener('pointerdown', hdown);
+    this.hand.addEventListener('pointermove', hmove);
+    this.hand.addEventListener('pointerup', hup);
+    this.hand.addEventListener('pointercancel', hup);
+
     this.toastEl = el('div', 'bm-toast', this.fish);
     this.card = el('div', 'bm-panel bm-card bm-hidden', this.fish);
 
@@ -215,7 +302,7 @@ export class BoatHud {
 
   private placeRingIdle() {
     this.ring.style.left = 'calc(96px + var(--sl))';
-    this.ring.style.top = 'calc(100% - 110px - var(--sb))';
+    this.ring.style.top = this.mode === 'curry' ? 'calc(100% - 150px - var(--sb))' : 'calc(100% - 110px - var(--sb))';
     this.ring.style.opacity = '0.55';
   }
 
@@ -223,11 +310,91 @@ export class BoatHud {
     this.root.style.display = on ? '' : 'none';
   }
 
-  setMode(mode: 'sail' | 'anchor') {
-    for (const e of this.sail) e.classList.toggle('bm-hidden', mode !== 'sail');
-    this.fish.classList.toggle('bm-hidden', mode !== 'anchor');
+  setMode(mode: HudMode) {
+    this.mode = mode;
+    for (const e of this.sail) e.classList.toggle('bm-hidden', mode === 'anchor' || (mode === 'curry' && (e === this.anchorBtn || e === this.curryBtn)));
+    this.fish.classList.toggle('bm-hidden', mode === 'sail');
     this.root.classList.toggle('bm-anchored', mode === 'anchor');
-    if (mode !== 'anchor') this.hideCard();
+    this.root.classList.toggle('bm-curry', mode === 'curry');
+    this.curryBar.classList.toggle('bm-hidden', mode !== 'curry');
+    this.hand.classList.toggle('bm-hidden', mode !== 'curry');
+    if (mode !== 'curry') this.setCue('');
+    this.hideCard();
+    this.placeRingIdle();
+  }
+
+  /** Con el carrete de la costa (kit): se oculta el carrete propio del prototipo. */
+  setKit(on: boolean) {
+    this.root.classList.toggle('bm-kit', on);
+  }
+
+  setCurryable(on: boolean) {
+    this.curryBtn.classList.toggle('bm-off', !on);
+  }
+
+  /** El hilo en la mano: dedos puestos y velocidad (m/s, + recoge, − refila). */
+  handInput(): { on: boolean; speed: number } {
+    const k = this.keys;
+    if (k.has('r') || k.has('f') || k.has('g')) return { on: true, speed: k.has('r') ? 1 : k.has('f') ? -1.6 : 0 };
+    const now = performance.now();
+    if (this.hp !== -1) {
+      // Dedo quieto: se aguanta el hilo (la velocidad cae a 0 enseguida).
+      if (now - this.hMoveT > 90) this.hV *= 0.5;
+      return { on: true, speed: this.hV };
+    }
+    return { on: now - this.hUpT < REGRIP_MS, speed: 0 };
+  }
+
+  /** Estado del curry: tensión con sus zonas, aviso grande, brazas y botón principal. */
+  curryView(o: {
+    phase: string;
+    T: number;
+    good: readonly [number, number];
+    sweet: readonly [number, number];
+    cue: -1 | 0 | 1;
+    L: number;
+    lineV: number;
+    redK: number;
+    slackK: number;
+    knots: number;
+    dt: number;
+  }) {
+    const c = this.c;
+    const TMAX = 1.2;
+    const p = (t: number) => ((Math.max(0, Math.min(TMAX, t)) / TMAX) * 100).toFixed(1);
+    const zones = `linear-gradient(0deg, var(--z-slack) 0 ${p(o.good[0])}%, var(--z-good) ${p(o.good[0])}% ${p(o.sweet[0])}%, var(--z-sweet) ${p(o.sweet[0])}% ${p(o.sweet[1])}%, var(--z-good) ${p(o.sweet[1])}% ${p(o.good[1])}%, var(--z-red) ${p(o.good[1])}% 100%)`;
+    if (zones !== c.zones) this.gZones.style.background = c.zones = zones;
+    const fighting = o.phase === 'fight';
+    const needle = fighting ? `${p(o.T)}%` : '-10%';
+    if (needle !== c.needle) this.gNeedle.style.bottom = c.needle = needle;
+    const red = fighting ? (Math.max(o.redK, o.slackK) > 0.05 ? (o.redK > o.slackK ? 'r' : 's') + Math.round(Math.max(o.redK, o.slackK) * 10) : '') : '';
+    if (red !== c.red) {
+      c.red = red;
+      this.gRed.className = 'bm-gauge-red' + (red ? (red[0] === 'r' ? ' bm-on-red' : ' bm-on-slack') : '');
+      this.gRed.style.opacity = red ? String(0.25 + 0.075 * Number(red.slice(1))) : '0';
+    }
+    const info = `${(o.L / BRAZA).toFixed(0)} br`;
+    if (info !== c.info) this.handInfo.textContent = c.info = info;
+    // El hilo del volantín se desliza al recoger o refilar.
+    this.trackOff += o.lineV * o.dt * 60;
+    const tr = `${this.trackOff.toFixed(0)}px`;
+    if (tr !== c.track) this.track.style.backgroundPositionY = c.track = tr;
+    this.setCue(fighting ? (o.cue < 0 ? 'let' : o.cue > 0 ? 'pull' : 'hold') : '');
+    const main = o.phase === 'landing' ? 'land' : 'stop';
+    if (main !== c.main) {
+      c.main = main;
+      this.curryMain.textContent = main === 'land' ? tx('Salabre', 'Net it') : tx('Recoger', 'Reel in');
+      this.curryMain.classList.toggle('bm-cta', main === 'land');
+    }
+    const spd = `${o.knots.toFixed(1)} kn`;
+    if (this.currySpd.textContent !== spd) this.currySpd.textContent = spd;
+  }
+
+  private setCue(k: '' | 'let' | 'pull' | 'hold') {
+    if (k === this.c.cue) return;
+    this.c.cue = k;
+    this.cueEl.className = 'bm-cue' + (k ? ' bm-on bm-cue-' + k : '');
+    this.cueEl.textContent = k === 'let' ? tx('¡REFILA!', 'LET IT RUN!') : k === 'pull' ? tx('¡RECOGE!', 'PULL IN!') : k === 'hold' ? tx('Aguanta', 'Hold') : '';
   }
 
   readouts(depth: number, knots: number, bottom: string) {
@@ -254,7 +421,7 @@ export class BoatHud {
     else if (o.phase === 'landing') mode = 'land';
     if (mode !== this.castMode) {
       this.castMode = mode;
-      this.castBtn.textContent = mode === 'land' ? tx('Salabre', 'Net it') : mode === 'snag' ? tx('Romper', 'Break off') : tx('Lanzar', 'Cast');
+      this.castBtn.textContent = mode === 'land' ? tx('Salabre', 'Net it') : mode === 'snag' ? tx('Romper', 'Break off') : tx('Bajar montaje', 'Drop rig');
     }
     this.castBtn.disabled = mode === 'cast' && o.phase !== 'idle';
     this.castBtn.style.opacity = this.castBtn.disabled ? '0.45' : '1';
@@ -298,8 +465,9 @@ export class BoatHud {
     const row = el('div', 'bm-row', card);
     const keep = el('button', 'bm-btn bm-cta', row, tx('Seguir pescando', 'Keep fishing'));
     keep.addEventListener('click', () => this.onKeep?.());
-    const lift = el('button', 'bm-btn', row, tx('Levar ancla', 'Lift anchor'));
-    lift.addEventListener('click', () => this.onLift?.());
+    const curry = this.mode === 'curry';
+    const lift = el('button', 'bm-btn', row, curry ? tx('Recoger', 'Reel in') : tx('Levar ancla', 'Lift anchor'));
+    lift.addEventListener('click', () => (curry ? this.onCurryStop?.() : this.onLift?.()));
     card.classList.remove('bm-hidden');
     this.toastEl.classList.remove('bm-on');
   }

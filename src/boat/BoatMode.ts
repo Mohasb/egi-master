@@ -1,19 +1,25 @@
 import { BoatScene, type BoatPose, type CamMode } from './scene';
 import { BoatHud } from './hud';
-import { MAP, HARBOUR, coastZ, depthAt, bottomAt, makeSchools, attractRoute, type SquidSchool } from './coast';
-import { FishingSession, type SimEvent } from '../sim/fishing';
+import { MAP, HARBOUR, coastZ, depthAt, bottomAt, seaDist, makeSchools, attractRoute, type SquidSchool } from './coast';
+import { FishingSession, FIGHT_TUNE, type SimEvent } from '../sim/fishing';
+import type { FightHudCtx } from '../ui/fightHud';
+import { CurrySim, type CurryEvent } from './curry';
+import type { BoatKit } from './kit';
+import type { Profile } from './fishView';
 import type { Spot, BottomType } from '../sim/spot';
 import { computeConditions } from '../sim/conditions';
 import { defaultTackle } from '../data/tackle';
 import { SPECIES } from '../data/species';
 import { TRASH } from '../data/economy';
-import { Rng, clamp } from '../sim/rng';
+import { Rng, clamp, smoothstep as smooth } from '../sim/rng';
 import { tx } from '../i18n';
 
 /** Zona del indicador del carrete en la pelea: soltar (en cero) o recoger. */
 const CUE_LETGO = { lo: 0, hi: 0.05 };
 const CUE_REEL = { lo: 0.3, hi: 1.4 };
-const MAX_SPEED = 7; // m/s (unos 13.5 nudos)
+/** Velocidades del curry que se pueden elegir (nudos). */
+const CURRY_KN = [1.6, 2.0, 2.3, 2.7, 3.1, 3.5];
+const MAX_SPEED = 12; // m/s (unos 23 nudos: el mapa se cruza en algo más de un minuto)
 const KN = 1.944;
 
 const BOTTOM_NAME: Record<BottomType, () => string> = {
@@ -44,7 +50,23 @@ export class BoatMode {
   private snapCam = true;
 
   private pose: BoatPose;
-  private mode: 'sail' | 'anchor' = 'sail';
+  private mode: 'sail' | 'anchor' | 'curry' = 'sail';
+  private kit: BoatKit | null = null;
+  private fhCtx: FightHudCtx = { arcade: true, reelSet: 1, pressing: false, perfectWin: 0.3 };
+  private lastClickTurn = 0;
+  private dragClicks = 0;
+  private hudWasHidden = false;
+  private curry: CurrySim;
+  private curryKn = 2;
+  private letClicks = 0;
+  private curryProf: Profile;
+  /** Con la picada, tocar en cualquier sitio clava (como en costa). */
+  private onTap = (e: PointerEvent) => {
+    const s = this.session;
+    if (this.mode !== 'anchor' || !s || !s.grabbed || s.phase !== 'fishing') return;
+    if ((e.target as HTMLElement).closest('.bm-back, .bm-card')) return;
+    this.doJerk(0.7);
+  };
   private schools: SquidSchool[];
   private route = attractRoute();
   private routeI = 0;
@@ -77,7 +99,20 @@ export class BoatMode {
       this.io.observe(canvas);
     }
     this.onResize();
+    this.curry = new CurrySim(this.rng);
+    // Perfil del fondo detrás del barco (para la vista lateral del curry).
+    this.curryProf = {
+      depth: (x) => Math.max(0.6, depthAt(this.pose.x - Math.sin(this.pose.heading) * x, this.pose.z - Math.cos(this.pose.heading) * x)),
+      bottom: (x) => bottomAt(this.pose.x - Math.sin(this.pose.heading) * x, this.pose.z - Math.cos(this.pose.heading) * x),
+    };
+    document.addEventListener('pointerdown', this.onTap, true);
     if (!opts.attract) this.makeHud();
+  }
+
+  /** Carrete, pelea y picada de la costa (ver kit.ts). Sin kit, se usan los controles propios. */
+  setKit(kit: BoatKit | null) {
+    this.kit = kit;
+    this.hud?.setKit(!!kit);
   }
 
   // ---------------------------------------------------------------- API
@@ -101,6 +136,8 @@ export class BoatMode {
 
   dispose() {
     this.stop();
+    this.releaseKit();
+    document.removeEventListener('pointerdown', this.onTap, true);
     this.ro.disconnect();
     this.io?.disconnect();
     this.hud?.dispose();
@@ -114,6 +151,7 @@ export class BoatMode {
     this.bs.setLight(on, this.quality);
     if (on) {
       this.liftAnchor();
+      this.stopCurry();
       this.hud?.setVisible(false);
       this.placeOnRoute();
     } else {
@@ -134,11 +172,18 @@ export class BoatMode {
     h.onAnchor = () => this.dropAnchor();
     h.onLift = () => this.liftAnchor();
     h.onCast = () => this.cast();
-    h.onJerk = () => this.session?.jerk(0.7);
+    h.onJerk = () => this.doJerk(0.7);
     h.onKeep = () => {
       this.session?.finishCatch();
       h.hideCard();
     };
+    h.onCurry = () => this.startCurry();
+    h.onCurryStop = () => this.stopCurry();
+    h.onCurryLand = () => this.curry.land();
+    h.onCurrySpeed = (d) => {
+      this.curryKn = clamp(this.curryKn + d, 0, CURRY_KN.length - 1);
+    };
+    h.setKit(!!this.kit);
     h.setMode('sail');
   }
 
@@ -185,6 +230,7 @@ export class BoatMode {
     dt = Math.min(0.1, this.acc);
     this.acc = 0;
     this.step(dt);
+    this.bs.setTroll(this.mode === 'curry' && this.curry.phase !== 'off' ? (this.curry.phase === 'fight' ? this.curry.X : this.curry.L) : 0);
     const cam: CamMode = this.attract ? 'attract' : this.mode === 'anchor' ? 'anchor' : 'sail';
     this.bs.update(dt, this.pose, cam, this.snapCam);
     this.snapCam = false;
@@ -195,7 +241,10 @@ export class BoatMode {
     const p = this.pose;
     if (this.attract) this.autopilot(dt);
     else if (this.mode === 'sail') this.drive(dt);
-    else {
+    else if (this.mode === 'curry') {
+      this.drive(dt, CURRY_KN[this.curryKn] / KN);
+      this.curryStep(dt);
+    } else {
       p.speed *= Math.exp(-2 * dt);
       this.fishStep(dt);
     }
@@ -203,30 +252,44 @@ export class BoatMode {
     if (!this.attract && this.hud) this.hudStep(dt);
   }
 
-  /** Joystick → rumbo deseado (norte arriba) y gas. */
-  private drive(dt: number) {
+  /**
+   * Joystick → rumbo deseado (norte arriba) y gas. Con `fixed` (curry) la marcha es fija y lenta:
+   * el joystick solo marca el rumbo.
+   */
+  private drive(dt: number, fixed?: number) {
     const p = this.pose;
     const h = this.hud!;
     const k = h.keyStick();
     const sx = k ? k.x : h.stick.x;
     const sy = k ? k.y : h.stick.y;
     const m = Math.min(1, Math.hypot(sx, sy));
+    if (fixed !== undefined) {
+      if (m > 0.25) {
+        let diff = Math.atan2(sx, sy) - p.heading;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        const turn = clamp(diff, -0.5 * dt, 0.5 * dt);
+        p.heading += turn;
+        p.roll = p.roll + (clamp(-turn / dt / 0.5, -1, 1) * 0.05 - p.roll) * Math.min(1, dt * 3);
+      } else p.roll *= Math.exp(-3 * dt);
+      p.speed += clamp(fixed - p.speed, -1.5 * dt, 1.5 * dt);
+      return;
+    }
     if (m > 0.05) {
       const want = Math.atan2(sx, sy);
       let diff = want - p.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      const rate = 1.3 * (0.35 + 0.65 * Math.min(1, Math.abs(p.speed) / 3));
+      const rate = 1.7 * (0.35 + 0.65 * Math.min(1, Math.abs(p.speed) / 3));
       const turn = clamp(diff, -rate * dt, rate * dt);
       p.heading += turn;
       p.roll = p.roll + (clamp(-turn / dt / 1.3, -1, 1) * 0.08 - p.roll) * Math.min(1, dt * 3);
       // Si hay que girar mucho, se frena un poco (no se acelera de lado).
       const align = Math.max(0.15, Math.cos(diff));
       const target = MAX_SPEED * m * align;
-      const a = target > p.speed ? 1.6 : 2.2;
+      const a = target > p.speed ? 3.4 : 4;
       p.speed += clamp(target - p.speed, -a * dt, a * dt);
     } else {
       p.roll *= Math.exp(-3 * dt);
-      p.speed *= Math.exp(-0.45 * dt); // inercia: se va parando solo
+      p.speed *= Math.exp(-0.6 * dt); // inercia: se va parando solo
       if (p.speed < 0.05) p.speed = 0;
     }
   }
@@ -313,11 +376,27 @@ export class BoatMode {
       const slow = Math.abs(p.speed) < 0.6;
       const okDepth = depth >= 3;
       h.setAnchorable(slow && okDepth);
+      // El curry se hace pegado a costa y despacio.
+      const sd = seaDist(p.x, p.z);
+      h.setCurryable(Math.abs(p.speed) < 3 && depth >= 2.5 && sd < 140);
       const sc = this.schoolAt(p.x, p.z);
       if (sc.infl > 0.25) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
       else if (slow && !okDepth) h.setHint(tx('Muy poco fondo para fondear', 'Too shallow to anchor'));
       else if (Math.abs(p.speed) > 0.3 || !slow) h.setHint(null);
-      else h.setHint(tx('Busca manchas de calamar en la sonda', 'Look for squid marks on the sonar'));
+      else h.setHint(tx('Busca manchas de calamar en la sonda, o pesca al curry pegado a costa', 'Look for squid marks on the sonar, or troll close to the shore'));
+    } else if (this.mode === 'curry') {
+      const sd = seaDist(p.x, p.z);
+      if (this.curry.phase === 'trolling' || this.curry.phase === 'paying')
+        h.setHint(
+          sd > 110
+            ? tx('Muy lejos de la costa: acércate (curry pegado a costa)', 'Too far from the shore: get closer')
+            : depth < 2.5
+              ? tx('¡Poco fondo! Abre un poco', 'Shallow! Steer out a bit')
+              : CURRY_KN[this.curryKn] > 3.2
+                ? tx('Vas rápido: el calamar no sigue el pajarito', 'Too fast: squid will not follow the lure')
+                : null,
+        );
+      else h.setHint(null);
     }
   }
 
@@ -362,16 +441,23 @@ export class BoatMode {
     let infl = 0;
     for (const sc of this.schools) infl += sc.strength * Math.exp(-((Math.hypot(sc.x - ax, sc.z - az) / sc.r) ** 2));
     s.spotBonus = 0.35 + 1.4 * infl;
-    s.arcade = infl > 0.35;
-    s.assist = 1;
+    // Mismo modo que en costa (Arcade o Lobo de Mar). El calamar «regalado» de Arcade, solo si hay calamar debajo.
+    const arcade = this.kit ? this.kit.arcade : true;
+    s.arcade = arcade;
+    s.arcadeSpawn = infl > 0.3;
+    s.assist = arcade ? 1 : 0.35;
     s.bossChance = 0;
+    // Montaje de barco: 3 jibioneras y un plomo al final.
+    s.rigJigs = 3;
+    s.sinkMul = 2.6;
     this.session = s;
     this.casts = 0;
     this.bites = 0;
     const h = this.hud!;
     h.setMode('anchor');
     h.setHint(null);
-    h.toast(tx('Fondeado. Lanza y deja bajar el jig', 'Anchored. Cast and let the jig sink'), 2.2);
+    this.useKit();
+    h.toast(tx('Fondeado. Baja el montaje: 3 jibioneras y el plomo', 'Anchored. Drop the rig: 3 jigs and a sinker'), 2.4);
   }
 
   private liftAnchor() {
@@ -379,49 +465,271 @@ export class BoatMode {
     this.session?.reset();
     this.session = null;
     this.mode = 'sail';
+    this.releaseKit();
     this.hud?.setMode('sail');
+  }
+
+  /** Muestra el carrete y la pelea de la costa encima del barco. */
+  private useKit() {
+    const k = this.kit;
+    if (!k) return;
+    const hudEl = document.getElementById('hud');
+    if (hudEl) {
+      this.hudWasHidden = hudEl.classList.contains('hidden');
+      hudEl.classList.remove('hidden');
+    }
+    document.body.classList.add('boat-kit');
+    k.reel.stop();
+    k.reel.invalidate();
+  }
+
+  private releaseKit() {
+    const k = this.kit;
+    if (!k || !document.body.classList.contains('boat-kit')) return;
+    k.reel.stop();
+    k.reel.fightMode = false;
+    k.reel.slipping = false;
+    k.reel.dragLocked = false;
+    k.reel.invalidate();
+    k.fightHud.update(0, null, this.fhCtx);
+    k.strikeHint(null);
+    document.body.classList.remove('boat-kit', 'fighting', 'boss-fight');
+    if (this.hudWasHidden) document.getElementById('hud')?.classList.add('hidden');
   }
 
   private cast() {
     const s = this.session;
     if (!s || s.phase !== 'idle') return;
-    s.doCast(0.55);
-    this.casts++;
+    if (s.dropRig()) {
+      this.casts++;
+      this.kit?.audio.splash();
+    }
+  }
+
+  private doJerk(strength: number) {
+    const s = this.session;
+    if (!s || s.phase !== 'fishing') return;
+    s.jerk(strength);
+    this.kit?.audio.jerk();
+  }
+
+  // ---------------------------------------------------------------- curry
+
+  private startCurry() {
+    if (this.mode !== 'sail' || !this.hud) return;
+    this.mode = 'curry';
+    this.curryKn = 2;
+    this.curry.arcade = this.kit ? this.kit.arcade : true;
+    this.curry.start();
+    this.hud.setMode('curry');
+    this.hud.toast(tx('Al curry: largando 15 brazas de hilo...', 'Trolling: paying out 15 fathoms of line...'), 2.4);
+  }
+
+  private stopCurry() {
+    if (this.mode !== 'curry') return;
+    this.curry.stop();
+    this.mode = 'sail';
+    this.hud?.setMode('sail');
+  }
+
+  /** Picadas por segundo donde va el pajarito: bancos de calamar y cercanía a la costa. */
+  private curryBiteRate(): number {
+    const p = this.pose;
+    const back = this.curry.L * 0.95;
+    const lx = p.x - Math.sin(p.heading) * back;
+    const lz = p.z - Math.cos(p.heading) * back;
+    const sc = this.schoolAt(lx, lz);
+    const sd = seaDist(lx, lz);
+    const d = depthAt(lx, lz);
+    // Pegado a costa: lo mejor entre 10 y 70 m de la orilla, y con 3 a 18 m de fondo.
+    const coast = smooth(4, 14, sd) * (1 - smooth(70, 140, sd)) * smooth(2, 4, d) * (1 - smooth(18, 28, d));
+    return (0.02 + 0.07 * Math.min(1.6, sc.infl)) * coast;
+  }
+
+  private curryStep(dt: number) {
+    const c = this.curry;
+    const h = this.hud;
+    if (!h) return;
+    const hand = h.handInput();
+    c.handOn = hand.on;
+    c.hand = hand.speed;
+    const L0 = c.L;
+    const ev = c.update(dt, { boatSpeed: Math.max(0, this.pose.speed), biteRate: this.curryBiteRate() });
+    for (const e of ev) this.onCurryEvent(e);
+    const lineV = (L0 - c.L) / Math.max(1e-3, dt);
+    // Chicharra de los dedos: un clic por cada palmo de hilo que corre al refilar.
+    if (c.phase === 'fight' && lineV < -0.2 && this.kit) {
+      this.letClicks += (-lineV * dt) / 0.2;
+      if (this.letClicks >= 1) {
+        this.letClicks = 0;
+        this.kit.audio.dragClick();
+      }
+    }
+    const t = c.tune;
+    h.curryView({
+      phase: c.phase,
+      T: c.T,
+      good: t.good,
+      sweet: t.sweet,
+      cue: c.cue,
+      L: c.phase === 'fight' ? c.L : c.L,
+      lineV,
+      redK: c.redK,
+      slackK: c.slackK,
+      knots: CURRY_KN[this.curryKn],
+      dt,
+    });
+    h.fishView.drawCurry(c, this.curryProf, dt, this.night);
+    // Vibración suave mientras va en rojo.
+    if (c.phase === 'fight' && c.T > t.good[1] && this.kit) {
+      this.redPulse -= dt;
+      if (this.redPulse <= 0) {
+        this.redPulse = 0.3;
+        this.kit.vibrate(30);
+      }
+    }
+  }
+
+  private redPulse = 0;
+
+  private onCurryEvent(e: CurryEvent) {
+    const h = this.hud!;
+    const k = this.kit;
+    const T = (es: string, en: string, secs?: number) => h.toast(tx(es, en), secs);
+    switch (e.type) {
+      case 'paid':
+        return T('Pajarito a 15 brazas. A curricar pegado a costa', 'Lure 15 fathoms back. Troll along the shore', 2.2);
+      case 'bite':
+        k?.audio.bite();
+        k?.flashBite();
+        k?.vibrate([60, 40, 90]);
+        return T('¡Pica! Hilo en la mano: recoge y refila si tira', 'Bite! Line in hand: pull, and let it run if it pulls', 2.4);
+      case 'warn':
+        k?.audio.warnJet();
+        return;
+      case 'run':
+        return;
+      case 'tired':
+        k?.audio.warnCome();
+        return T('¡Cansado! Recoge sin parar', 'Tired! Keep pulling', 1.6);
+      case 'tear':
+        k?.audio.lost();
+        k?.vibrate([80, 40, 80]);
+        return T('¡Se ha rajado! Demasiada tensión: hay que refilar', 'Torn off! Too much tension: let line run', 2.6);
+      case 'unhooked':
+        k?.audio.lost();
+        return T('Se ha soltado: el hilo quedó flojo', 'It came off: the line went slack', 2.4);
+      case 'surface':
+        k?.audio.hook();
+        return T('¡Arriba! Usa el salabre', 'At the surface! Use the net', 2.2);
+      case 'landFail':
+        k?.audio.lost();
+        return T('Se ha escapado del salabre', 'It escaped the net', 2);
+      case 'landed': {
+        k?.audio.landed();
+        this.catches.push({ x: this.pose.x, z: this.pose.z });
+        h.showCatch({ species: SPECIES.loligo.common, weightG: e.weightG, mantleCm: e.mantleCm, depth: 0 });
+        return;
+      }
+    }
   }
 
   private fishStep(dt: number) {
     const s = this.session;
     const h = this.hud;
     if (!s || !h) return;
-    const reel = h.keyReel() ? 0.6 : h.reelHeld ? h.reel : 0;
-    s.setReel(reel);
-    // Pelea nueva: mantener recoge, soltar deja que el freno dé hilo solo.
-    s.reelHeld = h.keyReel() || h.reelHeld;
-    const ev = s.update(dt);
-    for (const e of ev) this.onEvent(e);
+    const k = this.kit;
+    if (k) {
+      // El carrete de la costa: mantener recoge (y deslizar cambia la velocidad).
+      const speed = k.reel.update(dt);
+      s.setReel(speed);
+      s.reelHeld = k.reel.active;
+      s.reelSet = k.reel.setNorm;
+      if (Math.abs(k.reel.turns - this.lastClickTurn) > 0.25) {
+        this.lastClickTurn = k.reel.turns;
+        k.audio.click();
+      }
+    } else {
+      const reel = h.keyReel() ? 0.6 : h.reelHeld ? h.reel : 0;
+      s.setReel(reel);
+      s.reelHeld = h.keyReel() || h.reelHeld;
+    }
+    // Subpasos fijos (y la cámara lenta de la red de seguridad de Arcade), como en costa.
+    const ev: SimEvent[] = [];
+    let left = dt * s.slowMo;
+    while (left > 1e-6) {
+      const st = Math.min(1 / 60, left);
+      ev.push(...s.update(st));
+      left -= st;
+    }
+    for (const e of ev) {
+      k?.fightHud.onEvent(e);
+      this.onEvent(e);
+    }
     h.fishControls({
       phase: s.phase,
       snag: !!s.snag,
       onLand: () => s.land('salabre'),
       onBreak: () => s.breakOff(),
-      // Qué pide el calamar: soltar (zona en cero) o recoger.
-      zone: s.fightCue < 0 ? CUE_LETGO : s.fightCue > 0 ? CUE_REEL : null,
+      zone: k ? null : s.fightCue < 0 ? CUE_LETGO : s.fightCue > 0 ? CUE_REEL : null,
     });
+    if (k) {
+      // Chicharra del freno.
+      this.dragClicks += (s.dragSlip * dt * s.slowMo) / 0.011;
+      let n = 0;
+      while (this.dragClicks >= 1 && n++ < 6) {
+        this.dragClicks -= 1;
+        k.audio.dragClick();
+      }
+      if (this.dragClicks > 6) this.dragClicks = 0;
+      k.reel.slipping = s.phase === 'fight' && s.dragSlip > 0;
+      k.reel.slip = s.phase === 'fight' ? s.dragSlip : 0;
+      k.reel.dragLocked = s.phase === 'fight' || s.phase === 'landing';
+      const f = s.fight;
+      const v = s.phase === 'fight' ? s.fightView : null;
+      const fighting = !!v && !!f && !f.trash;
+      document.body.classList.toggle('fighting', fighting);
+      document.body.classList.toggle('boss-fight', fighting && !!f?.boss);
+      if (k.reel.fightMode && !v) k.reel.invalidate();
+      k.reel.fightMode = !!v;
+      const ctx = this.fhCtx;
+      ctx.arcade = s.arcade;
+      ctx.reelSet = k.reel.setNorm;
+      ctx.pressing = k.reel.active;
+      ctx.perfectWin = (s.arcade ? FIGHT_TUNE.arcade : FIGHT_TUNE.experto).perfectWin;
+      k.fightHud.update(dt, v, ctx);
+      const strikeK = s.grabT / s.perfectStrikeWin;
+      k.strikeHint(
+        s.phase === 'fishing' && s.grabbed
+          ? s.arcade && strikeK < 1
+            ? tx('¡Toca ya: clavada perfecta!', 'Tap now: perfect strike!')
+            : tx('¡Toca para clavar!', 'Tap to strike!')
+          : null,
+        strikeK,
+      );
+    }
     h.fishView.draw(s, dt, this.night);
   }
 
   private onEvent(e: SimEvent) {
     const h = this.hud!;
     const T = (es: string, en: string, secs?: number) => h.toast(tx(es, en), secs);
+    const k = this.kit;
     switch (e.type) {
       case 'bottom':
-        return T('Toca fondo: recoge y da tirones', 'On the bottom: reel and jerk', 1.4);
+        k?.vibrate(15);
+        return T('Toca fondo: despega un poco y da tirones', 'On the bottom: lift a little and jerk', 1.6);
       case 'bite':
         this.bites++;
+        k?.audio.bite();
+        k?.flashBite();
+        k?.vibrate(40);
         return T('¡Toque!', 'Bite!', 0.9);
       case 'hooked':
+        k?.audio.hook();
         return e.trash ? T('Algo pesa...', 'Something heavy...') : T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
       case 'missed':
+        k?.audio.lost();
         return T('Ha soltado', 'Missed');
       case 'tooFast':
         return T('Demasiado rápido: no te sigue', 'Too fast: it will not follow');
@@ -447,6 +755,7 @@ export class BoatMode {
         if (this.casts >= 2 && this.bites === 0 && this.session && this.session.spotBonus < 0.7) return T('Aquí no hay calamar. Busca manchas en la sonda', 'No squid here. Find marks on the sonar', 2.6);
         return;
       case 'landed': {
+        k?.audio.landed();
         const c = e.catch;
         const name = c.trash ? TRASH[c.trash].name : SPECIES[c.species].common;
         if (!c.trash) this.catches.push({ x: this.anchorAt.x, z: this.anchorAt.z });

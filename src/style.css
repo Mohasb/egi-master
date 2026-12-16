@@ -3926,3 +3926,20 @@ body.on-start #scene {
 .sx-view:empty {
   display: none;
 }
+
+/* ================================================ barco fondeado: carrete y pelea de la costa encima */
+body.boat-kit #hud {
+  z-index: 57;
+}
+body.boat-kit #hud > :not(#controls):not(#fightBar):not(#fightCue):not(#strikeHint):not(#inkFx):not(#biteFlash) {
+  display: none !important;
+}
+body.boat-kit #actions,
+body.boat-kit #btnSide,
+body.boat-kit #brakeV {
+  display: none !important;
+}
+body.boat-kit.fighting #hud::before,
+body.boat-kit.fighting #hud::after {
+  display: none !important;
+}

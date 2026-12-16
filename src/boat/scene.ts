@@ -19,6 +19,10 @@ import {
   ImageProcessingConfiguration,
   DynamicTexture,
   TransformNode,
+  Matrix,
+  Quaternion,
+  RenderTargetTexture,
+  type LinesMesh,
   type AbstractMesh,
 } from '@babylonjs/core';
 import { attachContextRecovery } from '../gfxRecovery';
@@ -77,14 +81,28 @@ void main() {
   // Color por profundidad: turquesa en la orilla, azul intenso mar adentro.
   vec3 col = mix(shallowCol, midCol, smoothstep(0.0, 7.0, d));
   col = mix(col, deepCol, smoothstep(7.0, 32.0, d));
+  // Mar abierto con vida: manchas lentas de color (corrientes, plancton) en vez de azul plano.
+  float blot = sin(p.x * 0.021 + sin(p.y * 0.017 + time * 0.03) * 2.0) * sin(p.y * 0.026 - time * 0.02 + sin(p.x * 0.011));
+  col *= 0.93 + 0.1 * blot * smoothstep(4.0, 14.0, d);
+  col = mix(col, col * vec3(0.85, 1.08, 1.04), 0.5 + 0.5 * sin(p.x * 0.007 - p.y * 0.009));
   // Cáusticas suaves en lo somero.
   float ca = sin(p.x * 1.3 + time * 0.9 + sin(p.y * 1.1)) * sin(p.y * 1.5 - time * 0.7 + sin(p.x * 0.9));
   col += vec3(0.9, 1.0, 0.95) * pow(max(ca, 0.0), 3.0) * 0.18 * (1.0 - smoothstep(0.5, 6.0, d));
-  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
-  col = mix(col, skyCol, fres * 0.55);
-  vec3 r = reflect(-sunDir, n);
-  float sp = pow(max(dot(r, v), 0.0), 160.0);
-  col += sunCol * (sp * 1.6 + pow(max(dot(r, v), 0.0), 12.0) * 0.06);
+  // Sombras de nubes que pasan (dos capas de senos, muy lentas).
+  float cl = sin(p.x * 0.011 + time * 0.045 + sin(p.y * 0.013) * 1.7) * sin(p.y * 0.0085 - time * 0.03 + 1.3 + sin(p.x * 0.006));
+  float shade = smoothstep(0.25, 0.75, cl);
+  col *= 1.0 - 0.2 * shade;
+  // Reflejo del cielo: más claro en el horizonte, más azul hacia arriba.
+  float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
+  vec3 rv = reflect(-v, n);
+  vec3 skyR = mix(skyCol * 1.06, skyCol * vec3(0.62, 0.8, 1.0), clamp(rv.y * 1.4, 0.0, 1.0));
+  col = mix(col, skyR, clamp(fres * 0.8, 0.0, 0.85));
+  // Rizos finos que encienden destellos del sol.
+  float gl = sin(dot(p, vec2(2.3, 1.7)) * 2.1 + time * 4.0) * sin(dot(p, vec2(-1.9, 2.6)) * 1.7 - time * 3.3);
+  vec3 ng = normalize(n + vec3(gl * 0.08, 0.0, -gl * 0.08));
+  vec3 r = reflect(-sunDir, ng);
+  float sp = pow(max(dot(r, v), 0.0), 220.0) * (1.0 - shade * 0.8);
+  col += sunCol * (sp * 2.2 + pow(max(dot(reflect(-sunDir, n), v), 0.0), 12.0) * 0.07);
   // Espuma en la orilla: borde que respira y ondas que llegan a la playa.
   float shore = smoothstep(1.1, 0.12, d + 0.28 * sin(time * 1.4 + p.x * 0.13 + p.y * 0.11));
   float ring = smoothstep(0.1, 0.0, abs(fract(d * 0.55 + time * 0.16 + 0.15 * sin(p.x * 0.05)) - 0.5) - 0.38) * smoothstep(2.8, 0.4, d);
@@ -103,7 +121,46 @@ void main() {
   gl_FragColor = vec4(col, a);
 }`;
 
-const MAXV = 7;
+const MAXV = 12;
+/** Puntos máximos de la estela (5 s de vida, uno cada 0,1 s, más el del barco). */
+const WAKE_MAX = 54;
+
+/**
+ * Siembra estática con instancias "finas" (thin instances): una matriz por copia en la GPU,
+ * sin objeto por copia en la CPU. Para rocas, árboles y casas que nunca se mueven.
+ */
+class Scatter {
+  private mats: number[] = [];
+  private q = new Quaternion();
+  private m = new Matrix();
+  private sc = new Vector3();
+  private p = new Vector3();
+  constructor(readonly base: Mesh) {}
+  add(x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) {
+    Quaternion.FromEulerAnglesToRef(rx, ry, rz, this.q);
+    this.sc.set(sx, sy, sz);
+    this.p.set(x, y, z);
+    Matrix.ComposeToRef(this.sc, this.q, this.p, this.m);
+    for (let i = 0; i < 16; i++) this.mats.push(this.m.m[i]);
+  }
+  get count() {
+    return this.mats.length / 16;
+  }
+  commit() {
+    const b = this.base;
+    if (!this.count) {
+      b.setEnabled(false);
+      return;
+    }
+    b.thinInstanceSetBuffer('matrix', new Float32Array(this.mats), 16, true);
+    b.thinInstanceRefreshBoundingInfo(false);
+    b.isVisible = true;
+    b.alwaysSelectAsActiveMesh = true;
+    b.freezeWorldMatrix();
+    b.isPickable = false;
+    this.mats = [];
+  }
+}
 
 
 export type CamMode = 'sail' | 'anchor' | 'attract';
@@ -138,6 +195,20 @@ export class BoatScene {
   private buoys: { node: TransformNode; ph: number }[] = [];
   private pipeline: DefaultRenderingPipeline | null = null;
   private aspect = 1;
+  /** Celda de la rejilla donde está centrada la sombra (se repinta solo al cambiar de celda). */
+  private shadowCell = '';
+  private shadowSnap = 30;
+  private lampHalo: Mesh;
+  private lampCol = new Color3(1, 0.85, 0.5);
+  private tmpV = new Vector3();
+  /** Curry: hilo desde la popa hasta el agua, por detrás del barco. */
+  private troll: LinesMesh | null = null;
+  private trollPts = [new Vector3(), new Vector3(), new Vector3()];
+  private trollLen = 0;
+  /** Estela con búferes fijos (sin crear arrays cada frame). */
+  private wakePos = new Float32Array(WAKE_MAX * 2 * 3);
+  private wakeCol = new Float32Array(WAKE_MAX * 2 * 4);
+  private wakeUv = new Float32Array(WAKE_MAX * 2 * 2);
 
   constructor(canvas: HTMLCanvasElement, quality: 'alta' | 'baja', light: boolean) {
     this.engine = new Engine(canvas, true, { stencil: false, powerPreference: light ? 'low-power' : 'high-performance', preserveDrawingBuffer: false }, true);
@@ -179,10 +250,13 @@ export class BoatScene {
     this.shadow.bias = 0.0015;
     this.shadow.normalBias = 0.02;
     this.shadow.darkness = 0.35;
+    // Rendimiento: la costa no se mueve. El mapa de sombras se pinta una vez y solo se repinta cuando
+    // el barco cambia de celda (la sombra se centra en una rejilla). El barco no proyecta en él: lleva
+    // su sombra suave propia sobre el agua.
+    this.shadow.getShadowMap()!.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+    this.shadowSnap = light ? 15 : 30;
 
-    const glow = new GlowLayer('bglow', scene, { blurKernelSize: 24, mainTextureRatio: 0.5 });
-    glow.intensity = 0.7;
-
+    this.buildSky();
     this.buildTerrain(light);
     this.water = this.buildWater(light);
     this.buildHarbour();
@@ -192,8 +266,21 @@ export class BoatScene {
     this.buildBuoys();
 
     this.boat = buildBoat(scene, 'player');
-    for (const m of this.boat.meshes) this.shadow.addShadowCaster(m, false);
-    glow.addIncludedOnlyMesh(this.boat.meshes.find((m) => m.name.endsWith('Lamp'))!);
+    this.buildMoored();
+    // Halo de la lámpara: un plano que mira a la cámara (antes, una capa de brillo a pantalla completa).
+    this.lampHalo = MeshBuilder.CreatePlane('lampHalo', { size: 1.4 }, scene);
+    const hm = new StandardMaterial('lampHaloM', scene);
+    hm.disableLighting = true;
+    hm.emissiveColor = new Color3(1, 0.85, 0.55);
+    hm.opacityTexture = softTex(scene, 'haloTex');
+    hm.alphaMode = 1; // ADD
+    hm.disableDepthWrite = true;
+    this.lampHalo.material = hm;
+    this.lampHalo.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    this.lampHalo.parent = this.boat.lamp;
+    this.lampHalo.isPickable = false;
+    hm.alpha = 0.55;
+    void GlowLayer;
 
     // Sombra suave del barco sobre el agua (desplazada hacia donde no está el sol).
     const soft = softTex(scene, 'bsoft');
@@ -219,6 +306,17 @@ export class BoatScene {
     this.wake.material = wm;
     this.wake.hasVertexAlpha = true;
     this.wake.alphaIndex = 10;
+    const wIdx: number[] = [];
+    for (let i = 1; i < WAKE_MAX; i++) {
+      const k = (i - 1) * 2;
+      wIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+    }
+    this.wake.setVerticesData(VertexBuffer.PositionKind, this.wakePos, true);
+    this.wake.setVerticesData(VertexBuffer.ColorKind, this.wakeCol, true, 4);
+    this.wake.setVerticesData(VertexBuffer.UVKind, this.wakeUv, true);
+    this.wake.setIndices(wIdx);
+    this.wake.alwaysSelectAsActiveMesh = true;
+    this.wake.isPickable = false;
 
     // Espuma de proa.
     this.bowFoam = MeshBuilder.CreateGround('bowFoam', { width: 3.4, height: 4.2 }, scene);
@@ -254,6 +352,36 @@ export class BoatScene {
   }
 
   // ---------------------------------------------------------------- construcción
+
+  /** Cúpula del cielo con degradado (horizonte de bruma → azul arriba). Un dibujado, sin luces ni niebla. */
+  private buildSky() {
+    const s = this.scene;
+    const sky = MeshBuilder.CreateSphere('sky', { diameter: 2600, segments: 16, sideOrientation: Mesh.BACKSIDE }, s);
+    const pos = sky.getVerticesData(VertexBuffer.PositionKind)!;
+    const n = pos.length / 3;
+    const cols = new Float32Array(n * 4);
+    const hz = s.fogColor;
+    for (let i = 0; i < n; i++) {
+      const y = pos[i * 3 + 1] / 1300;
+      const k = smoothstep(0.0, 0.55, y);
+      cols[i * 4] = hz.r + (0.36 - hz.r) * k;
+      cols[i * 4 + 1] = hz.g + (0.6 - hz.g) * k;
+      cols[i * 4 + 2] = hz.b + (0.9 - hz.b) * k;
+      cols[i * 4 + 3] = 1;
+    }
+    sky.setVerticesData(VertexBuffer.ColorKind, cols);
+    const m = new StandardMaterial('skyM', s);
+    m.disableLighting = true;
+    m.emissiveColor = Color3.White();
+    m.diffuseColor = Color3.Black();
+    m.fogEnabled = false;
+    m.backFaceCulling = false;
+    sky.material = m;
+    sky.useVertexColors = true;
+    sky.infiniteDistance = true;
+    sky.isPickable = false;
+    sky.applyFog = false;
+  }
 
   private buildTerrain(light: boolean) {
     const s = this.scene;
@@ -438,6 +566,7 @@ export class BoatScene {
     const s = this.scene;
     const rng = new Rng(9);
     const base = this.rockBase('hRock', '#8b8174');
+    const rocks = new Scatter(base);
     const cz = coastZ(HARBOUR.x);
     // Dos espigones que abrazan la bocana.
     const arms: [number, number][][] = [
@@ -465,6 +594,7 @@ export class BoatScene {
         walk.rotation.y = Math.atan2(x1 - x0, z1 - z0);
         walk.material = walkMat;
         walk.receiveShadows = true;
+        walk.freezeWorldMatrix();
         this.shadow.addShadowCaster(walk);
         const n = Math.round(len / 1.3);
         const nx = (z1 - z0) / len;
@@ -473,12 +603,13 @@ export class BoatScene {
           for (const side of [-1, 1]) {
             const t = (i + rng.next() * 0.5) / n;
             const off = 2 + rng.range(0, 2.4);
-            const r = base.createInstance('hr');
             const sc = rng.range(0.9, 1.7);
-            r.position.set(x0 + (x1 - x0) * t + nx * off * side, rng.range(-0.6, 0.4), z0 + (z1 - z0) * t + nz * off * side);
-            r.scaling.set(sc, sc * rng.range(0.7, 1), sc * rng.range(0.8, 1.2));
-            r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
-            this.shadow.addShadowCaster(r);
+            const px = x0 + (x1 - x0) * t + nx * off * side;
+            const py = rng.range(-0.6, 0.4);
+            const pz = z0 + (z1 - z0) * t + nz * off * side;
+            const sy = sc * rng.range(0.7, 1);
+            const sz = sc * rng.range(0.8, 1.2);
+            rocks.add(px, py, pz, sc, sy, sz, rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
           }
         }
       }
@@ -512,18 +643,44 @@ export class BoatScene {
     cap.position.set(lx, 12.1, lz);
     cap.material = red;
     for (const m of [tower, gallery, cap]) this.shadow.addShadowCaster(m);
-    // Barcas amarradas dentro del puerto.
-    for (let i = 0; i < 4; i++) {
-      const b = buildBoat(s, 'moored' + i);
-      b.root.position.set(HARBOUR.x - 14 + i * 7, 0, cz + 14 + (i % 2) * 4);
-      b.root.rotation.y = 0.2 + i * 0.3;
-      b.root.scaling.setAll(0.85);
-      b.lampMat.emissiveColor = new Color3(0.2, 0.18, 0.15);
-      for (const m of b.meshes) this.shadow.addShadowCaster(m);
-    }
+    rocks.commit();
+    this.shadow.addShadowCaster(base);
+    this.harbourZ = cz;
   }
 
   /** Pueblo blanco junto al puerto: casas con tejados de teja. */
+  private harbourZ = 0;
+
+  /** Barcas amarradas: instancias del barco del jugador (1 dibujado para todas). */
+  private buildMoored() {
+    const cz = this.harbourZ;
+    const off = new StandardMaterial('mooredLampM', this.scene);
+    off.disableLighting = true;
+    off.emissiveColor = new Color3(0.2, 0.18, 0.15);
+    const lampOff = this.boat.lamp.clone('mooredLamp', null)!;
+    lampOff.material = off;
+    lampOff.setEnabled(false);
+    for (let i = 0; i < 4; i++) {
+      const node = new TransformNode('moored' + i, this.scene);
+      node.position.set(HARBOUR.x - 14 + i * 7, 0, cz + 14 + (i % 2) * 4);
+      node.rotation.y = 0.2 + i * 0.3;
+      node.scaling.setAll(0.85);
+      const b = this.boat.body.createInstance('mb' + i);
+      b.parent = node;
+      const l = lampOff.createInstance('ml' + i);
+      l.parent = node;
+      l.position.copyFrom(this.boat.lamp.position);
+      node.computeWorldMatrix(true);
+      for (const m of [b, l]) {
+        m.computeWorldMatrix(true);
+        m.freezeWorldMatrix();
+      }
+      this.shadow.addShadowCaster(b);
+    }
+    lampOff.setEnabled(true);
+    lampOff.isVisible = false;
+  }
+
   private buildVillage() {
     const s = this.scene;
     const rng = new Rng(21);
@@ -542,6 +699,8 @@ export class BoatScene {
     roofT.bakeCurrentTransformIntoVertices();
     roofT.material = roofM;
     roofT.isVisible = false;
+    const houses = new Scatter(houseT);
+    const roofs = new Scatter(roofT);
     let n = 0;
     for (let k = 0; k < 140 && n < 46; k++) {
       const x = HARBOUR.x + rng.range(-90, 90);
@@ -552,18 +711,14 @@ export class BoatScene {
       const d = rng.range(4, 6.5);
       const ht = rng.range(3, 5.5);
       const yaw = rng.range(-0.15, 0.15);
-      const house = houseT.createInstance('h' + n);
-      house.position.set(x, h + ht / 2 - 0.3, z);
-      house.scaling.set(w, ht, d);
-      house.rotation.y = yaw;
-      const roof = roofT.createInstance('r' + n);
-      roof.position.set(x, h + ht - 0.3 + 0.8, z);
-      roof.scaling.set(w * 1.48, 1.6, d * 1.48);
-      roof.rotation.y = yaw;
-      this.shadow.addShadowCaster(house);
-      this.shadow.addShadowCaster(roof);
+      houses.add(x, h + ht / 2 - 0.3, z, w, ht, d, 0, yaw, 0);
+      roofs.add(x, h + ht - 0.3 + 0.8, z, w * 1.48, 1.6, d * 1.48, 0, yaw, 0);
       n++;
     }
+    houses.commit();
+    roofs.commit();
+    this.shadow.addShadowCaster(houseT);
+    this.shadow.addShadowCaster(roofT);
   }
 
   /** Pinos y matas: copas redondeadas en grupos. */
@@ -581,6 +736,8 @@ export class BoatScene {
     const trunk = MeshBuilder.CreateCylinder('trunk', { height: 1, diameterTop: 0.6, diameterBottom: 1, tessellation: 8 }, s);
     trunk.material = trunkM;
     trunk.isVisible = false;
+    const trunks = new Scatter(trunk);
+    const crowns = new Scatter(crown);
     let n = 0;
     for (let k = 0; k < 2500 && n < 260; k++) {
       const x = rng.range(MAP.x0 - 60, MAP.x1 + 60);
@@ -591,40 +748,41 @@ export class BoatScene {
       if (Math.abs(x - HARBOUR.x) < 95 && z > coastZ(x) - 65) continue;
       const big = rng.chance(0.55);
       const H = big ? rng.range(6, 9) : rng.range(1.2, 2.2);
-      if (big) {
-        const t = trunk.createInstance('t' + n);
-        t.position.set(x, h + H * 0.35, z);
-        t.scaling.set(0.35, H * 0.7, 0.35);
-        t.rotation.z = rng.range(-0.15, 0.15);
-      }
+      if (big) trunks.add(x, h + H * 0.35, z, 0.35, H * 0.7, 0.35, 0, 0, rng.range(-0.15, 0.15));
       for (let c = 0; c < (big ? 3 : 1); c++) {
-        const cr = crown.createInstance('c' + n + c);
         const r = big ? rng.range(2.8, 4.2) : rng.range(1.4, 2.6);
-        cr.position.set(x + rng.range(-0.8, 0.8), h + (big ? H * 0.72 + c * 0.5 : r * 0.3), z + rng.range(-0.8, 0.8));
-        cr.scaling.set(r, r * (big ? 0.42 : 0.6), r);
-        this.shadow.addShadowCaster(cr);
+        const cx = x + rng.range(-0.8, 0.8);
+        const cy = h + (big ? H * 0.72 + c * 0.5 : r * 0.3);
+        const cz = z + rng.range(-0.8, 0.8);
+        crowns.add(cx, cy, cz, r, r * (big ? 0.42 : 0.6), r);
       }
       n++;
     }
+    trunks.commit();
+    crowns.commit();
+    this.shadow.addShadowCaster(crown);
   }
 
   /** Piedras al pie de los acantilados y en el islote. */
   private buildShoreRocks() {
     const rng = new Rng(44);
     const base = this.rockBase('sRock', '#9a8c7a');
+    const rocks = new Scatter(base);
     let n = 0;
     for (let k = 0; k < 4000 && n < 220; k++) {
       const x = rng.range(MAP.x0, MAP.x1);
       const z = rng.range(-200, MAP.z1 - 100);
       const sd = seaDist(x, z);
       if (Math.abs(sd) > 5 || cliffiness(x, z) < 0.35) continue;
-      const r = base.createInstance('sr' + n++);
+      n++;
       const sc = rng.range(1.2, 3.2);
-      r.position.set(x, rng.range(-0.8, 0.6), z);
-      r.scaling.set(sc, sc * rng.range(0.6, 1), sc * rng.range(0.8, 1.3));
-      r.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
-      this.shadow.addShadowCaster(r);
+      const py = rng.range(-0.8, 0.6);
+      const sy = sc * rng.range(0.6, 1);
+      const sz = sc * rng.range(0.8, 1.3);
+      rocks.add(x, py, z, sc, sy, sz, rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
     }
+    rocks.commit();
+    this.shadow.addShadowCaster(base);
     void ISLAND;
   }
 
@@ -667,6 +825,8 @@ export class BoatScene {
     const dpr = window.devicePixelRatio || 1;
     this.engine.setHardwareScalingLevel(1 / Math.min(dpr, light ? 1 : quality === 'alta' ? 2 : 1.5));
     this.sun.shadowFrustumSize = light ? 70 : 140;
+    this.shadowSnap = light ? 15 : 30;
+    this.shadowCell = '';
     this.resize();
   }
 
@@ -706,10 +866,49 @@ export class BoatScene {
       by.node.position.y = Math.sin(t * 1.4 + by.ph) * 0.12;
       by.node.rotation.z = Math.sin(t * 1.1 + by.ph) * 0.08;
     }
-    this.lighthouseMat.emissiveColor = new Color3(1, 0.85, 0.5).scale(0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6)));
-    // La sombra sigue al barco.
-    this.sun.position = new Vector3(pose.x, 0, pose.z).subtract(this.sun.direction.scale(120));
+    this.lampCol.copyFromFloats(1, 0.85, 0.5).scaleToRef(0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6)), this.lighthouseMat.emissiveColor);
+    // La sombra sigue al barco a saltos de rejilla: solo se repinta al cambiar de celda.
+    const g = this.shadowSnap;
+    const sx = Math.round(pose.x / g) * g;
+    const sz = Math.round(pose.z / g) * g;
+    const cell = sx + ',' + sz;
+    if (cell !== this.shadowCell) {
+      this.shadowCell = cell;
+      this.sun.direction.scaleToRef(-120, this.tmpV);
+      this.sun.position.set(sx + this.tmpV.x, this.tmpV.y, sz + this.tmpV.z);
+      this.shadow.getShadowMap()?.resetRefreshCounter();
+    }
+    this.updateTroll(pose);
     this.updateCamera(dt, pose, mode, snap);
+  }
+
+  /** Curry: largo de hilo fuera (m); 0 lo oculta. */
+  setTroll(len: number) {
+    this.trollLen = len;
+  }
+
+  private updateTroll(pose: BoatPose) {
+    if (this.trollLen <= 0.5) {
+      this.troll?.setEnabled(false);
+      return;
+    }
+    const fx = Math.sin(pose.heading);
+    const fz = Math.cos(pose.heading);
+    const L = this.trollLen;
+    const entry = 3.2 + Math.min(10, L * 0.35);
+    const [a, b, c] = this.trollPts;
+    // De la mano (popa, a estribor) al agua, y luego bajando hacia el pajarito.
+    a.set(pose.x - fx * 2.6 + fz * 0.7, 1.05, pose.z - fz * 2.6 - fx * 0.7);
+    b.set(pose.x - fx * entry, 0.03, pose.z - fz * entry);
+    c.set(pose.x - fx * (3 + L * 0.95), -2.2, pose.z - fz * (3 + L * 0.95));
+    if (!this.troll) {
+      this.troll = MeshBuilder.CreateLines('troll', { points: this.trollPts, updatable: true }, this.scene);
+      this.troll.color = new Color3(0.95, 0.95, 0.9);
+      this.troll.alpha = 0.85;
+      this.troll.isPickable = false;
+      this.troll.alwaysSelectAsActiveMesh = true;
+    } else MeshBuilder.CreateLines('troll', { points: this.trollPts, instance: this.troll }, this.scene);
+    this.troll.setEnabled(true);
   }
 
   private updateWake(dt: number, pose: BoatPose) {
@@ -726,40 +925,54 @@ export class BoatScene {
     }
     const LIFE = 5;
     while (this.wakePts.length && now - this.wakePts[0].t > LIFE) this.wakePts.shift();
-    const pts = [...this.wakePts, { x: pose.x - fx * 3.1, z: pose.z - fz * 3.1, t: now, v: Math.abs(pose.speed) }];
-    if (pts.length < 2) {
+    const n = Math.min(WAKE_MAX, this.wakePts.length + 1);
+    if (n < 2) {
       this.wake.setEnabled(false);
       return;
     }
     this.wake.setEnabled(true);
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      const q = pts[Math.min(pts.length - 1, i + 1)];
-      const o = pts[Math.max(0, i - 1)];
-      let dx = q.x - o.x;
-      let dz = q.z - o.z;
+    const P = this.wakePos;
+    const C = this.wakeCol;
+    const U = this.wakeUv;
+    const first = this.wakePts.length + 1 - n;
+    const bx = pose.x - fx * 3.1;
+    const bz = pose.z - fz * 3.1;
+    const bv = Math.abs(pose.speed);
+    const px = (i: number) => (i + first < this.wakePts.length ? this.wakePts[i + first].x : bx);
+    const pz = (i: number) => (i + first < this.wakePts.length ? this.wakePts[i + first].z : bz);
+    for (let i = 0; i < WAKE_MAX; i++) {
+      const j = Math.min(i, n - 1);
+      const p = j + first < this.wakePts.length ? this.wakePts[j + first] : null;
+      const x = px(j);
+      const z = pz(j);
+      let dx = px(Math.min(n - 1, j + 1)) - px(Math.max(0, j - 1));
+      let dz = pz(Math.min(n - 1, j + 1)) - pz(Math.max(0, j - 1));
       const l = Math.hypot(dx, dz) || 1;
       dx /= l;
       dz /= l;
-      const age = now - p.t;
+      const age = p ? now - p.t : 0;
       const w = 0.7 + age * 1.2;
-      const a = clamp(1 - age / LIFE, 0, 1) * clamp(p.v / 3, 0, 1) * 0.85;
-      positions.push(p.x - dz * w, 0.05, p.z + dx * w, p.x + dz * w, 0.05, p.z - dx * w);
-      colors.push(1, 1, 1, a, 1, 1, 1, a);
-      uvs.push(0, i * 0.12, 1, i * 0.12);
-      if (i > 0) {
-        const k = (i - 1) * 2;
-        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-      }
+      // Los puntos sobrantes se pegan al último con alfa 0 (triángulos degenerados, invisibles).
+      const a = i >= n ? 0 : clamp(1 - age / LIFE, 0, 1) * clamp((p ? p.v : bv) / 3, 0, 1) * 0.85;
+      const o = i * 6;
+      P[o] = x - dz * w;
+      P[o + 1] = 0.05;
+      P[o + 2] = z + dx * w;
+      P[o + 3] = x + dz * w;
+      P[o + 4] = 0.05;
+      P[o + 5] = z - dx * w;
+      const c = i * 8;
+      C[c] = C[c + 1] = C[c + 2] = C[c + 4] = C[c + 5] = C[c + 6] = 1;
+      C[c + 3] = C[c + 7] = a;
+      const u = i * 4;
+      U[u] = 0;
+      U[u + 1] = j * 0.12;
+      U[u + 2] = 1;
+      U[u + 3] = j * 0.12;
     }
-    this.wake.setVerticesData(VertexBuffer.PositionKind, positions, true);
-    this.wake.setVerticesData(VertexBuffer.ColorKind, colors, true);
-    this.wake.setVerticesData(VertexBuffer.UVKind, uvs, true);
-    this.wake.setIndices(indices);
+    this.wake.updateVerticesData(VertexBuffer.PositionKind, P);
+    this.wake.updateVerticesData(VertexBuffer.ColorKind, C);
+    this.wake.updateVerticesData(VertexBuffer.UVKind, U);
   }
 
   private updateCamera(dt: number, pose: BoatPose, mode: CamMode, snap: boolean) {
@@ -770,9 +983,10 @@ export class BoatScene {
     const tall = this.aspect < 1;
     if (mode === 'sail') {
       // Vista desde arriba (norte arriba), algo inclinada; se adelanta hacia donde vas.
-      const lead = pose.speed * 1.4;
-      tgt = new Vector3(pose.x + fx * lead, 0, pose.z + fz * lead + (tall ? 4 : 2));
-      pos = tgt.add((tall ? new Vector3(0, 40, -22) : new Vector3(0, 30, -24)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.35));
+      // Más baja y cerca que antes: el barco se ve grande y la costa con perspectiva. Se abre con la velocidad.
+      const lead = pose.speed * 1.2;
+      tgt = new Vector3(pose.x + fx * lead, 0, pose.z + fz * lead + (tall ? 3 : 2));
+      pos = tgt.add((tall ? new Vector3(0, 25, -20) : new Vector3(0, 17, -19)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.55));
     } else if (mode === 'anchor') {
       tgt = new Vector3(pose.x, 0.5, pose.z);
       pos = tgt.add(tall ? new Vector3(-4, 22, -14) : new Vector3(-5, 15, -15));

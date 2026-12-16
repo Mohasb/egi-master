@@ -10,7 +10,7 @@ const manifest = JSON.stringify(
     short_name: game.name,
     description: game.tagline,
     start_url: './',
-    display: 'fullscreen',
+    display: 'standalone',
     orientation: 'any',
     background_color: '#0b1a26',
     theme_color: '#0b1a26',

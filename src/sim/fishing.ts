@@ -334,9 +334,19 @@ export class FishingSession {
   spotBonus = 1;
   /** Calamares más grandes (mar abierto). */
   sizeMul = 1;
+  /**
+   * Montaje de barco: 3 jibioneras en línea y un plomo al final. Se deja caer en vertical (sin lanzar):
+   * el plomo lo hunde más rápido y tres jibioneras atraen más que una.
+   */
+  rigJigs = 1;
+  sinkMul = 1;
+  /** Carrete abierto mientras baja el montaje: sale hilo solo hasta tocar fondo o recoger. */
+  private freeSpool = false;
   /** Probabilidad de que lo que se clave sea un calamar gigante (jefe). */
   bossChance = 0.035;
   private arcadeSpawned = false;
+  /** Arcade: si aparece el calamar «regalado» en cada lance (en barco, solo si hay calamar debajo). */
+  arcadeSpawn = true;
   /** Tutorial: cuando no es null, la pelea no puede rajar ni soltar al calamar. */
   forgiving = false;
   private view: FightView = {
@@ -388,7 +398,9 @@ export class FishingSession {
     const c = this.cond;
     const cm = colorMatch(this.tackle.color, { night: c.night, twilight: c.twilight, clarity: c.clarity, moonIllum: c.moonIllum, cloud: c.cloud });
     const rattle = this.tackle.jig.rattle ? (c.clarity < 0.6 || c.night > 0.5 ? 1.08 : 0.97) : 1;
-    return this.tackle.jig.attraction * cm * this.tackle.leader.stealth * rattle * (this.weed ? 0.25 : 1);
+    // Tres jibioneras no atraen el triple: es más color y más movimiento en la columna de agua.
+    const rig = this.rigJigs > 1 ? 1 + 0.25 * (this.rigJigs - 1) : 1;
+    return this.tackle.jig.attraction * cm * this.tackle.leader.stealth * rattle * rig * (this.weed ? 0.25 : 1);
   }
 
   private dist(): number {
@@ -456,6 +468,27 @@ export class FishingSession {
     this.cast = { t: 0, dur: 0.7 + dist / 28, dist };
     this.phase = 'casting';
     this.emit({ type: 'cast', distance: dist });
+    return true;
+  }
+
+  /**
+   * Barco fondeado: el montaje baja en vertical junto al costado, con el carrete abierto, hasta el fondo.
+   * Devuelve false si no se puede ahora.
+   */
+  dropRig(): boolean {
+    if (this.phase !== 'idle') return false;
+    this.phase = 'fishing';
+    this.jig = { x: this.tip.x + 0.25, y: 0.1 };
+    this.vel = { x: 0, y: 0.5 };
+    this.L = this.dist() + 0.3;
+    this.freeSpool = true;
+    this.fallT = 0;
+    this.lastJerkT = -99;
+    this.touchedBottom = false;
+    this.onBottom = false;
+    this.trail = [];
+    this.arcadeSpawned = false;
+    this.emit({ type: 'splash', x: this.jig.x });
     return true;
   }
 
@@ -675,6 +708,7 @@ export class FishingSession {
 
   private toIdle() {
     this.phase = 'idle';
+    this.freeSpool = false;
     this.dragSlip = 0;
     this.grab = null;
     this.snag = null;
@@ -796,15 +830,18 @@ export class FishingSession {
       return;
     }
     // Arcade: un calamar decidido aparece en cuanto la jibionera lleva un poco cayendo.
-    if (this.arcade && !this.arcadeSpawned && !this.forgiving && this.fallT > 1.5) {
+    if (this.arcade && this.arcadeSpawn && !this.arcadeSpawned && !this.forgiving && this.fallT > 1.5) {
       this.arcadeSpawned = true;
       const w = Math.round(clamp(170 * this.spotBonus * this.sizeMul * Math.exp(0.6 * this.rng.gauss()), 60, 1600));
       this.pop.spawnNear(this.jig.x, this.jig.y, 'loligo', w, false);
     }
-    if (this.reel > 0) this.L = Math.max(this.spot.tipH, this.L - this.reel * dt);
+    if (this.reel > 0) {
+      this.freeSpool = false;
+      this.L = Math.max(this.spot.tipH, this.L - this.reel * dt);
+    }
     this.fallT += dt;
 
-    const sink = 1 / jig.secPerMeter;
+    const sink = this.sinkMul / jig.secPerMeter;
     this.vel.x *= Math.exp(-3 * dt);
     this.vel.y *= Math.exp(-3 * dt);
     // Peso aparente con rozamiento: la velocidad terminal es justo la de hundimiento del modelo.
@@ -816,6 +853,11 @@ export class FishingSession {
     this.jig.x += this.vel.x * dt;
     this.jig.y += this.vel.y * dt;
 
+    // Carrete abierto (montaje bajando): la línea sale sola detrás del plomo.
+    if (this.freeSpool) {
+      if (this.onBottom || this.grab) this.freeSpool = false;
+      else this.L = Math.max(this.L, this.dist() + 0.3);
+    }
     // Restricción de la línea: la jibionera no puede alejarse más que la línea que hay fuera.
     let d = this.dist();
     if (d > this.L) {
@@ -859,7 +901,7 @@ export class FishingSession {
     this.trail.push({ x: this.jig.x, y: this.jig.y });
     if (this.trail.length > 900) this.trail.shift();
 
-    if (this.jig.x < this.tip.x + 1.5 && this.jig.y <= 0.05) {
+    if (this.jig.x < this.tip.x + 1.5 && this.jig.y <= 0.05 && !this.freeSpool) {
       this.toIdle();
       this.emit({ type: 'retrieved' });
       if (this.weed) {

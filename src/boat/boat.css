@@ -98,7 +98,7 @@
   left: calc(10px + var(--sl));
   right: calc(10px + var(--sr));
   top: calc(58px + var(--st));
-  height: min(24vh, 190px);
+  height: min(15vh, 120px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -382,7 +382,7 @@
   --bm-ink: #05070d;
   --bm-amber: #f2b33d;
   /* Altura de la sonda y dónde empieza (en vertical, debajo del mapa). */
-  --bm-son-h: min(24vh, 190px);
+  --bm-son-h: min(15vh, 120px);
   --bm-son-top: calc(var(--st) + 10px + var(--bm-map-h, 66px) + 8px);
 }
 .bm-btn {
@@ -474,4 +474,251 @@
     white-space: normal;
     text-align: center;
   }
+}
+
+/* ================================================ curry: volantín, tensión y avisos */
+.bm-hud {
+  --z-slack: #7fb2e0;
+  --z-good: #3ddc97;
+  --z-sweet: #ffcf3f;
+  --z-red: #ff4d6d;
+}
+.bm-curry-btn {
+  position: absolute;
+  right: calc(14px + var(--sr));
+  bottom: calc(92px + var(--sb));
+  font-size: 15px;
+  font-weight: 900;
+  color: #fff;
+  padding: 11px 16px;
+  border-radius: 16px;
+  white-space: nowrap;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.bm-curry-btn.bm-off {
+  opacity: 0;
+  transform: translateY(14px) scale(0.9);
+  pointer-events: none;
+}
+/* En el curry el visor es una franja: hay que ver el barco para llevarlo pegado a costa. */
+.bm-curry .bm-fishview {
+  bottom: auto;
+  height: min(17vh, 140px);
+}
+.bm-curry .bm-fishbar,
+.bm-curry .bm-reel {
+  display: none !important;
+}
+.bm-curry .bm-stickzone {
+  right: calc(104px + var(--sr));
+  bottom: calc(76px + var(--sb));
+  height: 42%;
+}
+.bm-currybar {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  right: calc(104px + var(--sr));
+  bottom: calc(14px + var(--sb));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bm-currybar .bm-spd {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffe08a;
+  padding: 0;
+}
+.bm-spd-v {
+  min-width: 58px;
+  text-align: center;
+  font-weight: 900;
+  font-size: 14px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #000;
+}
+.bm-curry-main {
+  flex: 1;
+  padding: 13px 8px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #fff;
+}
+.bm-hand {
+  position: absolute;
+  right: calc(10px + var(--sr));
+  bottom: calc(14px + var(--sb));
+  width: 86px;
+  height: min(52vh, 400px);
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 6px 6px 8px;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bm-hand-lbl,
+.bm-hand-help {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--bm-gold);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.bm-hand-help {
+  color: #cfe0ea;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 11px;
+}
+.bm-hand-info {
+  text-align: center;
+  font-weight: 900;
+  font-size: 15px;
+  color: #fff;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+/* Tensión: barra horizontal con sus zonas (de flojo a rojo) y la aguja. */
+.bm-gauge {
+  position: relative;
+  height: 34%;
+  border-radius: 8px;
+  border: 2px solid var(--bm-ink);
+  overflow: hidden;
+  pointer-events: none;
+}
+.bm-gauge-zones {
+  position: absolute;
+  inset: 0;
+  opacity: 0.9;
+}
+.bm-gauge-red {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.bm-gauge-red.bm-on-red {
+  background: #ff2d4d;
+  animation: bm-blink 0.3s infinite alternate;
+}
+.bm-gauge-red.bm-on-slack {
+  background: #8fc4ff;
+  animation: bm-blink 0.3s infinite alternate;
+}
+@keyframes bm-blink {
+  to {
+    filter: brightness(1.6);
+  }
+}
+.bm-gauge-needle {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  height: 4px;
+  margin-bottom: -2px;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--bm-ink), 0 0 8px rgba(255, 255, 255, 0.8);
+  border-radius: 2px;
+  transition: bottom 0.06s linear;
+}
+/* El hilo del volantín: se desliza al recoger o refilar. Se agarra con el dedo. */
+.bm-hand-track {
+  position: relative;
+  flex: 1;
+  border-radius: 10px;
+  border: 2px solid var(--bm-ink);
+  background-color: #0d2333;
+  background-image: linear-gradient(90deg, transparent 46%, #e8e2d2 46% 54%, transparent 54%),
+    repeating-linear-gradient(180deg, transparent 0 14px, rgba(255, 210, 120, 0.85) 14px 17px);
+  background-size: 100% 100%, 12% 100%;
+  background-repeat: no-repeat, repeat-y;
+  background-position: 0 0, 50% 0;
+}
+.bm-hand-grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+}
+.bm-hand.bm-grip .bm-hand-grip {
+  transform: scale(1.15);
+  border: 3px solid #ffd27a;
+  background: rgba(255, 210, 122, 0.2);
+}
+.bm-cue {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%) scale(0.8);
+  font-size: clamp(28px, 9vw, 44px);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s;
+  text-shadow: 0 3px 0 var(--bm-ink, #05070d), 0 0 3px #05070d, 0 0 18px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+.bm-cue.bm-on {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.bm-cue-let {
+  color: #ff7a5c;
+}
+.bm-cue-pull {
+  color: #8fd0ff;
+}
+.bm-cue-hold {
+  color: #3ddc97;
+  font-size: clamp(18px, 6vw, 26px);
+  opacity: 0.85;
+}
+
+/* ================================================ fondeado con el carrete de la costa (kit) */
+/* El carrete del prototipo sobra: manda el de la costa (#controls). */
+.bm-kit .bm-reel {
+  display: none !important;
+}
+.bm-kit.bm-anchored .bm-fishbar {
+  right: calc(170px + var(--sr));
+  flex-direction: column;
+}
+body.zurdo .bm-kit.bm-anchored .bm-fishbar {
+  right: calc(10px + var(--sr));
+  left: calc(170px + var(--sl));
+}
+.bm-kit.bm-anchored .bm-fishbar .bm-btn {
+  padding: 10px 6px;
+  font-size: 14px;
+}
+.bm-kit.bm-anchored .bm-fishview {
+  bottom: calc(196px + var(--sb));
+}
+/* Pelea: pantalla limpia, como en costa. */
+body.fighting .bm-sonar,
+body.fighting .bm-map,
+body.fighting .bm-tag {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+body.fighting .bm-kit.bm-anchored .bm-fishbar {
+  opacity: 0;
+  pointer-events: none;
 }

@@ -57,18 +57,6 @@ function showScreen(id: string | null) {
   if (id !== 'start') demos.stop();
 }
 
-/** Pantalla completa donde el navegador lo permite (Android). En iPhone: «Añadir a pantalla de inicio». */
-async function goFullscreen() {
-  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-  try {
-    if (document.fullscreenElement) return;
-    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-    else el.webkitRequestFullscreen?.();
-  } catch {
-    /* no soportado */
-  }
-}
-
 let motionAsked = false;
 /** Pide el sensor de movimiento si se juega con él (tiene que ser al tocar un botón). */
 async function prepareMotion(): Promise<boolean> {
@@ -420,7 +408,6 @@ function watchFps() {
 
 $('btnGo').addEventListener('click', () => {
   audio.start();
-  void goFullscreen();
   if (bootDone) enterGame();
 });
 // Puerto: tocar una forma de pesca la elige; ¡A Pescar! sale con la elegida.
@@ -431,11 +418,12 @@ document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
   }),
 );
 $('hbPlay').addEventListener('click', () => {
-  void goFullscreen();
   if (homeMode === 'costa') return void startFishing();
   if (!ensureBoat()) return openSoon('barco');
   showScreen(null);
   game!.suspend();
+  // Picada y pelea idénticas a la costa: el barco usa el carrete y la pelea del juego.
+  boat!.setKit(game!.boatKit());
   $('boatScreen').classList.remove('hidden');
   boatTo('play');
 });
@@ -469,6 +457,7 @@ function ensureBoat(): BoatMode | null {
   if (boat) return boat;
   try {
     boat = new BoatMode(boatCanvas, { attract: true, quality: save.settings.quality === 'alta' ? 'alta' : 'baja' });
+    if (import.meta.env.DEV || location.search.includes('debug')) (window as unknown as { boat: BoatMode }).boat = boat;
     boat.onExit = () => {
       $('boatScreen').classList.add('hidden');
       // Al volver al puerto, la escena del barco se desmonta entera (segunda escena WebGL: en iPhone,

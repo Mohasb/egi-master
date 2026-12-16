@@ -1,9 +1,12 @@
-import { Scene, Mesh, MeshBuilder, Vector3, Color3, StandardMaterial, TransformNode, VertexData } from '@babylonjs/core';
+import { Scene, Mesh, MeshBuilder, Vector3, Color3, StandardMaterial, TransformNode, VertexData, VertexBuffer } from '@babylonjs/core';
 import { roundedBox } from '../render/look';
 
 export interface BoatModel {
   root: TransformNode;
   lampMat: StandardMaterial;
+  /** Todo el barco menos la lámpara, fusionado en una malla (1 dibujado). Sirve de base para instancias. */
+  body: Mesh;
+  lamp: Mesh;
   meshes: Mesh[];
 }
 
@@ -168,15 +171,38 @@ export function buildBoat(scene: Scene, name = 'boat'): BoatModel {
   // Pescador sentado a popa (silueta sencilla pero suave).
   const skin = mat(scene, name + 'Skin', '#c68a64');
   const jacket = mat(scene, name + 'Jacket', '#d9a32b', 0.2);
-  const body = add(MeshBuilder.CreateCapsule(name + 'Body', { radius: 0.22, height: 0.8, tessellation: 12 }, scene));
-  body.position.set(0.25, 1.05, -2.25);
-  body.material = jacket;
+  const torso = add(MeshBuilder.CreateCapsule(name + 'Body', { radius: 0.22, height: 0.8, tessellation: 12 }, scene));
+  torso.position.set(0.25, 1.05, -2.25);
+  torso.material = jacket;
   const head = add(MeshBuilder.CreateSphere(name + 'Head', { diameter: 0.26, segments: 14 }, scene));
   head.position.set(0.25, 1.58, -2.2);
   head.material = skin;
   const cap = add(MeshBuilder.CreateSphere(name + 'Cap', { diameter: 0.28, segments: 14, slice: 0.5 }, scene));
   cap.position.set(0.25, 1.62, -2.2);
   cap.material = mat(scene, name + 'CapM', '#b3342b');
-  root.getChildMeshes().forEach((m) => (m.isPickable = false));
-  return { root, lampMat, meshes };
+  // Rendimiento: todas las piezas (menos la lámpara, que brilla) se funden en una sola malla con el
+  // color de su material horneado en los vértices. Mismo aspecto, 1 dibujado en vez de ~20.
+  const parts = meshes.filter((m) => m !== lamp);
+  for (const m of parts) {
+    const n = m.getTotalVertices();
+    if (!m.getVerticesData(VertexBuffer.ColorKind)) {
+      const c = (m.material as StandardMaterial).diffuseColor;
+      const cols = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b, 1], i * 4);
+      m.setVerticesData(VertexBuffer.ColorKind, cols);
+    }
+    for (const k of [VertexBuffer.UVKind, VertexBuffer.UV2Kind, VertexBuffer.TangentKind]) if (m.isVerticesDataPresent(k)) m.removeVerticesData(k);
+  }
+  const oldMats = new Set(parts.map((m) => m.material));
+  const body = Mesh.MergeMeshes(parts, true, true)!;
+  body.name = name + 'Body';
+  for (const m of oldMats) m?.dispose();
+  const bm = mat(scene, name + 'BodyM', '#ffffff', 0.3, 40);
+  bm.backFaceCulling = false;
+  body.material = bm;
+  body.useVertexColors = true;
+  body.parent = root;
+  body.isPickable = false;
+  lamp.isPickable = false;
+  return { root, lampMat, body, lamp, meshes: [body, lamp] };
 }
