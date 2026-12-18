@@ -161,26 +161,83 @@ export class FishView {
     }
     ctx.stroke();
 
-    // Casco del barco (a la izquierda, cortado por el borde).
+    // Casco del barco (a la izquierda, cortado por el borde): blanco con franja azul, obra viva roja,
+    // regala de madera, cabina y contorno de tinta como el resto del juego.
     const bob = Math.sin(this.t * 1.6) * 2 * dpr;
+    const hx = X(0) - 30 * dpr;
+    // De noche la luz del barco ilumina el agua (ahí se arrima el calamar).
+    if (night) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const lg = ctx.createRadialGradient(hx + 10 * dpr, surf, 0, hx + 10 * dpr, surf, Math.min(W, H) * 0.75);
+      lg.addColorStop(0, 'rgba(255,230,150,0.32)');
+      lg.addColorStop(0.5, 'rgba(120,220,200,0.08)');
+      lg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, surf, W, H - surf);
+      ctx.restore();
+    }
     ctx.save();
-    ctx.translate(X(0) - 30 * dpr, surf + bob);
+    ctx.translate(hx, surf + bob);
+    ctx.rotate(Math.sin(this.t * 1.1) * 0.015);
+    const ink = '#05070d';
+    // Cabina.
+    ctx.beginPath();
+    ctx.roundRect(-110 * dpr, -40 * dpr, 70 * dpr, 26 * dpr, 4 * dpr);
+    ctx.fillStyle = night ? '#d9d2bf' : '#f1ead8';
+    ctx.fill();
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    ctx.fillStyle = night ? '#ffd56a' : '#7fb2e0';
+    for (const wx of [-102, -80, -58]) {
+      ctx.beginPath();
+      ctx.roundRect(wx * dpr, -34 * dpr, 14 * dpr, 10 * dpr, 2 * dpr);
+      ctx.fill();
+      ctx.lineWidth = 1.4 * dpr;
+      ctx.stroke();
+    }
+    // Casco.
+    ctx.beginPath();
+    ctx.moveTo(-130 * dpr, -16 * dpr);
+    ctx.lineTo(38 * dpr, -19 * dpr);
+    ctx.quadraticCurveTo(30 * dpr, 8 * dpr, 4 * dpr, 13 * dpr);
+    ctx.lineTo(-130 * dpr, 13 * dpr);
+    ctx.closePath();
     ctx.fillStyle = '#f4f1ea';
-    ctx.beginPath();
-    ctx.moveTo(-120 * dpr, -16 * dpr);
-    ctx.lineTo(34 * dpr, -16 * dpr);
-    ctx.quadraticCurveTo(30 * dpr, 6 * dpr, 6 * dpr, 12 * dpr);
-    ctx.lineTo(-120 * dpr, 12 * dpr);
     ctx.fill();
+    ctx.save();
+    ctx.clip();
     ctx.fillStyle = '#2b5d8a';
-    ctx.fillRect(-120 * dpr, -6 * dpr, 152 * dpr, 4 * dpr);
+    ctx.fillRect(-140 * dpr, -9 * dpr, 190 * dpr, 4.5 * dpr);
     ctx.fillStyle = '#b8352a';
+    ctx.fillRect(-140 * dpr, 4 * dpr, 190 * dpr, 12 * dpr);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(-140 * dpr, 7 * dpr, 190 * dpr, 8 * dpr);
+    ctx.restore();
+    ctx.lineWidth = 2.2 * dpr;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    // Regala de madera.
     ctx.beginPath();
-    ctx.moveTo(-120 * dpr, 4 * dpr);
-    ctx.lineTo(20 * dpr, 4 * dpr);
-    ctx.quadraticCurveTo(14 * dpr, 10 * dpr, 6 * dpr, 12 * dpr);
-    ctx.lineTo(-120 * dpr, 12 * dpr);
-    ctx.fill();
+    ctx.moveTo(-130 * dpr, -17 * dpr);
+    ctx.lineTo(40 * dpr, -20 * dpr);
+    ctx.lineWidth = 4 * dpr;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeStyle = '#b07a3e';
+    ctx.stroke();
+    // Farol de la cabina (de noche, encendido).
+    if (night) {
+      ctx.fillStyle = '#fff6cf';
+      ctx.shadowColor = '#ffe08a';
+      ctx.shadowBlur = 14 * dpr;
+      ctx.beginPath();
+      ctx.arc(-74 * dpr, -46 * dpr, 4 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
     ctx.restore();
     return { W, H, dpr, surf, bob, X, Y };
   }

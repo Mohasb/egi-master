@@ -11,6 +11,8 @@ import { CAPTAIN, COIN, ICON } from './icons';
 import { RECIPES, RECIPE, recipeArt, type CatchX, type Recipe, type RecipeId } from '../data/recipes';
 import { ensureDish, type Buff, type CatchOffer, type Cookbook, type CookSave, type Fate, type Outcome } from '../features/cooking';
 import { CookGame, CUT_MARKS, HEAT_ZONE, BURN_AT, chefTip, type CookGrade } from '../features/cookGame';
+import * as fx from './fx/epic';
+import { line, sizeClass, cardQuip } from './fx/quips';
 import '../styles/cook.css';
 
 const coinB = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
@@ -48,6 +50,10 @@ export interface CatchCardOpts {
   onSizzle?: () => void;
   /** Resultado del minijuego de cocina: propina en doblones y si ha salido perfecto (+1 uso del efecto). */
   onCookBonus?: (coins: number, perfect: boolean) => void;
+  /** Capturas que ya lleva (con pocas, la ficha explica los destinos; luego habla el Capitán). */
+  seen?: number;
+  /** Sonidos de la ficha (sello, fanfarria, monedas, chapuzón). */
+  sfx?: (k: 'stamp' | 'fanfare' | 'coins' | 'splash') => void;
 }
 
 /** Ficha de la captura: sellos, peso animado, estrellas, normativa y los tres destinos. */
@@ -64,10 +70,15 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
   if (off.record.isRecord && off.record.prevG > 0) seals.push(`<span class="ck-seal rec">${tx('Récord personal', 'Personal best')} +${c.weightG - off.record.prevG} g</span>`);
   if (off.mode === 'realista') seals.push(`<span class="ck-seal mode">${MODE_NAME.realista} ${X15}</span>`);
   const multi = off.recipes.length > 1;
+  // Clase de la captura (sello con guasa) y lo que opina el Capitán.
+  const cls = sizeClass(c.weightG, sp.weightG, off.small, c.boss);
+  const record = off.record.isRecord && off.record.prevG > 0;
+  const epic = record || !!c.boss || cls.id === 'monster' || cls.id === 'beast';
+  const help = (o.seen ?? 0) < 3;
   panel.classList.add('ck-panel');
   panel.innerHTML = `<div class="ck-left">
     ${seals.length ? `<div class="ck-seals">${seals.join('')}</div>` : ''}
-    <div class="card-art ${c.boss ? 'boss' : ''}">${speciesArt(c.species)}</div>
+    <div class="ck-artwrap">${epic ? '<i class="ck-rays"></i>' : ''}<div class="card-art ${c.boss ? 'boss' : ''}">${speciesArt(c.species)}</div><span class="ck-class c-${cls.id}">${cls.name}</span></div>
     <h2 class="ck-name">${c.boss ? tx('El Kraken del puerto', 'The Harbour Kraken') : sp.common}</h2>
     <p class="latin">${sp.latin}</p>
     <div class="ck-weight"><b id="ckW">0</b><span>g</span>${starsHtml(off.stars)}${off.combo > 0 ? `<em class="ck-combo">x${off.combo}</em>` : ''}</div>
@@ -83,8 +94,28 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
       <button id="ckSell" class="ck-fate sell" ${off.small ? 'disabled' : ''}>${ICON.shop}<b>${tx('Lonja', 'Market')}</b><small>${off.small ? tx('demasiado pequeño', 'too small') : `+${coinB(off.sell)}`}</small></button>
       <button id="ckCook" class="ck-fate cook" ${off.small || !recipe ? 'disabled' : ''}>${ICON.gift}<b>${tx('Cocina', 'Cook')}</b><small id="ckCookSub"></small></button>
     </div>
-    <p class="legal deal-help">${tx('Soltar sube tu reputación. La lonja paga doblones. En la cocina del Capitán completas el recetario y te llevas un efecto para las siguientes capturas.', "Releasing raises your reputation. The market pays doubloons. In the Captain's kitchen you fill the recipe book and get a boost for your next catches.")}</p></div>`;
+    ${help ? `<p class="legal deal-help">${tx('Soltar sube tu reputación. La lonja paga doblones. En la cocina del Capitán completas el recetario y te llevas un efecto para las siguientes capturas.', "Releasing raises your reputation. The market pays doubloons. In the Captain's kitchen you fill the recipe book and get a boost for your next catches.")}</p>` : `<div class="ck-say"><span class="ck-say-av">${CAPTAIN}</span><p>${record && !c.boss ? line('record') : cardQuip(cls.id)}</p></div>`}</div>`;
   modal.classList.remove('hidden');
+  fx.hideQuip(); // en la ficha ya habla el Capitán
+  // Entrada: la ficha sube con un pequeño rebote; con récord o pieza gorda, confeti y fanfarria.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) panel.animate([{ transform: 'translateY(40px) scale(.94)', opacity: 0 }, { transform: 'translateY(-4px) scale(1.01)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'ease-out' });
+  const art = panel.querySelector<HTMLElement>('.ck-artwrap')!;
+  if (epic) {
+    setTimeout(() => {
+      if (!art.isConnected) return;
+      const [x, y] = fx.centerOf(art);
+      fx.burst(x, y, record || c.boss ? 'confetti' : 'star', record || c.boss ? 24 : 12, 170);
+      if (record || c.boss) o.sfx?.('fanfare');
+    }, 250);
+  }
+  // Sello de la clase cuando termina de contar el peso.
+  const stampEl = panel.querySelector<HTMLElement>('.ck-class')!;
+  setTimeout(() => {
+    if (!stampEl.isConnected) return;
+    stampEl.classList.add('in');
+    o.sfx?.('stamp');
+    if (cls.id === 'monster' || c.boss) fx.shake(1);
+  }, 650);
 
   const cookBtn = panel.querySelector<HTMLButtonElement>('#ckCook')!;
   const paintCook = () => {
@@ -121,7 +152,32 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
     if (decided) return;
     decided = true;
     const out = o.onDecide(fate, fate === 'cook' ? recipe?.id : undefined);
-    if (out.fate === 'cook' && out.recipe) cookMoment(panel, out, c.weightG, o.onSizzle, o.onCookBonus, () => close(out));
+    if (out.fate === 'cook' && out.recipe) return cookMoment(panel, out, c.weightG, o.onSizzle, o.onCookBonus, () => close(out));
+    // Salida con gracia: al soltarlo, el bicho se va nadando con un chapuzón; al venderlo, lluvia de monedas.
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let wait = 0;
+    if (out.fate === 'release') {
+      o.sfx?.('splash');
+      const a = panel.querySelector<HTMLElement>('.card-art svg, .card-art');
+      if (a && !reduced) {
+        const [x, y] = fx.centerOf(a);
+        a.animate([{ transform: 'none' }, { transform: 'translate(-12px, 6px) rotate(-8deg)', offset: 0.25 }, { transform: 'translate(160px, -40px) rotate(10deg) scale(.6)', opacity: 0 }], { duration: 480, easing: 'ease-in', fill: 'forwards' });
+        fx.burst(x, y, 'drop', 14, 120);
+        fx.burst(x, y, 'bubble', 8, 70);
+        wait = 460;
+      }
+      fx.quip(line(off.small ? 'releaseSmall' : 'release'), { mood: 'proud', gap: 40000 });
+    } else if (out.fate === 'sell') {
+      o.sfx?.('coins');
+      const b = panel.querySelector('#ckSell');
+      if (!reduced) {
+        const [x, y] = fx.centerOf(b);
+        fx.burst(x, y, 'coin', 12, 110);
+        wait = 380;
+      }
+      fx.quip(line(cls.id === 'snack' ? 'sellTiny' : 'sell'), { mood: 'laugh', gap: 40000 });
+    }
+    if (wait) setTimeout(() => close(out), wait);
     else close(out);
   };
   panel.querySelector('#ckRelease')!.addEventListener('click', () => decide('release'));
@@ -251,6 +307,10 @@ function cookMoment(panel: HTMLElement, out: Outcome, weightG: number, sizzle: (
       </div>
     </div>`;
   const card = panel.querySelector<HTMLElement>('.ck-cook')!;
+  if (perfect || out.isNew) {
+    const [x, y] = fx.centerOf(panel.querySelector('.ck-page'));
+    fx.burst(x, y, perfect ? 'star' : 'confetti', 16, 140);
+  }
   let ready = false;
   setTimeout(() => {
     card.classList.add('done');

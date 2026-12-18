@@ -183,7 +183,7 @@ const STEPS: Step[] = [
   {
     id: 'end',
     text: () =>
-      tx('Ya conoces el código: <b>lanzar, contar, tirones y pausa</b>. También vale recoger despacio y constante, pero si vas rápido no le da tiempo a cazar. El fondo lo irás descubriendo como un mapa del tesoro: piedras y algueros salen en el visor cuando te enganches. ¡Buena caza, arrr!', 'Now you know the code: <b>cast, count, jerks and pause</b>. A slow steady retrieve also works, but go fast and it has no time to hunt. You will discover the bottom like a treasure map: rocks and weed beds show up in the viewer when you snag. You can also walk along the quay and aim your cast, but mind the rocks and your neighbours. Good hunting, arrr!'),
+      tx('Ya conoces el código: <b>lanzar, contar, tirones y pausa</b>. También vale recoger despacio y constante, pero si vas rápido no le da tiempo a cazar. El fondo lo irás descubriendo como un mapa del tesoro: piedras y algueros salen en el visor cuando te enganches. También puedes andar por el muelle y apuntar el lance, pero ojo con las piedras y con los vecinos. ¡Buena caza, arrr!', 'Now you know the code: <b>cast, count, jerks and pause</b>. A slow steady retrieve also works, but go fast and it has no time to hunt. You will discover the bottom like a treasure map: rocks and weed beds show up in the viewer when you snag. You can also walk along the quay and aim your cast, but mind the rocks and your neighbours. Good hunting, arrr!'),
     tap: true,
     allow: [],
   },
@@ -220,10 +220,10 @@ export class Tutorial {
     private hud: Hud,
     done: boolean,
     private ctx: () => TutorialCtx,
-    private onFinish: () => void,
+    private onFinish: (skipped: boolean) => void,
   ) {
     this.active = !done;
-    hud.onSkipTutorial = () => this.finish();
+    hud.onSkipTutorial = () => this.finish(true);
     this.hand = document.createElement('div');
     this.hand.id = 'tutHand';
     this.hand.innerHTML = ICON.hand;
@@ -253,13 +253,14 @@ export class Tutorial {
     this.active = true;
   }
 
-  private finish() {
+  private finish(skipped = false) {
+    if (!this.active) return;
     this.active = false;
     this.lastS?.clearTutorialSquids();
     this.clearFocus();
     this.hud.hideMentor();
     this.hud.root.classList.remove('tut-lock');
-    this.onFinish();
+    this.onFinish(skipped);
   }
 
   private ctl(s: FishingSession | null, ev: SimEvent[] = []): Ctl {

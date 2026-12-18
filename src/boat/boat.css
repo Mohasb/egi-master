@@ -1248,3 +1248,755 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
     top: calc(var(--st) + 58px);
   }
 }
+
+/* ================================================ momentos épicos: rótulos, confeti, radio, ancla */
+/* Nada de esto intercepta toques. */
+.bm-hud .bm-banner,
+.bm-hud .bm-confetti,
+.bm-hud .bm-float,
+.bm-hud .bm-anchor-fx {
+  pointer-events: none;
+}
+.bm-banner {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  width: min(94vw, 560px);
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  z-index: 20;
+  animation: bm-b-in 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.bm-banner.bm-out {
+  animation: bm-b-out 0.35s ease-in forwards;
+}
+@keyframes bm-b-in {
+  0% {
+    transform: translate(-50%, -50%) scale(2.6) rotate(-8deg);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1) rotate(-3deg);
+  }
+}
+@keyframes bm-b-out {
+  to {
+    transform: translate(-50%, -80%) scale(0.7) rotate(-3deg);
+    opacity: 0;
+  }
+}
+/* Rayos que giran detrás del rótulo. */
+.bm-b-rays {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 150%;
+  aspect-ratio: 1;
+  max-width: 600px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, var(--ray, rgba(255, 213, 106, 0.42)) 0 9deg, transparent 9deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, #000 12%, transparent 66%);
+  mask: radial-gradient(circle, #000 12%, transparent 66%);
+  animation: bm-spin 7s linear infinite;
+  z-index: -1;
+}
+@keyframes bm-spin {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+.bm-b-title {
+  font-size: min(clamp(46px, 15vw, 84px), var(--fit, 999px));
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  color: #ffd56a;
+  background: linear-gradient(180deg, #fff6cf 0%, #ffd56a 42%, #ff9d2e 70%, #e5631a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 3px #05070d;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 5px 0 #05070d) drop-shadow(0 0 18px rgba(255, 160, 60, 0.55));
+  white-space: nowrap;
+}
+.bm-b-sub {
+  max-width: 92%;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid #05070d;
+  background: rgba(9, 20, 31, 0.92);
+  color: #ffe7b0;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.25;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  animation: bm-b-sub 0.4s 0.25s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+@keyframes bm-b-sub {
+  from {
+    transform: translateY(10px) scale(0.85);
+    opacity: 0;
+  }
+}
+.bm-b-small .bm-b-title {
+  font-size: min(clamp(34px, 10vw, 56px), var(--fit, 999px));
+}
+.bm-b-small .bm-b-rays {
+  width: 110%;
+  opacity: 0.7;
+}
+.bm-b-red .bm-b-title {
+  background-image: linear-gradient(180deg, #fff0e6 0%, #ff9b7a 40%, #ff4d3a 72%, #b81d14 100%);
+  filter: drop-shadow(0 5px 0 #05070d) drop-shadow(0 0 18px rgba(255, 70, 50, 0.6));
+}
+.bm-b-red .bm-b-rays {
+  --ray: rgba(255, 90, 74, 0.42);
+}
+.bm-b-blue .bm-b-title {
+  background-image: linear-gradient(180deg, #ffffff 0%, #c9e6ff 40%, #6fb8ff 72%, #2b6fc2 100%);
+  filter: drop-shadow(0 5px 0 #05070d) drop-shadow(0 0 18px rgba(110, 180, 255, 0.6));
+}
+.bm-b-blue .bm-b-rays {
+  --ray: rgba(143, 208, 255, 0.38);
+}
+.bm-b-green .bm-b-title {
+  background-image: linear-gradient(180deg, #f0fff7 0%, #a5f0cc 40%, #3ddc97 72%, #138a57 100%);
+  filter: drop-shadow(0 5px 0 #05070d) drop-shadow(0 0 18px rgba(61, 220, 151, 0.55));
+}
+.bm-b-green .bm-b-rays {
+  --ray: rgba(61, 220, 151, 0.36);
+}
+.bm-b-kraken .bm-b-title {
+  font-size: min(clamp(50px, 16vw, 92px), var(--fit, 999px));
+  background-image: linear-gradient(180deg, #ffe0ff 0%, #d39bff 40%, #9a4cff 72%, #4a1a8a 100%);
+  filter: drop-shadow(0 6px 0 #05070d) drop-shadow(0 0 26px rgba(176, 108, 255, 0.8));
+  animation: bm-quake 0.12s 0.5s 8 alternate;
+}
+.bm-b-kraken .bm-b-rays {
+  --ray: rgba(176, 108, 255, 0.45);
+  animation-duration: 3s;
+}
+@keyframes bm-quake {
+  from {
+    transform: translate(-2px, 1px) rotate(-1deg);
+  }
+  to {
+    transform: translate(2px, -1px) rotate(1deg);
+  }
+}
+/* Confeti: sale del centro del rótulo y cae. */
+.bm-confetti {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  width: 0;
+  height: 0;
+  z-index: 19;
+}
+.bm-confetti i {
+  position: absolute;
+  left: -4px;
+  top: -7px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px #05070d;
+  animation: bm-conf 1.8s cubic-bezier(0.15, 0.7, 0.4, 1) both;
+}
+.bm-confetti i.bm-cf-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+@keyframes bm-conf {
+  0% {
+    transform: translate(0, 0) rotate(0) scale(0.4);
+    opacity: 1;
+  }
+  30% {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(var(--dx) * 1.25), calc(var(--dy) + 55vh)) rotate(calc(var(--r) * 3)) scale(0.9);
+    opacity: 0;
+  }
+}
+/* Puntos que suben. */
+.bm-float {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, 0);
+  font-size: 40px;
+  font-weight: 900;
+  color: #ffd56a;
+  -webkit-text-stroke: 2.5px #05070d;
+  paint-order: stroke fill;
+  text-shadow: 0 4px 0 #05070d;
+  z-index: 21;
+  animation: bm-float 1.5s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  white-space: nowrap;
+}
+.bm-f-red {
+  color: #ff7a5c;
+}
+.bm-f-blue {
+  color: #8fd0ff;
+  font-size: 28px;
+}
+@keyframes bm-float {
+  0% {
+    transform: translate(-50%, 20px) scale(0.4);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, 0) scale(1.15);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -90px) scale(1);
+    opacity: 0;
+  }
+}
+/* Fondear: el ancla cae con su cadena, golpea el agua y salen aros de espuma. */
+.bm-anchor-fx {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: 0;
+  height: 0;
+  z-index: 18;
+}
+.bm-ax-ic {
+  position: absolute;
+  left: -34px;
+  top: -40px;
+  width: 68px;
+  height: 76px;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.5));
+  animation: bm-ax-drop 1.6s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+.bm-ax-ic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bm-ax-chain {
+  position: absolute;
+  left: -3px;
+  bottom: 30px;
+  width: 6px;
+  height: 0;
+  background: repeating-linear-gradient(180deg, #c9d3da 0 6px, #05070d 6px 8px);
+  border-radius: 3px;
+  animation: bm-ax-chain 1.6s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+@keyframes bm-ax-drop {
+  0% {
+    transform: translateY(-46vh) rotate(-12deg);
+    opacity: 1;
+  }
+  45% {
+    transform: translateY(0) rotate(4deg);
+    opacity: 1;
+  }
+  55% {
+    transform: translateY(6px) rotate(-2deg) scaleY(0.92);
+  }
+  100% {
+    transform: translateY(70px) scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes bm-ax-chain {
+  0% {
+    height: 0;
+    opacity: 1;
+  }
+  45% {
+    height: 46vh;
+  }
+  100% {
+    height: 46vh;
+    opacity: 0;
+  }
+}
+.bm-ax-ring {
+  position: absolute;
+  left: -50px;
+  top: 10px;
+  width: 100px;
+  height: 34px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 2px rgba(5, 7, 13, 0.6);
+  opacity: 0;
+  animation: bm-ax-ring 0.9s 0.7s ease-out forwards;
+}
+.bm-ax-r2 {
+  animation-delay: 0.85s;
+}
+@keyframes bm-ax-ring {
+  0% {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+.bm-anchor-fx b {
+  position: absolute;
+  left: 0;
+  top: 64px;
+  transform: translateX(-50%);
+  font-size: 26px;
+  font-weight: 900;
+  color: #ffd56a;
+  -webkit-text-stroke: 2px #05070d;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #05070d;
+  white-space: nowrap;
+  opacity: 0;
+  animation: bm-ax-word 1s 0.7s ease-out forwards;
+}
+@keyframes bm-ax-word {
+  0% {
+    transform: translate(-50%, 10px) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    transform: translate(-50%, 0) scale(1.1);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -14px) scale(1);
+    opacity: 0;
+  }
+}
+/* Radio de los otros barcos (canal 16): bocadillo azul que entra por la izquierda. */
+.bm-radio {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  top: calc(var(--st) + 66px);
+  max-width: min(78vw, 380px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 12px 7px 8px;
+  border-radius: 14px 14px 14px 4px;
+  border: 2px solid var(--bm-ink);
+  background: linear-gradient(180deg, #2a5677, #163449);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 8px 20px rgba(0, 0, 0, 0.3);
+  z-index: 7;
+  animation: bm-radio-in 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+@keyframes bm-radio-in {
+  from {
+    transform: translateX(-30px);
+    opacity: 0;
+  }
+}
+.bm-radio-ic {
+  flex: none;
+  width: 28px;
+  height: 36px;
+  animation: bm-radio-buzz 0.18s 4 alternate;
+}
+.bm-radio-ic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@keyframes bm-radio-buzz {
+  to {
+    transform: rotate(8deg);
+  }
+}
+.bm-radio b {
+  display: block;
+  font-size: 12px;
+  font-weight: 900;
+  color: #8fe3b8;
+  letter-spacing: 0.04em;
+}
+.bm-radio b small {
+  color: #9fc3da;
+  font-weight: 700;
+}
+.bm-radio p {
+  margin: 1px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f2f7fa;
+}
+@media (orientation: portrait) {
+  /* En vertical, entre la hora y la sonda (tapa un poco la sonda, solo unos segundos). */
+  .bm-radio {
+    top: calc(var(--bm-son-top) - 4px);
+    right: calc(10px + var(--sr));
+    max-width: none;
+  }
+}
+/* «¡BANCO!» encima de la sonda al entrar en calamar. */
+.bm-son-alert {
+  position: absolute;
+  right: 14px;
+  top: 34px;
+  font-size: 24px;
+  font-weight: 900;
+  color: #ffd56a;
+  -webkit-text-stroke: 2px #05070d;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #05070d, 0 0 14px rgba(255, 190, 70, 0.7);
+  opacity: 0;
+  transform: scale(0.4) rotate(-6deg);
+  pointer-events: none;
+}
+.bm-son-alert.bm-on {
+  animation: bm-son-alert 1.8s cubic-bezier(0.2, 1.6, 0.4, 1) forwards;
+}
+@keyframes bm-son-alert {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-6deg);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1.15) rotate(-6deg);
+  }
+  25% {
+    transform: scale(1) rotate(-6deg);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1) rotate(-6deg) translateY(-8px);
+  }
+}
+.bm-sonar:has(.bm-son-alert.bm-on) {
+  animation: bm-son-glow 1.8s ease-out;
+}
+@keyframes bm-son-glow {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px #ffd56a, 0 0 26px rgba(255, 200, 80, 0.7);
+  }
+}
+/* Cargar el lance: a tope, el botón tiembla. */
+.bm-throw.bm-max {
+  animation: bm-quake 0.07s infinite alternate;
+  box-shadow: 0 0 0 3px #ff7a2a, 0 0 18px rgba(255, 140, 60, 0.8);
+}
+/* Pelea: fuera todo lo que estorba. */
+body.fighting .bm-back,
+body.fighting .bm-hint,
+body.fighting .bm-action,
+body.fighting .bm-radio,
+body.fighting .bm-say {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+/* ================================================ resumen en puerto (más épico) */
+.bm-sum-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.bm-medal {
+  flex: none;
+  width: 56px;
+  height: 70px;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.45));
+  animation: bm-medal 0.8s 0.2s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+  transform-origin: 50% 0;
+}
+.bm-medal svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@keyframes bm-medal {
+  0% {
+    transform: translateY(-30px) rotate(-30deg) scale(0.4);
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+  }
+}
+.bm-sum-win .bm-medal {
+  animation: bm-medal 0.8s 0.2s cubic-bezier(0.2, 1.7, 0.4, 1) both, bm-swing 2.4s 1s ease-in-out infinite;
+}
+@keyframes bm-swing {
+  50% {
+    transform: rotate(6deg);
+  }
+}
+.bm-sum-head small {
+  display: block;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9fb3bf;
+}
+.bm-sum-head h3 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.1;
+}
+.bm-sum-win .bm-sum-head h3 {
+  background: linear-gradient(180deg, #fff6cf, #ffd56a 50%, #ff9d2e);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.bm-sum-capt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 2px solid var(--bm-ink);
+  background: linear-gradient(180deg, rgba(255, 246, 225, 0.97), rgba(240, 224, 190, 0.97));
+  color: #2a1a08;
+}
+.bm-sum-capt .bm-say-av {
+  width: 40px;
+  height: 40px;
+}
+.bm-sum-capt p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.bm-sum-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.bm-sum-stats span {
+  display: grid;
+  justify-items: center;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  color: #9fb3bf;
+  font-weight: 700;
+}
+.bm-sum-stats b {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.bm-sum-stats .bad b {
+  color: #ff7a5c;
+}
+.bm-sum ul li {
+  animation: bm-line-in 0.35s calc(0.25s + var(--i) * 0.18s) cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes bm-line-in {
+  from {
+    transform: translateX(-18px);
+    opacity: 0;
+  }
+}
+.bm-sum .bm-total {
+  font-size: 22px;
+}
+.bm-sum .bm-total .bm-coin svg {
+  width: 22px;
+  height: 22px;
+}
+.bm-sum .bm-total .bm-coin b {
+  font-variant-numeric: tabular-nums;
+}
+.bm-total .bm-pop {
+  display: inline-flex;
+  animation: bm-pop-once 0.45s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+@keyframes bm-pop-once {
+  40% {
+    transform: scale(1.35);
+  }
+}
+.bm-podium {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.bm-podium li {
+  display: grid;
+  grid-template-columns: 22px auto 1fr 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  animation: bm-line-in 0.35s calc(0.4s + var(--i) * 0.12s) both;
+}
+.bm-podium li em {
+  font-style: normal;
+  font-weight: 900;
+  color: #9fb3bf;
+}
+.bm-podium li span {
+  min-width: 0;
+}
+.bm-podium li i {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #5fb8ff var(--k), rgba(255, 255, 255, 0.08) var(--k));
+  border: 1.5px solid var(--bm-ink);
+}
+.bm-podium li.me i {
+  background: linear-gradient(90deg, #ffd56a var(--k), rgba(255, 255, 255, 0.08) var(--k));
+}
+.bm-podium li b {
+  text-align: right;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-banner,
+  .bm-b-rays,
+  .bm-b-sub,
+  .bm-float,
+  .bm-anchor-fx *,
+  .bm-son-alert.bm-on,
+  .bm-medal,
+  .bm-sum ul li,
+  .bm-podium li {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (orientation: landscape) {
+  .bm-banner,
+  .bm-confetti {
+    top: 30%;
+  }
+  .bm-b-title,
+  .bm-b-small .bm-b-title {
+    font-size: min(clamp(36px, 12vh, 70px), var(--fit, 999px));
+  }
+  .bm-float {
+    top: 46%;
+  }
+  .bm-anchor-fx {
+    top: 40%;
+  }
+}
+
+/* Avisos cortos: más anchos y con el mismo contorno que el resto. */
+.bm-toast {
+  width: max-content;
+  max-width: min(88vw, 440px);
+  border: 2px solid var(--bm-ink);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  font-size: 17px;
+  line-height: 1.25;
+  padding: 10px 16px;
+  transform: translate(-50%, -50%) scale(0.9);
+  transition: opacity 0.25s, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.bm-toast.bm-on {
+  transform: translate(-50%, -50%) scale(1);
+}
+/* Al curry el visor es una franja arriba: los avisos van debajo para no taparla. */
+.bm-curry .bm-toast {
+  top: 60%;
+}
+@media (orientation: landscape) {
+  .bm-curry .bm-toast {
+    top: 70%;
+  }
+}
+/* Apaisado fondeado con el carrete de la costa: botones en fila abajo y el visor grande encima. */
+@media (orientation: landscape) {
+  .bm-kit.bm-anchored .bm-fishbar {
+    flex-direction: row;
+    right: calc(170px + var(--sr));
+    left: calc(10px + var(--sl));
+  }
+  body.zurdo .bm-kit.bm-anchored .bm-fishbar {
+    left: calc(170px + var(--sl));
+    right: calc(10px + var(--sr));
+  }
+  .bm-kit.bm-anchored .bm-fishbar .bm-btn {
+    padding: 11px 4px;
+    font-size: 13px;
+  }
+  .bm-kit.bm-anchored .bm-fishview {
+    top: calc(64px + var(--st));
+    bottom: calc(76px + var(--sb));
+  }
+  /* Resumen en puerto: dos columnas para que quepa sin desplazar. */
+  .bm-modal > .bm-panel.bm-sum {
+    width: min(94vw, 760px);
+    max-height: 92vh;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 18px;
+    align-content: start;
+  }
+  .bm-sum > .bm-sum-head,
+  .bm-sum > .bm-sum-capt,
+  .bm-sum > .bm-sum-stats {
+    grid-column: 1;
+  }
+  .bm-sum > ul,
+  .bm-sum > .bm-total,
+  .bm-sum > .bm-podium,
+  .bm-sum > .bm-btn {
+    grid-column: 2;
+  }
+  .bm-sum > .bm-sum-head {
+    grid-row: 1;
+  }
+  .bm-sum > ul {
+    grid-row: 1;
+  }
+  .bm-sum > .bm-sum-capt {
+    grid-row: 2;
+  }
+  .bm-sum > .bm-total {
+    grid-row: 2;
+  }
+  .bm-sum > .bm-sum-stats {
+    grid-row: 3;
+  }
+  .bm-sum > .bm-podium {
+    grid-row: 3;
+  }
+  .bm-sum > .bm-btn {
+    grid-row: 4;
+  }
+}

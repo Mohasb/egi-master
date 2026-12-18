@@ -59,6 +59,7 @@ export class BoatHud {
   mode: HudMode = 'sail';
 
   private depthEl: HTMLElement;
+  private sonAlert: HTMLElement;
   private tagEl: HTMLElement;
   private badgeEl: HTMLElement;
   private badgeTxt = '';
@@ -143,6 +144,7 @@ export class BoatHud {
     v.append(tx(' nudos', ' kn'));
     this.bottomEl = el('span', '', head, '');
     son.appendChild(this.sonar.el);
+    this.sonAlert = el('div', 'bm-son-alert', son);
 
     // Joystick flotante en la mitad de abajo.
     const zone = el('div', 'bm-stickzone', root);
@@ -220,9 +222,15 @@ export class BoatHud {
     let charging = false;
     let t0 = 0;
     const power = () => 0.5 - 0.5 * Math.cos(((performance.now() - t0) / 1000) * 2.4);
+    // Mientras carga, el botón dice cuánta fuerza lleva (y a tope, se pone nervioso).
+    const word = (p: number) => (p > 0.86 ? tx('¡A TOPE!', 'FULL POWER!') : p > 0.5 ? tx('Fuerte...', 'Strong...') : tx('Flojito...', 'Gentle...'));
     const paint = () => {
       if (!charging) return;
-      this.throwBtn.style.setProperty('--pw', `${(power() * 100).toFixed(1)}%`);
+      const p = power();
+      this.throwBtn.style.setProperty('--pw', `${(p * 100).toFixed(1)}%`);
+      const w = word(p);
+      if (this.throwBtn.textContent !== w) this.throwBtn.textContent = w;
+      this.throwBtn.classList.toggle('bm-max', p > 0.86);
       requestAnimationFrame(paint);
     };
     this.throwBtn.addEventListener('pointerdown', (e) => {
@@ -239,7 +247,7 @@ export class BoatHud {
       if (!charging) return;
       charging = false;
       const pw = power();
-      this.throwBtn.classList.remove('charging');
+      this.throwBtn.classList.remove('charging', 'bm-max');
       this.throwBtn.style.removeProperty('--pw');
       this.throwBtn.textContent = tx('Lanzar caña', 'Cast');
       if (fire) this.onThrow?.(Math.max(0.15, pw));
@@ -468,7 +476,7 @@ export class BoatHud {
   setClock(min: number) {
     const h = Math.floor(min / 60);
     const m = Math.floor(min % 60);
-    const phase = h < 19 || (h === 19 && m < 30) ? tx('tarde', 'afternoon') : h < 21 ? tx('ocaso · hora buena', 'dusk · prime time') : tx('noche', 'night');
+    const phase = h < 19 || (h === 19 && m < 30) ? tx('tarde', 'afternoon') : h < 21 ? tx('hora buena', 'prime time') : tx('noche', 'night');
     const t = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} · ${phase}`;
     if (t === this.clockTxt) return;
     this.clockTxt = t;
@@ -481,6 +489,15 @@ export class BoatHud {
     this.badgeTxt = t;
     this.badgeEl.textContent = t;
     this.badgeEl.classList.toggle('bm-hidden', !t);
+  }
+
+  /** Rótulo «¡BANCO!» que salta encima de la sonda al entrar en calamar. */
+  sonarAlert(text: string) {
+    const a = this.sonAlert;
+    a.textContent = text;
+    a.classList.remove('bm-on');
+    void a.offsetWidth;
+    a.classList.add('bm-on');
   }
 
   setAnchorable(on: boolean) {

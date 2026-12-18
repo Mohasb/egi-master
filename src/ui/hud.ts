@@ -1,6 +1,7 @@
 import { GAME } from '../config/game';
 import { tx, LOCALE } from '../i18n';
 import { ICON, CAPTAIN, COIN, moonIcon } from './icons';
+import { hideQuip } from './fx/epic';
 import '../styles/play.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -107,11 +108,25 @@ export class Hud {
   }
 
   private coinShown = -1;
+  private coinTok = 0;
   setCoins(n: number) {
     if (n === this.coinShown) return;
-    const up = this.coinShown >= 0 && n > this.coinShown;
+    const from = this.coinShown;
+    const up = from >= 0 && n > from;
     this.coinShown = n;
-    $('coinVal').textContent = n.toLocaleString(LOCALE);
+    // Al ganar, el número sube contando (solo cambia el texto de una etiqueta pequeña).
+    const el = $('coinVal');
+    const tok = ++this.coinTok;
+    if (up) {
+      const t0 = performance.now();
+      const tick = (t: number) => {
+        if (tok !== this.coinTok) return;
+        const k = Math.min(1, (t - t0) / 700);
+        el.textContent = Math.round(from + (n - from) * (1 - (1 - k) ** 3)).toLocaleString(LOCALE);
+        if (k < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } else el.textContent = n.toLocaleString(LOCALE);
     if (up) {
       const el = $('coins');
       el.classList.remove('gain');
@@ -141,6 +156,11 @@ export class Hud {
     this.toasts.appendChild(el);
     while (this.toasts.children.length > 3) this.toasts.firstChild?.remove();
     setTimeout(() => el.remove(), ms);
+  }
+
+  /** Quita los avisos que haya (al empezar la pelea, para dejar la pantalla limpia). */
+  clearToasts() {
+    this.toasts.replaceChildren();
   }
 
   setTension(n: number | null) {
@@ -195,6 +215,8 @@ export class Hud {
     this.mentorSkip.classList.toggle('hidden', !opts.skippable);
     this.mentorCb = then ?? null;
     this.mentorBox.classList.remove('hidden');
+    // El bocadillo grande manda: fuera el comentario pequeño del Capitán si lo hay.
+    hideQuip();
   }
 
   hideMentor() {

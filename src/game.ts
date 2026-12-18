@@ -34,6 +34,9 @@ import { brandName } from './data/tackle';
 import { writeSave, type SaveData } from './save';
 import { tx, LOCALE } from './i18n';
 import { ICON } from './ui/icons';
+import * as fx from './ui/fx/epic';
+import { line as capLine, sizeClass } from './ui/fx/quips';
+import { isUndersize } from './data/recipes';
 
 const LATERAL = 0.24; // desplazamiento lateral de la caña respecto al pescador
 /** Dónde está el pescador al empezar; se mueve por el muelle entre los vecinos. */
@@ -120,6 +123,8 @@ export class Game {
   private resultStart = -1;
   /** Segundos sin tocar nada con la jibionera recogida (para sentarse en la caja). */
   private idleT = 0;
+  /** El Capitán ya ha protestado por estar parado (una vez por rato sin lanzar). */
+  private idleQuip = false;
   private paused = false;
   /** El jugador ya ha pulsado «Empezar» (antes, el puerto solo se ve de fondo). */
   private started = false;
@@ -192,9 +197,16 @@ export class Game {
       this.hud,
       save.tutorialDone,
       () => ({ motion: this.useMotion, secPerMeter: this.session.tackle.jig.secPerMeter }),
-      () => {
+      (skipped) => {
         this.save.tutorialDone = true;
         writeSave(this.save);
+        if (!skipped) {
+          // Graduación: rótulo, confeti y fanfarria.
+          fx.banner({ kicker: tx('Tutorial completado', 'Tutorial complete'), title: tx('¡Grumete graduado!', 'Deckhand graduated!'), kind: 'gold', rays: true, ms: 2600 });
+          fx.burst(innerWidth / 2, innerHeight * 0.4, 'confetti', 26, 200);
+          this.audio.fanfare();
+          setTimeout(() => fx.quip(capLine('tutorialDone'), { force: true, mood: 'proud' }), 2400);
+        }
       },
     );
 
@@ -255,6 +267,7 @@ export class Game {
     if (n <= 0) return;
     this.save.doblones += n;
     this.hud.setCoins(this.save.doblones);
+    fx.coinFly(n);
     this.hud.toast(tx(`+${n} doblones · ${why}`, `+${n} doubloons · ${why}`), 'good', 2200);
     writeSave(this.save);
   }
@@ -292,6 +305,10 @@ export class Game {
     this.hud.show();
     this.hud.setReputation(this.rep.value, this.rep.title);
     this.hud.setCoins(this.save.doblones);
+    // Primera vez desde el puerto (Costa): el tutorial empieza siempre desde el principio,
+    // aunque se hubiera dejado a medias al volver al menú.
+    if (!this.save.tutorialDone) this.tutorial.restart();
+    this.idleQuip = false;
     // Antes de empezar, el mapa de la costa para elegir sitio (no en el tutorial, que ya tiene bastante).
     if (this.save.tutorialDone) this.openCoastMap(true);
   }
@@ -309,6 +326,7 @@ export class Game {
     this.reelAll = false;
     this.reel.stop();
     document.body.classList.remove('fighting', 'boss-fight');
+    fx.clearFx();
     this.applyPlace(DEFAULT_PLACE, false);
     this.demoNpc.state = 'wait';
     this.demoNpc.t = 0;
@@ -639,6 +657,13 @@ export class Game {
       offer: catchOffer(this.save, c),
       cookbook: this.save.cookbook ?? {},
       onSizzle: () => (this.audio as unknown as { sizzle?: () => void }).sizzle?.(),
+      seen: this.save.catches.length,
+      sfx: (k) => {
+        if (k === 'stamp') this.audio.stamp();
+        else if (k === 'fanfare') this.audio.fanfare();
+        else if (k === 'coins') this.audio.coins();
+        else this.audio.splash();
+      },
       onDecide: (fate, recipe) => {
         const out = decideCatch(this.save, c, fate, recipe);
         if (out.rep.delta) this.applyRep(out.rep);
@@ -650,7 +675,6 @@ export class Game {
         this.save.catches.push(c);
         writeSave(this.save);
         syncBuffChip(this.save.buff);
-        if (out.fate === 'release') this.audio.splash();
         return out;
       },
       onCookBonus: (coins, perfect) => {
@@ -799,15 +823,15 @@ export class Game {
   private frame(dt: number) {
     const s = this.session;
     // Pausa de impacto (tiempo parado) y cámara lenta puntual: afectan a la simulación y a lo que se ve.
-    let fx = 1;
+    let fxK = 1;
     if (this.hitStop > 0) {
       this.hitStop -= dt;
-      fx = 0;
+      fxK = 0;
     } else if (this.slowT > 0) {
       this.slowT -= dt;
-      fx = this.slowK;
+      fxK = this.slowK;
     }
-    const vdt = this.demo ? dt : dt * Math.max(0.05, fx);
+    const vdt = this.demo ? dt : dt * Math.max(0.05, fxK);
     if (!this.paused) {
       this.gameTime = new Date(this.gameTime.getTime() + dt * 1000 * TIME_SCALE);
       this.condT += dt;
@@ -845,7 +869,7 @@ export class Game {
       // El tutorial puede parar el tiempo (p. ej. en la picada, hasta que claves).
       const events: SimEvent[] = [];
       // Red de seguridad de la pelea (Arcade): cámara lenta un instante.
-      const timeK = this.tutorial.timeScale * s.slowMo * fx;
+      const timeK = this.tutorial.timeScale * s.slowMo * fxK;
       let left = dt * timeK;
       while (left > 1e-6) {
         const step = Math.min(1 / 60, left);
@@ -876,6 +900,12 @@ export class Game {
     else {
       this.player.setIdle(this.idleT > 9);
       this.player.update(vdt, this.rigView(), this.cond.night);
+      // Mucho rato sin lanzar: el Capitán protesta (una vez por cada rato parado).
+      if (this.idleT < 1) this.idleQuip = false;
+      else if (!this.idleQuip && this.idleT > 32 && this.started && !this.paused && !this.menu.isOpen && !this.tutorial.active && document.getElementById('catchCard')?.classList.contains('hidden') && !document.body.classList.contains('scene-covered')) {
+        this.idleQuip = true;
+        fx.quip(capLine('idle'), { mood: 'grumpy' });
+      }
     }
     // Si saluda al vecino, el vecino le devuelve el saludo.
     if (this.player.actKind === 'wave') {
@@ -918,6 +948,7 @@ export class Game {
         this.audio.snap();
         this.vibrate([80, 40, 80]);
         h.toast(SNAG_TXT.snag(e.kind), 'bad', 2000);
+        if (!this.tutorial.active) fx.quip(capLine('snag'), { mood: 'laugh', gap: 25000 });
         this.knowledge.revealFeature(e.x, e.kind);
         this.saveKnowledgeSoon(true);
         break;
@@ -928,6 +959,8 @@ export class Game {
       case 'snagBreak':
         this.audio.snap();
         h.toast(SNAG_TXT.lost(e.kind), 'bad', 2600);
+        this.audio.sadTrombone();
+        fx.quip(capLine('lostJig'), { mood: 'grumpy', force: true });
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
@@ -943,7 +976,8 @@ export class Game {
         this.audio.bite();
         h.flashBite();
         this.vibrate([60, 40, 60]);
-        h.toast('¡PICADA!', 'big', 1200);
+        // Rótulo rápido en vez de un aviso que se queda encima de la pelea.
+        fx.pop(tx('¡Picada!', 'Bite!'), 'orange', 24);
         break;
       case 'hooked':
         this.audio.hook();
@@ -965,19 +999,35 @@ export class Game {
           void b.offsetWidth;
           b.classList.add('show');
           setTimeout(() => b.classList.add('hidden'), 2600);
-          document.body.classList.add('shake');
-          setTimeout(() => document.body.classList.remove('shake'), 700);
+          fx.shake(3);
+          fx.flash('red', 0.5);
           this.vibrate([200, 80, 200, 80, 300]);
           this.player.setCatchModel('squid', this.session.fight?.squid.weightG);
-        } else h.toast(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'good', 1200);
+        } else {
+          // Pantalla limpia para la pelea: fuera los avisos de antes y un rótulo que se va solo.
+          h.clearToasts();
+          const n = e.count ?? 1;
+          if (n > 1) {
+            fx.banner({ kicker: tx('¡Dos calamares a la vez!', 'Two squid at once!'), title: n > 2 ? tx('¡Triplete!', 'Hat-trick!') : tx('¡Doblete!', 'Double!'), kind: 'gold', rays: true, ms: 1500 });
+            fx.shake(1);
+          } else fx.pop(e.auto ? tx('¡Se ha clavado solo!', 'It hooked itself!') : tx('¡Clavado!', 'Hooked!'), 'green', 24);
+          // Si es de los grandes de su especie, el Capitán se emociona.
+          const w = this.session.fight?.squid.weightG ?? 0;
+          const sp = e.species ? SPECIES[e.species] : null;
+          if (sp && !this.tutorial.active && w > sp.weightG[0] + (sp.weightG[1] - sp.weightG[0]) * 0.55) {
+            fx.shake(2);
+            setTimeout(() => fx.quip(capLine('hookedBig'), { mood: 'proud', force: true, ms: 2600 }), 900);
+          }
+        }
         this.visor.ink(this.session.jig.x, this.session.jig.y);
         break;
       case 'bossInk': {
         // Nube de tinta que tapa la pantalla un momento y arrancada brutal.
-        const fx = document.getElementById('inkFx')!;
-        fx.classList.remove('on');
-        void fx.offsetWidth;
-        fx.classList.add('on');
+        const inkEl = document.getElementById('inkFx')!;
+        inkEl.classList.remove('on');
+        void inkEl.offsetWidth;
+        inkEl.classList.add('on');
+        fx.burst(innerWidth / 2, innerHeight * 0.5, 'ink', 16, 220);
         h.toast(tx('¡Tinta! No lo ves: escucha los avisos', 'Ink! You cannot see it: listen for the warnings'), 'bad', 2400);
         this.vibrate([80, 40, 160]);
         this.audio.ink();
@@ -985,7 +1035,8 @@ export class Game {
       }
       case 'missed':
         this.audio.lost();
-        h.toast('Fallada...', 'bad');
+        h.toast(tx('Fallada...', 'Missed...'), 'bad');
+        if (!this.tutorial.active) fx.quip(capLine('missed'), { mood: 'laugh', gap: 20000 });
         break;
       case 'dropped':
         h.toast(tx('La ha soltado', 'It let go'), 'bad');
@@ -1021,9 +1072,9 @@ export class Game {
         if (e.n === 3) {
           this.audio.fury();
           this.vibrate([60, 30, 60, 30, 120]);
-          document.body.classList.add('shake');
-          setTimeout(() => document.body.classList.remove('shake'), 700);
-          h.toast(tx('¡Furia final! Ojo, doble arrancada', 'Final fury! Watch out, double run'), 'bad', 2200);
+          fx.shake(3);
+          fx.flash('red', 0.45);
+          fx.banner({ kicker: tx('Ojo, doble arrancada', 'Watch out, double run'), title: tx('¡Furia final!', 'Final fury!'), kind: 'red', ms: 1600, size: 's', y: 22 });
         }
         break;
       case 'rescue':
@@ -1036,6 +1087,7 @@ export class Game {
         break;
       case 'tear':
         this.audio.lost();
+        this.audio.sadTrombone();
         h.toast(tx('Se ha rajado. Suelta el carrete en las arrancadas', 'It tore free. Let go of the reel when it runs'), 'bad', 3200);
         break;
       case 'unhooked':
@@ -1045,6 +1097,8 @@ export class Game {
       case 'lineBreak':
         this.audio.snap();
         h.toast(tx('¡Se ha partido el bajo!', 'The leader snapped!'), 'bad');
+        this.audio.sadTrombone();
+        fx.shake(1);
         this.applyRep(LOST_JIG);
         this.loseJig();
         break;
@@ -1076,7 +1130,8 @@ export class Game {
         const c = e.catch;
         if (c.trash) {
           const t = TRASH[c.trash];
-          h.toast(tx(`Sale... ${t.name.toLowerCase()}`, `Up comes... ${t.name.toLowerCase()}`), '', 2000);
+          fx.banner({ kicker: tx('Sale del agua...', 'Up comes...'), title: t.name, sub: tx('¿Esto se come?', 'Is this edible?'), kind: 'blue', size: 's', ms: 1500 });
+          fx.burst(innerWidth / 2, innerHeight * 0.45, 'drop', 12, 120);
           setTimeout(() => {
             showTrashCard(c, () => {
               this.save.cleaned++;
@@ -1089,7 +1144,8 @@ export class Game {
           }, 1500);
           break;
         }
-        h.toast(tx(`${SPECIES[c.species].common} de ${c.weightG} g`, `${SPECIES[c.species].common}, ${c.weightG} g`), 'good');
+        // Con tintazo en la cara, la ficha espera un poco para que se lea la gracia del Capitán.
+        const inked = this.landedFx(c);
         this.knowledge.addMark({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
         this.saveKnowledgeSoon(true);
         setTimeout(() => {
@@ -1101,13 +1157,52 @@ export class Game {
             this.player.setNet(null);
             this.maybeProInvite();
           });
-        }, 1500);
+        }, inked ? 2700 : 1500);
         break;
       }
       case 'retrieved':
         this.vibrate(10);
         break;
     }
+  }
+
+  /**
+   * Captura fuera del agua: rótulo con su clase («Tapa de bar», «Monstruo marino»...), peso, gotas y
+   * temblor según el tamaño. Con el Kraken, todo a lo grande. Y a veces, tintazo en la cara al sacarlo a pulso.
+   */
+  private landedFx(c: Catch): boolean {
+    const sp = SPECIES[c.species];
+    const cls = sizeClass(c.weightG, sp.weightG, isUndersize(c), c.boss);
+    const cx = innerWidth / 2;
+    const cy = innerHeight * 0.42;
+    if (c.boss) {
+      fx.banner({ kicker: tx('Captura legendaria', 'Legendary catch'), title: tx('¡Kraken derrotado!', 'Kraken defeated!'), sub: `${c.weightG.toLocaleString(LOCALE)} g`, kind: 'gold', rays: true, size: 'l', ms: 2400 });
+      fx.flash('gold', 0.6);
+      fx.shake(3);
+      fx.burst(cx, cy, 'confetti', 30, 230);
+      fx.burst(cx, cy, 'star', 14, 160);
+      this.audio.fanfare(true);
+      return false;
+    }
+    const epic = cls.id === 'beast' || cls.id === 'monster';
+    fx.banner({ kicker: cls.name, title: `${c.weightG.toLocaleString(LOCALE)} g`, sub: sp.common, kind: cls.id === 'tiny' ? 'blue' : epic ? 'gold' : 'green', rays: epic, size: cls.id === 'monster' ? 'l' : 'm', ms: 1450 });
+    fx.burst(cx, cy, 'drop', epic ? 18 : 10, epic ? 170 : 120);
+    if (epic) {
+      fx.burst(cx, cy, 'star', 12, 150);
+      fx.shake(cls.id === 'monster' ? 2 : 1);
+      this.audio.fanfare();
+    }
+    // Tintazo: los calamares sacados a pulso a veces disparan tinta a la cara (para reírse un rato).
+    if (this.landMethod === 'pulso' && !this.tutorial.active && Math.random() < 0.3) {
+      setTimeout(() => {
+        fx.inkSplat();
+        this.audio.splat();
+        this.vibrate([20, 20, 60]);
+        fx.quip(capLine('inkFace'), { mood: 'laugh', force: true });
+      }, 350);
+      return true;
+    }
+    return false;
   }
 
   private knowledgeDirty = false;
@@ -1141,7 +1236,18 @@ export class Game {
     writeSave(this.save);
     this.hud.setReputation(this.rep.value, this.rep.title);
     if (ch.delta !== 0) this.hud.toast(tx(`${ch.delta > 0 ? '+' : ''}${ch.delta} reputación · ${ch.reason}`, `${ch.delta > 0 ? '+' : ''}${ch.delta} reputation · ${ch.reason}`), ch.delta > 0 ? 'good' : 'bad', 3200);
-    if (this.rep.title !== before) this.hud.toast(tx(`Ahora eres: ${this.rep.title}`, `You are now: ${this.rep.title}`), ch.delta > 0 ? 'good' : 'bad', 3500);
+    if (this.rep.title !== before) {
+      // Cambio de rango: rótulo grande (ascenso con fanfarria; degradado, con trombón) y el Capitán opina.
+      const up = ch.delta > 0;
+      setTimeout(() => {
+        fx.banner({ kicker: up ? tx('¡Ascenso!', 'Promoted!') : tx('Degradado', 'Demoted'), title: this.rep.title, sub: tx('en el muelle ya te llaman así', 'that is what the quay calls you now'), kind: up ? 'gold' : 'red', rays: up, ms: 2400 });
+        if (up) {
+          fx.burst(innerWidth / 2, innerHeight * 0.4, 'confetti', 22, 190);
+          this.audio.fanfare();
+        } else this.audio.sadTrombone();
+        setTimeout(() => fx.quip(capLine(up ? 'rankUp' : 'rankDown'), { mood: up ? 'proud' : 'grumpy', force: true }), 1800);
+      }, 700);
+    }
   }
 
   // ---------------------------------------------------------------- vecinos
@@ -1326,6 +1432,7 @@ export class Game {
       n.angler.wave(n.angler.root.position.x < this.spotPlace.x ? 1 : -1);
       this.hud.toast(tx(`Vecino ${n.side}: «¡Eh, que me cruzas la línea!»`, `Neighbour: "Hey, you're crossing my line!"`), 'bad', 3200);
       this.applyRep({ delta: -4, reason: tx('cruzar la línea de otro', "crossing someone's line") });
+      fx.quip(capLine('neighbourLine'), { mood: 'laugh', gap: 15000 });
     }
   }
 

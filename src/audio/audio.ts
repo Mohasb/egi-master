@@ -485,4 +485,37 @@ export class GameAudio {
     setTimeout(() => this.tone(1760, 0.16, 0.08, 'triangle'), 90);
   }
 
+  /** Fanfarria épica (récord, ascenso, Kraken vencido): arpegio de metales que sube. */
+  fanfare(big = false) {
+    const notes = big ? [60, 64, 67, 72, 76, 79, 84] : [67, 72, 76, 79];
+    notes.forEach((m, i) => {
+      this.toneAt(i * 0.09, this.hz(m), 0.32 + (i === notes.length - 1 ? 0.5 : 0), 0.07, 'sawtooth');
+      this.toneAt(i * 0.09, this.hz(m - 12), 0.3, 0.06, 'triangle');
+    });
+  }
+
+  /** Sello que cae sobre la ficha: golpe seco. */
+  stamp() {
+    this.burst(0.09, 900, 0.35, 'lowpass', 200);
+    this.tone(120, 0.12, 0.18, 'triangle', 60);
+  }
+
+  /** Trombón triste «wah-wah-wah-waaah» (fallos, para reírse un poco). */
+  sadTrombone() {
+    [[58, 0.26], [57, 0.26], [56, 0.26], [55, 0.8]].forEach(([m, d], i) => this.toneAt(i * 0.3, this.hz(m), d, 0.06, 'sawtooth', this.hz(m) * (i === 3 ? 0.94 : 0.985)));
+  }
+
+  /** Tintazo en la cara: «splotch» húmedo. */
+  splat() {
+    this.burst(0.22, 700, 0.4, 'lowpass', 150);
+    this.toneAt(0.03, 220, 0.18, 0.16, 'sine', 70);
+  }
+
+  /** Radio del barco (canal 16): chasquido de estática y doble pitido. */
+  radioBlip() {
+    this.burst(0.16, 2400, 0.12, 'bandpass', 1400);
+    this.toneAt(0.05, 1240, 0.06, 0.05, 'square');
+    this.toneAt(0.14, 1240, 0.06, 0.05, 'square');
+  }
+
 }

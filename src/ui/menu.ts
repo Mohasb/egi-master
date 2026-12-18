@@ -15,6 +15,8 @@ import '../styles/menu.css';
 import { TRASH, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
 import { MODE_NAME, recipeBookHtml } from './catchCard';
 import type { SpeciesId } from '../data/species';
+import { TRASH_JOKE } from './fx/quips';
+import { burst as fxBurst, centerOf as fxCenter, hideQuip as fxHideQuip } from './fx/epic';
 
 const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
@@ -447,16 +449,31 @@ export function showTrashCard(c: Catch, onDone: () => void) {
   const modal = document.getElementById('catchCard')!;
   const panel = document.getElementById('catchPanel')!;
   const t = TRASH[c.trash!];
+  const joke = TRASH_JOKE[t.id];
   panel.innerHTML = `
-    <div class="card-art">${trashArt(t.id)}</div>
+    <div class="ck-artwrap trash"><div class="card-art">${trashArt(t.id)}</div><span class="ck-class c-trash">${tx('Basura del día', 'Junk of the day')}</span></div>
     <h2>${t.name}</h2>
-    <p class="latin">${tx("Basura del fondo", "Rubbish from the bottom")}</p>
+    <p class="latin">${joke.tag}</p>
     <p class="legal">${t.text}</p>
+    <div class="ck-say"><span class="ck-say-av">${CAPTAIN}</span><p>${joke.cap}</p></div>
     <p class="legal">${tx('Sacarla del agua deja el puerto más limpio: el capitán te paga', 'Getting it out leaves the harbour cleaner: the captain pays you')} ${coin(t.reward)} ${tx('y ganas reputación.', 'and you gain reputation.')}</p>
     <div class="row" style="margin-top:12px"><button id="btnTrash">${tx('Al contenedor', 'Into the bin')} ${coin(t.reward)}</button></div>`;
   modal.classList.remove('hidden');
-  panel.querySelector('#btnTrash')!.addEventListener('click', () => {
-    modal.classList.add('hidden');
-    onDone();
+  fxHideQuip();
+  const stamp = panel.querySelector<HTMLElement>('.ck-class')!;
+  setTimeout(() => stamp.isConnected && stamp.classList.add('in'), 450);
+  let done = false;
+  panel.querySelector('#btnTrash')!.addEventListener('click', (ev) => {
+    if (done) return;
+    done = true;
+    // Al contenedor: la basura sale volando hacia el botón con unas chispas verdes.
+    const art = panel.querySelector<HTMLElement>('.card-art');
+    const [x, y] = fxCenter(ev.currentTarget as Element);
+    fxBurst(x, y, 'star', 10, 90);
+    art?.animate([{ transform: 'none' }, { transform: 'translateY(-14px) rotate(-12deg)', offset: 0.3 }, { transform: 'translateY(120px) rotate(40deg) scale(.4)', opacity: 0 }], { duration: 420, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => {
+      modal.classList.add('hidden');
+      onDone();
+    }, 400);
   });
 }

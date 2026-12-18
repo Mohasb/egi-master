@@ -1,0 +1,465 @@
+/* ================================================ momentos épicos (ui/fx/epic.ts)
+   Capa propia encima de todo, sin eventos de puntero. Solo transform y opacity. */
+#fxLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+#fxLayer * {
+  pointer-events: none;
+}
+
+/* ---- rótulo grande */
+.fx-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 36%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  --bc: #ffc94d;
+  --bd: #7a4a08;
+}
+.fx-banner.red { --bc: #ff4d6d; --bd: #7a0f24; }
+.fx-banner.blue { --bc: #6cc4ff; --bd: #0b3a66; }
+.fx-banner.green { --bc: #5ce1b9; --bd: #0b5a43; }
+.fx-banner.ink { --bc: #b48cff; --bd: #2a1450; }
+.fx-banner.orange { --bc: #ff9f43; --bd: #7a3a08; }
+.fx-bn-in {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 14px;
+  will-change: transform, opacity;
+}
+.fx-banner small {
+  display: inline-block;
+  padding: 3px 12px 4px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  font-size: clamp(0.62rem, 2.8vmin, 0.86rem);
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #1a0f04;
+  background: var(--bc);
+  border: 2px solid var(--ink, #0b0f14);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.fx-banner b {
+  display: block;
+  max-width: 94vw;
+  font-size: clamp(2.2rem, 11.5vmin, 4.2rem);
+  font-weight: 900;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  color: #fff;
+  -webkit-text-stroke: 3px var(--ink, #0b0f14);
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 var(--bd), 0 8px 0 var(--ink, #0b0f14), 0 0 28px var(--bc);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.fx-banner.sz-s b {
+  font-size: clamp(1.45rem, 7.6vmin, 2.6rem);
+}
+.fx-banner.sz-l b {
+  font-size: clamp(2.6rem, 14vmin, 5rem);
+}
+.fx-banner em {
+  margin-top: 6px;
+  font-style: normal;
+  font-size: clamp(0.85rem, 3.8vmin, 1.15rem);
+  font-weight: 900;
+  color: #fff6df;
+  -webkit-text-stroke: 1px var(--ink, #0b0f14);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 0 var(--ink, #0b0f14);
+}
+/* Rayos de gloria detrás (gradiente cónico que gira: una capa, solo transform). */
+.fx-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150vmin;
+  height: 150vmin;
+  margin: -75vmin 0 0 -75vmin;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--bc) 38%, transparent) 0deg 9deg, transparent 9deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0 22%, transparent 62%);
+  mask-image: radial-gradient(circle, #000 0 22%, transparent 62%);
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
+/* ---- partículas */
+.fx-p {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  will-change: transform, opacity;
+}
+.fx-p.star {
+  background: #ffd75e;
+  clip-path: polygon(50% 0, 62% 36%, 100% 38%, 70% 60%, 80% 100%, 50% 76%, 20% 100%, 30% 60%, 0 38%, 38% 36%);
+}
+.fx-p.coin {
+  width: 22px;
+  height: 22px;
+}
+.fx-p.coin svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fx-p.drop {
+  width: 9px;
+  height: 13px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: #bfe9ff;
+  border: 1.5px solid #0b2a44;
+}
+.fx-p.bubble {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(220, 245, 255, 0.9);
+}
+.fx-p.ink {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #120a1c;
+}
+.fx-p.confetti {
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+}
+
+/* ---- destello */
+.fx-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  will-change: opacity;
+}
+.fx-flash.gold {
+  background: radial-gradient(circle at 50% 42%, #fff3c4, #ffc94d 60%, #c98a1c);
+}
+.fx-flash.red {
+  background: radial-gradient(circle at 50% 50%, transparent 30%, #ff2d55);
+}
+
+/* ---- tintazo en la pantalla */
+.fx-ink {
+  position: absolute;
+  inset: 0;
+  will-change: opacity, transform;
+}
+.fx-ink span {
+  position: absolute;
+  width: 62vmin;
+  height: 62vmin;
+  transform: translate(-50%, -50%);
+}
+.fx-ink svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fx-ink .drip {
+  position: absolute;
+  left: 46%;
+  top: 70%;
+  width: 7%;
+  height: 26%;
+  border-radius: 0 0 50% 50%;
+  background: #0b0712;
+  transform-origin: top;
+  animation: fxDrip 2.4s ease-in forwards;
+}
+@keyframes fxDrip {
+  from { transform: scaleY(0.1); }
+  to { transform: scaleY(1.4); }
+}
+
+/* ---- comentario del Capitán */
+.fx-quip {
+  position: absolute;
+  left: calc(8px + var(--safe-l, 0px));
+  top: calc(var(--top-b, 96px) + 64px);
+  max-width: min(78vw, 360px);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  will-change: transform, opacity;
+}
+.fx-quip .fq-av {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #f4e7c8;
+  border: 3px solid var(--ink, #0b0f14);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  transform-origin: 50% 90%;
+}
+.fx-quip .fq-av svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fx-quip p {
+  position: relative;
+  margin: 4px 0 0;
+  padding: 7px 12px 9px;
+  border-radius: 14px;
+  background: #fff6df;
+  border: 2.5px solid var(--ink, #0b0f14);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+  color: #2a1606;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.fx-quip p::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 14px;
+  width: 12px;
+  height: 12px;
+  background: #fff6df;
+  border-left: 2.5px solid var(--ink, #0b0f14);
+  border-bottom: 2.5px solid var(--ink, #0b0f14);
+  transform: rotate(45deg);
+}
+.fx-quip small {
+  display: block;
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #9a5a10;
+}
+.fx-quip.grumpy p {
+  background: #ffe1d6;
+}
+.fx-quip.grumpy p::before {
+  background: #ffe1d6;
+}
+.fx-quip.proud p {
+  background: #fff1b8;
+}
+.fx-quip.proud p::before {
+  background: #fff1b8;
+}
+.fx-quip b {
+  color: #b0400f;
+}
+/* Pelea: el Capitán baja un poco para no tapar la cabecera. */
+body.fighting .fx-quip {
+  top: calc(var(--safe-t, 0px) + 92px);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .fx-quip {
+    top: auto;
+    bottom: calc(12px + var(--safe-b, 0px));
+    left: 50%;
+    margin-left: -180px;
+    max-width: 360px;
+  }
+  body.fighting .fx-quip {
+    top: auto;
+  }
+  .fx-banner {
+    top: 30%;
+  }
+}
+
+/* Temblor con fuerza variable (--shk). */
+html body.shake #hud,
+html body.shake #scene,
+html body.shake #catchPanel {
+  animation: fxShake 0.6s;
+}
+@keyframes fxShake {
+  0%, 100% { transform: translate(0, 0); }
+  12% { transform: translate(calc(-9px * var(--shk, 1)), calc(5px * var(--shk, 1))); }
+  26% { transform: translate(calc(8px * var(--shk, 1)), calc(-6px * var(--shk, 1))); }
+  40% { transform: translate(calc(-7px * var(--shk, 1)), calc(-3px * var(--shk, 1))); }
+  55% { transform: translate(calc(5px * var(--shk, 1)), calc(4px * var(--shk, 1))); }
+  72% { transform: translate(calc(-3px * var(--shk, 1)), calc(2px * var(--shk, 1))); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-ink .drip {
+    animation: none;
+  }
+}
+
+/* Combo en racha: la chapa late y le sale un halo rojo-fuego (solo transform/opacity). */
+#fightCombo.hot {
+  background: linear-gradient(180deg, #ffd36b, #ff8a3d 55%, #e8452c);
+  animation: fxHot 0.5s ease-in-out infinite alternate;
+}
+#fightCombo.hot::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  border-radius: 16px;
+  background: radial-gradient(closest-side, rgba(255, 120, 40, 0.75), rgba(255, 60, 30, 0));
+  animation: fxHotHalo 0.5s ease-in-out infinite alternate;
+}
+@keyframes fxHot {
+  from { transform: scale(1) rotate(-2deg); }
+  to { transform: scale(1.1) rotate(2deg); }
+}
+@keyframes fxHotHalo {
+  from { opacity: 0.5; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1.15); }
+}
+/* ================================================ ficha de captura: sello de clase, rayos y el Capitán */
+.ck-artwrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 0 auto;
+  width: fit-content;
+}
+.ck-artwrap .card-art {
+  position: relative;
+  z-index: 1;
+}
+.ck-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300px;
+  height: 300px;
+  margin: -150px 0 0 -150px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 201, 77, 0.32) 0deg 10deg, transparent 10deg 24deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0 25%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 0 25%, transparent 68%);
+  animation: ckRays 14s linear infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+@keyframes ckRays {
+  to { transform: rotate(360deg); }
+}
+/* Sello de la clase: cae sobre la esquina del dibujo y se queda torcido. */
+.ck-class {
+  position: absolute;
+  z-index: 2;
+  right: -26px;
+  bottom: 16px;
+  padding: 4px 10px 5px;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  background: #2b7a5c;
+  border: 2.5px solid var(--ink, #0b0f14);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  transform: rotate(-8deg) scale(0);
+  opacity: 0;
+}
+.ck-class.in {
+  animation: ckStamp 0.32s cubic-bezier(.2, .9, .3, 1.3) forwards;
+}
+@keyframes ckStamp {
+  0% { transform: rotate(-20deg) scale(2.6); opacity: 0; }
+  60% { transform: rotate(-6deg) scale(0.92); opacity: 1; }
+  100% { transform: rotate(-8deg) scale(1); opacity: 1; }
+}
+.ck-class.c-tiny { background: #3f6fa8; }
+.ck-class.c-snack { background: #2b7a5c; }
+.ck-class.c-meal { background: #b5701c; }
+.ck-class.c-beast { background: #c2410c; }
+.ck-class.c-monster,
+.ck-class.c-legend { background: #b0122f; color: #ffe08a; font-size: 0.78rem; }
+.ck-class.c-trash { background: #5b4a2e; }
+.ck-artwrap.trash .ck-class { right: -24px; }
+
+/* El Capitán opina (en la ficha). */
+.ck-say {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+  text-align: left;
+}
+.ck-say-av {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #f4e7c8;
+  border: 2.5px solid var(--ink, #0b0f14);
+}
+.ck-say-av svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ck-say p {
+  position: relative;
+  flex: 1;
+  margin: 0;
+  padding: 6px 10px 7px;
+  border-radius: 12px;
+  background: #fff6df;
+  border: 2px solid var(--ink, #0b0f14);
+  color: #2a1606;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .ck-say {
+    margin-top: 4px;
+  }
+  .ck-say-av {
+    width: 34px;
+    height: 34px;
+  }
+  .ck-say p {
+    font-size: 0.74rem;
+    padding: 4px 8px 5px;
+  }
+  .ck-class {
+    font-size: 0.58rem;
+    bottom: 6px;
+    right: -20px;
+  }
+  .ck-class.c-monster,
+  .ck-class.c-legend {
+    font-size: 0.62rem;
+  }
+  .ck-rays {
+    width: 220px;
+    height: 220px;
+    margin: -110px 0 0 -110px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck-rays { animation: none; }
+}

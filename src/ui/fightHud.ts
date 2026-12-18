@@ -1,5 +1,14 @@
 import { tx } from '../i18n';
 import type { FightView, FightState, SimEvent } from '../sim/fishing';
+import * as fx from './fx/epic';
+
+/** Títulos de las rachas de sueltas perfectas (cuanto más larga, más exagerado). */
+const COMBO_TITLES: Record<number, () => string> = {
+  3: () => tx('¡Imparable!', 'Unstoppable!'),
+  5: () => tx('¡Maestro del freno!', 'Drag master!'),
+  8: () => tx('¡Leyenda del carrete!', 'Reel legend!'),
+  12: () => tx('¡Dios de los mares!', 'Sea god!'),
+};
 
 /**
  * Interfaz de la pelea (sustituye a la barra de arriba con la rayita blanca):
@@ -234,6 +243,8 @@ export class FightHud {
       const up = v.combo > c.combo;
       c.combo = v.combo;
       this.combo.classList.toggle('hidden', v.combo < 1);
+      // En racha (x3 o más) el combo «arde».
+      this.combo.classList.toggle('hot', v.combo >= 3);
       if (v.combo >= 1) {
         this.comboN.textContent = `x${v.combo}`;
         if (up) this.combo.animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
@@ -244,9 +255,25 @@ export class FightHud {
   /** Eventos que dan un golpe visual puntual. */
   onEvent(e: SimEvent) {
     switch (e.type) {
-      case 'perfect':
-        this.popText(e.strike ? tx('¡Clavada perfecta!', 'Perfect strike!') : e.combo >= 3 ? tx(`¡Perfecto! x${e.combo}`, `Perfect! x${e.combo}`) : tx('¡Perfecto!', 'Perfect!'), 'gold');
+      case 'perfect': {
+        if (e.strike) {
+          // Clavada perfecta: rótulo dorado con rayos, destello y estrellas (pisa al «¡Clavado!»).
+          fx.banner({ kicker: tx('En el momento justo', 'Spot on'), title: tx('¡Clavada perfecta!', 'Perfect strike!'), kind: 'gold', rays: true, ms: 1300, size: 's', y: 22 });
+          fx.flash('gold', 0.35);
+          fx.burst(innerWidth / 2, innerHeight * 0.27, 'star', 14, 150);
+          break;
+        }
+        this.popText(e.combo >= 3 ? tx(`¡Perfecto! x${e.combo}`, `Perfect! x${e.combo}`) : tx('¡Perfecto!', 'Perfect!'), 'gold');
+        // Rachas de sueltas perfectas: cada hito, un título más exagerado.
+        const title = COMBO_TITLES[e.combo];
+        if (title) {
+          fx.banner({ kicker: `${tx('Combo', 'Combo')} x${e.combo}`, title: title(), kind: e.combo >= 8 ? 'red' : 'gold', ms: 1200, size: 's', y: 20, rays: e.combo >= 5 });
+          const [x, y] = fx.centerOf(this.combo);
+          fx.burst(x, y, 'star', 8 + Math.min(10, e.combo), 90);
+          if (e.combo >= 5) fx.shake(1);
+        }
         break;
+      }
       case 'tornArm':
         this.popText(tx('¡Brazo arrancado!', 'Arm torn off!'), 'bad');
         this.armFly.animate(
@@ -258,9 +285,12 @@ export class FightHud {
         );
         this.pose.animate([{ transform: 'translateX(-3px)' }, { transform: 'translateX(3px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 240 });
         break;
-      case 'exhausted':
+      case 'exhausted': {
         this.exhaustedT = 1.8;
+        const [x, y] = fx.centerOf(this.pose);
+        fx.burst(x, y, 'bubble', 10, 60);
         break;
+      }
       case 'rescue':
         this.popText(tx('¡Cuidado!', 'Careful!'), 'bad');
         break;

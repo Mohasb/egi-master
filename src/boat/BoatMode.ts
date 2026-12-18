@@ -19,6 +19,8 @@ import { SPECIES } from '../data/species';
 import { TRASH } from '../data/economy';
 import { Rng, clamp, smoothstep as smooth } from '../sim/rng';
 import { tx } from '../i18n';
+import { BoatFx } from './ui/fx';
+import { quip, radioLine, outingTitle, type QuipKind, type RadioKind } from './ui/quips';
 
 /** Zona del indicador del carrete en la pelea: soltar (en cero) o recoger. */
 const CUE_LETGO = { lo: 0, hi: 0.05 };
@@ -73,7 +75,7 @@ export class BoatMode {
   private onTap = (e: PointerEvent) => {
     const s = this.session;
     if (this.mode !== 'anchor' || !s || !s.grabbed || s.phase !== 'fishing') return;
-    if (this.busy || (e.target as HTMLElement).closest('.bm-back, .bm-card, .bm-tag, .bm-goals, .bm-say, .bm-action, .bm-layer')) return;
+    if (this.busy || (e.target as HTMLElement).closest('.bm-back, .bm-card, .bm-tag, .bm-goals, .bm-say, .bm-action, .bm-layer, .bm-radio')) return;
     this.doJerk(0.7);
   };
   private schools: SquidSchool[];
@@ -131,6 +133,20 @@ export class BoatMode {
   /** Paso del tutorial del barco (-1 = sin tutorial). */
   private tut = -1;
   private tutT = 0;
+
+  // ----- momentos épicos y risas (rótulos, confeti, frases del Capitán y radio de los rivales)
+  private fx: BoatFx | null = null;
+  /** Capturas seguidas sin que se escape ninguna. */
+  private streak = 0;
+  /** Pieza más grande de la salida (g). */
+  private bestW = 0;
+  /** Esperas para no agobiar: frases del Capitán, radio y frase de estar parado. */
+  private quipCd = 0;
+  private radioCd = 20;
+  private idleT = 0;
+  private rivalSeen: number[] = [];
+  private duskSaid = false;
+  private nightSaid = false;
 
   constructor(canvas: HTMLCanvasElement, opts: { attract: boolean; quality: 'alta' | 'baja' }) {
     this.canvas = canvas;
@@ -229,6 +245,13 @@ export class BoatMode {
     this.bumps = 0;
     this.snag = null;
     this.stuck = false;
+    this.streak = 0;
+    this.bestW = 0;
+    this.idleT = 0;
+    this.radioCd = 25;
+    this.rivalSeen = this.rivals.map((r) => r.catches);
+    this.duskSaid = false;
+    this.nightSaid = false;
     refreshMissions(this.save);
     this.updBadge();
     this.goalsKey = '';
@@ -258,6 +281,112 @@ export class BoatMode {
     this.goalsKey = '';
   }
 
+  // ----- risas y momentos épicos
+
+  /** El Capitán suelta una frase (si no está hablando ya, no hay tutorial ni estás en plena pelea). */
+  private capt(kind: QuipKind, o: { secs?: number; chance?: number; force?: boolean; pre?: string } = {}) {
+    const x = this.extras;
+    if (!x || this.tut >= 0 || this.attract) return;
+    if (!o.force && (this.quipCd > 0 || x.saying || this.fighting())) return;
+    if (o.chance !== undefined && Math.random() > o.chance) return;
+    this.quipCd = 14;
+    x.sayIt(`${o.pre ? o.pre + ' ' : ''}${quip(kind)}`, { secs: o.secs ?? 4.5 });
+  }
+
+  private fighting() {
+    return this.session?.phase === 'fight' || this.curry.phase === 'fight';
+  }
+
+  /** Un rival habla por la radio (canal 16). */
+  private radio(kind: RadioKind, r: Rival, delay = 0) {
+    const line = radioLine(kind, r.name, r.catches);
+    if (!line) return;
+    this.radioCd = 40;
+    const go = () => {
+      if (this.attract || !this.fx) return;
+      this.fx.radio(r.name, line);
+      this.kit?.audio.radioBlip();
+    };
+    if (delay) setTimeout(go, delay);
+    else go();
+  }
+
+  /** Frases sueltas: parado mucho rato, la hora buena, la noche y la radio de los rivales. */
+  private funStep(dt: number) {
+    if (this.busy || this.tut >= 0) {
+      this.idleT = 0;
+      return;
+    }
+    const p = this.pose;
+    const still = this.mode === 'sail' ? Math.abs(p.speed) < 0.3 && !this.hud?.stick.active : this.mode === 'anchor' && this.session?.phase === 'idle';
+    this.idleT = still ? this.idleT + dt : 0;
+    if (this.idleT > (this.mode === 'anchor' ? 20 : 30)) {
+      this.idleT = 0;
+      this.capt(this.mode === 'anchor' ? 'idleAnchor' : 'idle');
+    }
+    const hr = this.clockMin / 60;
+    if (!this.duskSaid && hr >= 19.5) {
+      this.duskSaid = true;
+      if (!this.fighting()) this.fx?.bannerIt(tx('¡HORA BUENA!', 'PRIME TIME!'), { sub: quip('dusk'), small: true, secs: 3.4 });
+    }
+    if (!this.nightSaid && hr >= 21) {
+      this.nightSaid = true;
+      this.capt('night', { force: !this.fighting() && !this.extras?.saying, secs: 4 });
+    }
+    // Radio: cuando un rival saca uno, a veces lo cuenta (picándote).
+    this.rivals.forEach((r, i) => {
+      if (r.catches > (this.rivalSeen[i] ?? 0) && this.radioCd <= 0 && !this.fighting() && Math.random() < 0.7) this.radio('catch', r);
+      this.rivalSeen[i] = r.catches;
+    });
+  }
+
+  /** Captura buena: racha, pieza de la salida y puntos que suben. */
+  private cheer(weightG: number, n: number, pts: number) {
+    const fx = this.fx;
+    if (!fx) return;
+    this.streak += n;
+    if (pts) fx.float(`+${pts}`);
+    const big = weightG >= 700;
+    const record = weightG > this.bestW && this.bestW > 0 && weightG >= 350;
+    this.bestW = Math.max(this.bestW, weightG);
+    // La pieza sale del agua; si es buena, el patrón lo celebra en cubierta.
+    this.bs.splash(this.pose.x, this.pose.z, n > 1 || big ? 1.3 : 0.8);
+    if (n > 1 || big || record) this.bs.celebrate();
+    if (n > 1) {
+      // Ya hubo rótulo al clavar: el Capitán remata al cerrar la ficha.
+      this.pendingQuip = n >= 3 ? 'triple' : 'double';
+      return;
+    }
+    if (big) {
+      fx.bannerIt(tx('¡BICHARRACO!', 'MONSTER!'), { sub: quip('big'), tone: 'gold', secs: 2.4 });
+      fx.confetti('gold', 28);
+      fx.shake(0.35);
+      this.kit?.audio.fanfare(false);
+    } else if (record) {
+      fx.bannerIt(tx('¡PIEZA DE LA SALIDA!', 'BIGGEST TONIGHT!'), { tone: 'green', small: true, secs: 2 });
+    } else if (this.streak === 3 || this.streak === 5 || this.streak === 8 || (this.streak > 8 && this.streak % 5 === 0)) {
+      fx.bannerIt(tx(`¡RACHA ×${this.streak}!`, `STREAK ×${this.streak}!`), { sub: quip('streak'), tone: 'green', small: true, secs: 2.4 });
+      this.kit?.audio.fanfare(false);
+    }
+  }
+
+  /** Frase que espera a que se cierre la ficha de captura (si no, quedaría tapada). */
+  private pendingQuip: QuipKind | null = null;
+
+  private flushQuip() {
+    const q = this.pendingQuip;
+    this.pendingQuip = null;
+    if (q) setTimeout(() => this.capt(q, { force: q !== 'trash', chance: q === 'trash' ? 0.7 : undefined }), 350);
+  }
+
+  /** Se ha escapado: se rompe la racha y, a veces, el Capitán consuela (a su manera). */
+  private boo(kind: QuipKind) {
+    // Perder una racha larga: trombón triste (para reírse un poco).
+    if (this.streak >= 3) this.kit?.audio.sadTrombone();
+    this.streak = 0;
+    setTimeout(() => this.capt(kind, { chance: 0.6 }), 1200);
+  }
+
   /** Captura de la salida (no basura): nevera, marcador y encargos. */
   private onBoatCatch(c: Catch, count: number) {
     if (c.trash) return this.event({ type: 'trash' });
@@ -266,7 +395,10 @@ export class BoatMode {
     this.cooler = Math.min(cap, this.cooler + count);
     if (this.cooler >= cap && !this.coolerWarned) {
       this.coolerWarned = true;
-      setTimeout(() => this.extras?.sayIt(tx('La nevera está llena: vuelve a puerto a descargar (o amplíala en el astillero)', 'The cool box is full: head back to port to unload (or upgrade it at the shipyard)'), { secs: 5 }), 2600);
+      setTimeout(() => {
+        this.fx?.bannerIt(tx('¡NEVERA LLENA!', 'COOL BOX FULL!'), { tone: 'blue', small: true, secs: 2.2 });
+        this.extras?.sayIt(quip('cooler'), { secs: 5.5 });
+      }, 2600);
     }
     this.event({ type: 'catch', c, count, night: this.duskK() > 0.6 });
   }
@@ -286,12 +418,24 @@ export class BoatMode {
       this.kit?.earn(total, tx('descarga en puerto', 'unloading in port'));
       this.kit?.audio.coins();
     }
+    const prevBest = b.bestOuting;
     b.outings++;
     b.bestOuting = Math.max(b.bestOuting, this.outingN);
     this.persist();
     this.busy = true;
     this.extras?.setAction(null);
-    this.extras?.showSummary(lines, this.score(), () => {
+    this.extras?.hideSay();
+    this.fx?.clear();
+    const score = this.score();
+    const rank = 1 + this.rivals.filter((r) => r.catches > this.outingN).length;
+    const t = outingTitle({ rank, of: score.length, n: this.outingN, bumps: this.bumps, best: prevBest });
+    if (rank === 1 && this.outingN > 0) {
+      setTimeout(() => {
+        this.fx?.confetti('gold', 70);
+        this.kit?.audio.fanfare(true);
+      }, 900);
+    }
+    this.extras?.showSummary(lines, score, { title: t.title, line: t.line, rank, biggest: this.bestW, bumps: this.bumps, coins: () => this.kit?.audio.coins() }, () => {
       this.busy = false;
       this.newOuting();
       this.extras?.sayIt(tx('Nueva salida. Mira los encargos tocando la hora de arriba', 'New outing. Tap the clock up top to see the jobs'), { secs: 4 });
@@ -362,7 +506,7 @@ export class BoatMode {
         const c: Catch = { species: 'octopus', weightG: loot.weightG, mantleCm: Math.round(8 + loot.weightG / 160), x: 0, depth: depthAt(q.x, q.z), time: new Date(), method: 'nasa', clean: true, quality: 2 };
         this.catches.push({ x: q.x, z: q.z });
         this.onBoatCatch(c, 1);
-        h.toast(tx('¡Un pulpo en la nasa!', 'An octopus in the pot!'), 2);
+        this.fx?.bannerIt(tx('¡PULPO A BORDO!', 'OCTOPUS ON BOARD!'), { sub: tx('Ocho brazos y todos quieren abrazarte', 'Eight arms and all of them want a hug'), tone: 'green', small: true, secs: 2.4 });
         if (k) setTimeout(() => k.onCatch(c, () => {}), 700);
       } else if (loot.kind === 'trash') {
         const ids: TrashId[] = ['bota', 'lata', 'botella', 'bolsa', 'neumatico'];
@@ -500,12 +644,16 @@ export class BoatMode {
       } else if (e.type === 'start') {
         h.root.classList.add('bm-rain');
         this.kit?.audio.thunder();
-        h.toast(tx('¡Tormenta! El calamar se va al fondo y el barco va peor', 'Storm! Squid go deep and the boat handles worse'), 3);
+        this.fx?.bannerIt(tx('¡TORMENTA!', 'STORM!'), { sub: tx('El calamar se va al fondo y el barco va peor', 'Squid go deep and the boat handles worse'), tone: 'blue', secs: 2.8 });
+        this.fx?.shake(0.4);
+        setTimeout(() => this.capt('storm', { force: !this.fighting() }), 3000);
       } else if (e.type === 'wave') {
         this.kit?.audio.wave();
         this.kit?.vibrate([120, 60, 120]);
+        this.fx?.shake(0.55);
         if (this.cooler > 0 && !inPort(p.x, p.z)) {
           this.cooler--;
+          this.fx?.float(tx('−1 nevera', '−1 cool box'), 'blue');
           h.toast(tx('¡Golpe de mar! Se ha llevado un calamar de la nevera', 'A wave hit! It washed a squid out of the cool box'), 3);
         } else h.toast(tx('¡Golpe de mar!', 'A big wave!'), 1.6);
         this.waveKick = 1;
@@ -607,6 +755,8 @@ export class BoatMode {
     this.kit?.audio.engine(0);
     this.hud?.dispose();
     this.hud = null;
+    this.fx?.clear();
+    this.fx = null;
     this.layer?.remove();
     this.layer = null;
     this.extras = null;
@@ -623,6 +773,7 @@ export class BoatMode {
       this.hud?.setVisible(false);
       this.extras?.hideSay();
       this.extras?.toggleGoals(false);
+      this.fx?.clear();
       if (this.layer) this.layer.innerHTML = '';
       this.busy = false;
       this.stuck = false;
@@ -672,6 +823,7 @@ export class BoatMode {
     document.body.appendChild(layer);
     this.layer = layer;
     this.extras = new BoatExtras(h.root, layer);
+    this.fx = new BoatFx(layer, h.root, () => [this.canvas, h.root]);
     h.onTag = () => {
       this.extras?.toggleGoals();
       this.goalsKey = '';
@@ -783,6 +935,10 @@ export class BoatMode {
   private outingStep(dt: number) {
     const p = this.pose;
     this.extras?.tick(dt);
+    this.fx?.tick(dt);
+    this.quipCd = Math.max(0, this.quipCd - dt);
+    this.radioCd = Math.max(0, this.radioCd - dt);
+    this.funStep(dt);
     // Rivales: no van al banco donde estás fondeado.
     let taken = -1;
     if (this.mode === 'anchor') {
@@ -954,16 +1110,17 @@ export class BoatMode {
     r.speed = 0;
     if (r.state === 'anchor') r.stay = Math.max(r.stay, 20);
     const loss = Math.round(2 + 6 * k);
-    const lines = [
-      tx(`¡${r.name} te está mentando a toda tu familia por la radio!`, `${r.name} is cursing your whole family over the radio!`),
-      tx(`¡Arrr! ¡Que esto no son los autos de choque, grumete!`, `Arrr! This is not the bumper cars, deckhand!`),
-      tx(`${r.name} dice que te va a pintar la cara en la lonja. Literalmente.`, `${r.name} says your face is going on a poster at the fish market. Literally.`),
-      tx(`Eso ha sonado caro. Mañana todo el puerto lo sabrá.`, `That sounded expensive. By tomorrow the whole harbour will know.`),
-      tx(`¡Has espantado a todos los calamares en cinco millas!`, `You scared off every squid within five miles!`),
-    ];
-    const line = this.bumps >= 3 ? tx('Tercer choque. Ya te llaman «el Torpedo» en el bar del puerto.', 'Third crash. They call you "the Torpedo" at the harbour bar now.') : lines[Math.floor(Math.random() * lines.length)];
-    this.extras?.sayIt(`<b>¡PUM!</b> ${line} <em>−${loss} ${tx('reputación', 'reputation')}</em>`, { secs: 4.5 });
-    this.hud?.toast(tx(`¡Choque con ${r.name}! −${loss} reputación`, `Crashed into ${r.name}! −${loss} reputation`), 2.6);
+    const name = tx(`¡${r.name} te está mentando a toda la familia por la radio!`, `${r.name} is cursing your whole family over the radio!`);
+    const line = this.bumps >= 3 ? tx('Tercer choque. Ya te llaman «el Torpedo» en el bar del puerto.', 'Third crash. They call you "the Torpedo" at the harbour bar now.') : this.bumps === 1 ? name : quip('crash');
+    // El Capitán, cuando el rótulo ya se ha ido.
+    setTimeout(() => this.extras?.sayIt(`<b>¡PUM!</b> ${line} <em>−${loss} ${tx('reputación', 'reputation')}</em>`, { secs: 4.5 }), 1900);
+    this.quipCd = 10;
+    this.streak = 0;
+    // Rótulo, sacudida y, al rato, el rival por la radio (muy ofendido).
+    this.fx?.bannerIt(this.bumps >= 3 ? tx('¡TORPEDO!', 'TORPEDO!') : tx('¡PUM!', 'BONK!'), { sub: tx(`Choque con ${r.name} · −${loss} reputación`, `Crashed into ${r.name} · −${loss} reputation`), tone: 'red', secs: 2.2 });
+    this.fx?.shake(0.5 + 0.5 * k);
+    this.bs.bump(k, (this.pose.x + r.x) / 2, (this.pose.z + r.z) / 2);
+    this.radio('crash', r, 2400);
     this.kit?.reputation(-loss, tx(`choque con ${r.name}`, `crash with ${r.name}`));
   }
 
@@ -1001,6 +1158,7 @@ export class BoatMode {
       if (on && !this.sonarOn && this.mode === 'sail') {
         this.kit?.audio.tap();
         this.kit?.vibrate(12);
+        h.sonarAlert(sc.infl > 0.9 ? tx('¡BANCAZO!', 'BIG SCHOOL!') : tx('¡BANCO!', 'SCHOOL!'));
       }
       this.sonarOn = on;
       if (on && sc.nearest) {
@@ -1031,7 +1189,8 @@ export class BoatMode {
         port: portSpot(),
       });
     }
-    if (this.mode === 'sail') {
+    if (this.busy) h.setHint(null);
+    else if (this.mode === 'sail') {
       const slow = Math.abs(p.speed) < 0.6;
       const okDepth = depth >= 3;
       h.setAnchorable(slow && okDepth);
@@ -1044,7 +1203,7 @@ export class BoatMode {
       else if (sc.infl > this.sonarThr()) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
       else if (slow && !okDepth) h.setHint(tx('Muy poco fondo para fondear', 'Too shallow to anchor'));
       else if (Math.abs(p.speed) > 0.3 || !slow) h.setHint(null);
-      else h.setHint(tx('Ve a las zonas doradas del mapa (o donde vuelan las gaviotas) y mira la sonda; o pesca al curry pegado a costa', 'Head for the golden patches on the map (or where the gulls circle) and watch the sonar; or troll close to the shore'));
+      else h.setHint(tx('Busca las manchas doradas del mapa (o las gaviotas) · o pesca al curry pegado a costa', 'Find the golden patches on the map (or the gulls) · or troll along the shore'));
     } else if (this.mode === 'curry') {
       const sd = seaDist(p.x, p.z);
       if (this.curry.phase === 'trolling' || this.curry.phase === 'paying')
@@ -1120,6 +1279,8 @@ export class BoatMode {
     this.kit?.audio.creak();
     setTimeout(() => this.kit?.audio.splash(), 350);
     this.kit?.vibrate([30, 60, 30]);
+    this.fx?.anchorDrop();
+    setTimeout(() => this.bs.splash(p.x, p.z, 1.2), 700);
     this.session = s;
     this.casts = 0;
     this.bites = 0;
@@ -1131,11 +1292,11 @@ export class BoatMode {
     h.setMode('anchor');
     h.setHint(null);
     this.useKit();
-    // Si la sonda no marcaba nada, se dice ya: no hace falta esperar para saberlo.
+    // Si la sonda no marcaba nada, se dice ya (después de la ceremonia del ancla).
     if (infl < 0.12) {
       this.emptyWarned = true;
-      h.toast(tx('Capitán: la sonda no marca calamar aquí. Prueba a lanzar lejos o busca las manchas doradas del mapa', 'Captain: the sonar shows no squid here. Try a long cast or look for the golden patches on the map'), 4.5);
-    } else h.toast(tx('Fondeado. Baja el montaje (3 jibioneras y plomo) o lanza con la caña', 'Anchored. Drop the rig (3 jigs and a sinker) or cast with the rod'), 2.6);
+      setTimeout(() => this.mode === 'anchor' && h.toast(tx('Capitán: la sonda no marca calamar aquí. Prueba a lanzar lejos o busca las manchas doradas del mapa', 'Captain: the sonar shows no squid here. Try a long cast or look for the golden patches on the map'), 4.5), 1400);
+    } else setTimeout(() => this.mode === 'anchor' && this.session?.phase === 'idle' && h.toast(tx('Baja el montaje (3 jibioneras y plomo) o lanza con la caña', 'Drop the rig (3 jigs and a sinker) or cast with the rod'), 2.6), 1400);
   }
 
   private liftAnchor() {
@@ -1330,9 +1491,11 @@ export class BoatMode {
       case 'tear':
         k?.audio.lost();
         k?.vibrate([80, 40, 80]);
+        this.boo('tear');
         return T('¡Se ha rajado! Demasiada tensión: hay que refilar', 'Torn off! Too much tension: let line run', 2.6);
       case 'unhooked':
         k?.audio.lost();
+        this.boo('miss');
         return T('Se ha soltado: el hilo quedó flojo', 'It came off: the line went slack', 2.4);
       case 'surface':
         k?.audio.hook();
@@ -1345,11 +1508,12 @@ export class BoatMode {
         this.catches.push({ x: this.pose.x, z: this.pose.z });
         const pts = Math.round(e.weightG / 10);
         this.points += pts;
+        this.cheer(e.weightG, 1, pts);
         if (k) {
           T(`+${pts} ${tx('puntos', 'points')} · ${tx('total', 'total')} ${this.points}`, `+${pts} points · total ${this.points}`, 2.2);
           const cat: Catch = { species: 'loligo', weightG: e.weightG, mantleCm: e.mantleCm, x: this.curry.L, depth: 0, time: new Date(), method: 'curry', clean: true, quality: 2 };
           this.onBoatCatch(cat, 1);
-          setTimeout(() => k.onCatch(cat, () => {}), 900);
+          setTimeout(() => k.onCatch(cat, () => this.flushQuip()), 900);
           return;
         }
         h.showCatch({ species: SPECIES.loligo.common, weightG: e.weightG, mantleCm: e.mantleCm, depth: 0, count: 1, points: pts, total: this.points });
@@ -1472,21 +1636,47 @@ export class BoatMode {
       case 'hooked':
         k?.audio.hook();
         if (e.trash) return T('Algo pesa...', 'Something heavy...');
+        if (e.boss) {
+          // El Kraken: rótulo morado, temblor fuerte y tinta por todas partes.
+          this.fx?.bannerIt(tx('¡EL KRAKEN!', 'THE KRAKEN!'), { sub: quip('kraken'), tone: 'kraken', secs: 3.2 });
+          this.fx?.confetti('kraken', 40);
+          this.fx?.shake(1);
+          k?.audio.fanfare(true);
+          return;
+        }
         if (e.species === 'octopus') return T('¡Un pulpo agarrado al fondo! Tira sin parar', 'An octopus clinging to the bottom! Keep pulling', 2.4);
         if (e.species === 'sepia') return T('¡Sepia! Pegada al fondo', 'Cuttlefish! Right off the bottom', 2.2);
-        if ((e.count ?? 1) >= 3) return T('¡¡TRIPLETE!! Uno en cada jibionera', 'TRIPLE! One on every jig', 2.4);
-        if ((e.count ?? 1) === 2) return T('¡DOBLETE! Dos calamares a la vez', 'DOUBLE! Two squid at once', 2.4);
+        if ((e.count ?? 1) >= 2) {
+          const three = (e.count ?? 1) >= 3;
+          this.fx?.bannerIt(three ? tx('¡TRIPLETE!', 'TRIPLE!') : tx('¡DOBLETE!', 'DOUBLE!'), {
+            sub: three ? tx('¡Uno en cada jibionera!', 'One on every jig!') : tx('¡Dos calamares a la vez!', 'Two squid at once!'),
+            tone: 'gold',
+            secs: 2.6,
+          });
+          this.fx?.confetti('gold', three ? 64 : 36);
+          this.fx?.shake(three ? 0.7 : 0.4);
+          k?.audio.fanfare(three);
+          // Algún rival lo ha visto (y le escuece).
+          const r = this.rivals[Math.floor(Math.random() * this.rivals.length)];
+          if (r && this.radioCd <= 0 && Math.random() < 0.6) this.radio('tease', r, 5200);
+          return;
+        }
         return T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
       case 'missed':
         k?.audio.lost();
+        this.boo('miss');
         return T('Ha soltado', 'Missed');
       case 'tooFast':
         return T('Demasiado rápido: no te sigue', 'Too fast: it will not follow');
       case 'tear':
+        this.boo('tear');
         return T('¡Se ha rajado!', 'Torn off!');
       case 'unhooked':
+        this.boo('miss');
         return T('Se ha soltado', 'Came unhooked');
       case 'lineBreak':
+        this.boo('tear');
+        this.fx?.shake(0.3);
         return T('¡Rotura!', 'Line break!');
       case 'surface':
         return T('¡Arriba! Usa el salabre', 'Surface! Use the net', 2.4);
@@ -1513,12 +1703,21 @@ export class BoatMode {
         // Puntos: un punto cada 10 g; el doblete vale doble y el triplete, triple.
         const pts = c.trash ? 0 : Math.round((total / 10) * n);
         this.points += pts;
+        if (c.trash) this.pendingQuip = 'trash';
+        else this.cheer(c.weightG, n, pts);
         if (k) {
           // Misma ficha que en costa (Soltar, Lonja, Cocina) y al cuaderno con su método.
           c.method = this.session && this.session.rigJigs > 1 ? 'fondo' : 'lance';
           this.onBoatCatch(c, n);
           if (pts) T(`+${pts} ${tx('puntos', 'points')}${n > 1 ? ` (×${n})` : ''} · ${tx('total', 'total')} ${this.points}`, `+${pts} points${n > 1 ? ` (×${n})` : ''} · total ${this.points}`, 2.2);
-          setTimeout(() => k.onCatch(c, () => this.session?.finishCatch()), 900);
+          setTimeout(
+            () =>
+              k.onCatch(c, () => {
+                this.session?.finishCatch();
+                this.flushQuip();
+              }),
+            900,
+          );
           return;
         }
         h.showCatch({ species: name, weightG: total, mantleCm: c.trash || n > 1 ? 0 : c.mantleCm, depth: Math.max(0, c.depth), count: n, points: pts, total: this.points });

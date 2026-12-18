@@ -29,7 +29,11 @@ import {
 } from '@babylonjs/core';
 import { attachContextRecovery } from '../gfxRecovery';
 import { MAP, HARBOUR, ISLAND, potSpots, coastZ, heightAt, depthAt, bottomAt, cliffiness, seaDist } from './coast';
-import { buildBoat, type BoatModel } from './boatModel';
+import { buildPlayerBoat, buildLlaut, deckY, LIVERY, type BoatGfx } from './gfx/llaut';
+import { Fx } from './gfx/fx';
+import { Critters } from './gfx/critters';
+import { Kit, col, shapes, at, vcMat } from './gfx/kit';
+import { buildLighthouse, buildHouseUnit, buildWindows, buildUmbrellaUnit, buildPontoon, buildSeal, type Lighthouse, type Windows, type House } from './gfx/world';
 import { roundedBox } from '../render/look';
 import { Rng, clamp, smoothstep } from '../sim/rng';
 
@@ -40,11 +44,12 @@ attribute float depth;
 uniform mat4 world;
 uniform mat4 viewProjection;
 uniform float time;
+uniform float storm;
 varying vec3 vWorld;
 varying float vDepth;
 void main() {
   vec4 wp = world * vec4(position, 1.0);
-  float k = smoothstep(0.5, 6.0, depth);
+  float k = smoothstep(0.5, 6.0, depth) * (1.0 + storm * 3.5);
   wp.y += k * (0.06 * sin(wp.x * 0.21 + time * 1.3) + 0.05 * sin(wp.z * 0.17 - time * 1.1));
   vWorld = wp.xyz;
   vDepth = depth;
@@ -70,6 +75,9 @@ uniform vec3 lampPos;
 uniform vec3 lampCol;
 uniform float lampI;
 uniform float nightK;
+uniform float storm;
+// Barcos sobre el agua (jugador y rivales): x, z, rumbo, velocidad (w < -0.5 = no hay).
+uniform vec4 boats[3];
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -78,6 +86,12 @@ float vnoise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float wave(vec2 p, vec2 d, float f, float s) { return sin(dot(p, d) * f + time * s); }
+// Distancia (aprox.) al contorno del casco en coordenadas del barco (lateral, longitudinal).
+float hullDist(vec2 l) {
+  float az = abs(l.y);
+  float w = 1.12 * pow(max(0.0, 1.0 - pow(az / 3.15, 2.0)), 0.6);
+  return az < 3.15 ? abs(l.x) - w : length(vec2(l.x, az - 3.15));
+}
 
 void main() {
   float d = vDepth;
@@ -128,6 +142,48 @@ void main() {
   float ring = smoothstep(0.1, 0.0, abs(fract(dd * 0.55 + time * 0.16 + 0.15 * sin(p.x * 0.05)) - 0.5) - 0.38) * smoothstep(2.8, 0.4, d);
   float foam = clamp(shore + ring * 0.55, 0.0, 1.0) * smoothstep(0.2, 0.55, fn + shore * 0.45);
   col = mix(col, vec3(0.97, 0.99, 1.0) * mix(1.0, 0.3, nightK), foam);
+  // Temporal: borreguitos (crestas de espuma) que corren con el viento.
+  if (storm > 0.01) {
+    float wc = vnoise(p * 0.18 + vec2(time * 0.3, time * 0.12)) * 0.55 + vnoise(p * 0.9 - vec2(time * 0.7, 0.0)) * 0.3 + vnoise(p * 3.1 + vec2(0.0, time)) * 0.15;
+    float band = smoothstep(0.75, 0.98, sin(p.x * 0.35 + p.y * 0.22 + time * 2.2 + wc * 3.0));
+    float crest = band * smoothstep(0.5, 0.75, wc) * storm * smoothstep(2.0, 8.0, d);
+    col = mix(col, vec3(0.9, 0.93, 0.95) * mix(1.0, 0.35, nightK), crest * 0.75);
+    foam = max(foam, crest * 0.6);
+  }
+  // Barcos: sombra de contacto, espuma pegada al casco, olas de proa en V, agua batida por la hélice
+  // y, fondeado, ondas que salen del casco. Todo aquí: sin mallas ni dibujados extra.
+  float bw = 0.0;
+  float bsh = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec4 b = boats[i];
+    if (b.w < -0.5) continue;
+    vec2 dd2 = p - b.xy;
+    if (dot(dd2, dd2) > 1200.0) continue;
+    vec2 f = vec2(sin(b.z), cos(b.z));
+    vec2 r = vec2(f.y, -f.x);
+    vec2 l = vec2(dot(dd2, r), dot(dd2, f));
+    float hd = hullDist(l);
+    float sk = clamp(b.w / 8.0, 0.0, 1.0);
+    vec2 ds = dd2 - vec2(1.1, -0.9);
+    bsh = max(bsh, smoothstep(1.3, -0.5, hullDist(vec2(dot(ds, r), dot(ds, f)))));
+    float nz = vnoise(p * 2.6 + vec2(time * 1.9, -time * 1.4)) * 0.65 + vnoise(p * 6.0 - vec2(time * 2.5, time * 1.1)) * 0.35;
+    float bow = smoothstep(-1.5, 3.0, l.y);
+    float band = (0.22 + 0.8 * sk) * (0.55 + 0.9 * bow);
+    float hf = smoothstep(band, 0.0, hd) * step(-0.2, hd) * smoothstep(0.3, 0.6, nz + 0.4 * (1.0 - hd / band));
+    float vy = 3.3 - l.y;
+    float arm = abs(abs(l.x) - vy * 0.42);
+    float arms = smoothstep(0.25 + vy * 0.06, 0.0, arm) * step(0.0, vy) * exp(-vy * 0.14) * sk * smoothstep(0.35, 0.65, nz);
+    float bk = -3.1 - l.y;
+    float churn = sk * step(0.0, bk) * smoothstep(0.55 + bk * 0.12, 0.0, abs(l.x)) * exp(-bk * 0.22) * smoothstep(0.25, 0.55, nz);
+    // Ondas de barco parado: elipses suaves (no el contorno exacto) que se apagan pronto.
+    float he = (length(vec2(l.x / 1.25, l.y / 3.3)) - 1.0) * 2.2;
+    float rip = (1.0 - smoothstep(0.0, 0.15, sk)) * step(0.0, he) * pow(max(0.0, sin(he * 2.2 - time * 1.5)), 14.0) * exp(-he * 0.45) * 0.35 * smoothstep(0.25, 0.7, nz + 0.2);
+    bw = max(bw, max(max(hf, arms), max(churn, rip)));
+  }
+  col *= 1.0 - 0.3 * bsh;
+  bw = clamp(bw, 0.0, 1.0);
+  col = mix(col, vec3(0.97, 0.99, 1.0) * mix(1.0, 0.32, nightK), bw * 0.92);
+  foam = max(foam, bw);
   // Lámpara de pesca: charco de luz cálida, brillo verde bajo la superficie y reflejo roto.
   vec3 Lv = lampPos - vWorld;
   float ld2 = dot(Lv.xz, Lv.xz);
@@ -148,6 +204,8 @@ void main() {
 }`;
 
 const MAXV = 12;
+/** Altura de los pies del patrón sobre la cubierta de popa. */
+const deckBase = deckY(-2.3) - 0.02;
 /** Puntos máximos de la estela (5 s de vida, uno cada 0,1 s, más el del barco). */
 const WAKE_MAX = 54;
 
@@ -194,12 +252,14 @@ const GULLS = 12;
  */
 class Scatter {
   private mats: number[] = [];
+  private cols: number[] = [];
   private q = new Quaternion();
   private m = new Matrix();
   private sc = new Vector3();
   private p = new Vector3();
   constructor(readonly base: Mesh) {}
-  add(x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) {
+  add(x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0, tint?: Color3) {
+    if (tint) this.cols.push(tint.r, tint.g, tint.b, 1);
     Quaternion.FromEulerAnglesToRef(rx, ry, rz, this.q);
     this.sc.set(sx, sy, sz);
     this.p.set(x, y, z);
@@ -216,6 +276,7 @@ class Scatter {
       return;
     }
     b.thinInstanceSetBuffer('matrix', new Float32Array(this.mats), 16, true);
+    if (this.cols.length === this.mats.length / 4) b.thinInstanceSetBuffer('color', new Float32Array(this.cols), 4, true);
     b.thinInstanceRefreshBoundingInfo(false);
     b.isVisible = true;
     // Los límites ya abarcan todas las copias: fuera de cámara no se dibuja.
@@ -223,6 +284,7 @@ class Scatter {
     b.freezeWorldMatrix();
     b.isPickable = false;
     this.mats = [];
+    this.cols = [];
   }
 }
 
@@ -242,20 +304,34 @@ export class BoatScene {
   readonly engine: Engine;
   readonly scene: Scene;
   readonly camera: FreeCamera;
-  readonly boat: BoatModel;
+  readonly boat: BoatGfx;
   private sun: DirectionalLight;
   private shadow: ShadowGenerator;
   private water: ShaderMaterial;
   private wake: Mesh;
   private wakePts: { x: number; z: number; t: number; v: number }[] = [];
   private wakeT = 0;
-  private bowFoam: Mesh;
-  private bowMat: StandardMaterial;
-  private boatShadow: Mesh;
+  /** Barcos para el agua (x, z, rumbo, velocidad) × 3. */
+  private boatsU = [0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1];
+  private fx!: Fx;
+  private critters!: Critters;
+  private worldMat!: StandardMaterial;
+  private lh!: Lighthouse;
+  private windows: Windows | null = null;
+  private low = false;
+  // Animación del patrón y efectos del barco.
+  private celT = -1;
+  private bumpT = -1;
+  private bumpK = 0;
+  private smokeT = 0;
+  private sprayT = 0;
+  private rippleT = 0;
+  private lastSpeed = 0;
+  private shake = new Vector3();
+  private exW = new Vector3();
   private t = 0;
   private camPos = new Vector3(0, 60, -40);
   private camTgt = new Vector3(0, 0, 0);
-  private lighthouseMat!: StandardMaterial;
   private buoys: { node: TransformNode; ph: number }[] = [];
   private pipeline: DefaultRenderingPipeline | null = null;
   private aspect = 1;
@@ -341,6 +417,8 @@ export class BoatScene {
     this.shadow.getShadowMap()!.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
     this.shadowSnap = light ? 15 : 30;
 
+    this.low = light || quality === 'baja';
+    this.worldMat = vcMat(scene, 'worldVC', 0.06, 16);
     this.buildSky();
     this.buildTerrain(light);
     this.water = this.buildWater(light);
@@ -350,8 +428,10 @@ export class BoatScene {
     this.buildShoreRocks();
     this.buildBuoys();
 
-    this.boat = buildBoat(scene, 'player');
+    this.boat = buildPlayerBoat(scene, 'player');
     this.buildMoored();
+    this.fx = new Fx(scene, this.low);
+    this.critters = new Critters(scene, this.worldMat, this.boat.root, new Vector3(0.15, this.boat.roofY, this.boat.roofZ - 0.1), this.fx);
     // Halo de la lámpara: un plano que mira a la cámara (antes, una capa de brillo a pantalla completa).
     this.lampHalo = MeshBuilder.CreatePlane('lampHalo', { size: 1.4 }, scene);
     const hm = new StandardMaterial('lampHaloM', scene);
@@ -374,23 +454,10 @@ export class BoatScene {
     pl.diffuse = new Color3(1, 0.85, 0.55);
     pl.specular = Color3.Black();
     pl.intensity = 0;
-    pl.includedOnlyMeshes = [this.boat.body];
+    pl.includedOnlyMeshes = [this.boat.body, this.boat.skipper];
     this.lampLight = pl;
     this.buildGulls();
     this.buildStars();
-
-    // Sombra suave del barco sobre el agua (desplazada hacia donde no está el sol).
-    const soft = softTex(scene, 'bsoft');
-    this.boatShadow = MeshBuilder.CreateGround('boatShadow', { width: 3.2, height: 8 }, scene);
-    const bsm = new StandardMaterial('boatShadowM', scene);
-    bsm.diffuseColor = new Color3(0, 0.05, 0.1);
-    bsm.specularColor = Color3.Black();
-    bsm.opacityTexture = soft;
-    bsm.alpha = 0.35;
-    bsm.disableLighting = true;
-    bsm.emissiveColor = new Color3(0.0, 0.06, 0.1);
-    this.boatShadow.material = bsm;
-    this.boatShadow.position.y = 0.04;
 
     // Estela: cinta que se abre detrás del barco.
     this.wake = new Mesh('wake', scene);
@@ -414,16 +481,6 @@ export class BoatScene {
     this.wake.setIndices(wIdx);
     this.wake.alwaysSelectAsActiveMesh = true;
     this.wake.isPickable = false;
-
-    // Espuma de proa.
-    this.bowFoam = MeshBuilder.CreateGround('bowFoam', { width: 3.4, height: 4.2 }, scene);
-    this.bowMat = new StandardMaterial('bowM', scene);
-    this.bowMat.disableLighting = true;
-    this.bowMat.emissiveColor = new Color3(1, 1, 1);
-    this.bowMat.opacityTexture = soft;
-    this.bowMat.alpha = 0;
-    this.bowFoam.material = this.bowMat;
-    this.bowFoam.alphaIndex = 11;
 
     if (!light && quality === 'alta') {
       const p = new DefaultRenderingPipeline('bpost', true, scene, [this.camera]);
@@ -622,7 +679,7 @@ export class BoatScene {
       'waterM',
       s,
       { vertexSource: WATER_VS, fragmentSource: WATER_FS },
-      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear', 'lampPos', 'lampCol', 'lampI', 'nightK'], needAlphaBlending: true },
+      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear', 'lampPos', 'lampCol', 'lampI', 'nightK', 'boats', 'storm'], needAlphaBlending: true },
     );
     m.backFaceCulling = false;
     m.setFloat('toLinear', 0);
@@ -638,6 +695,8 @@ export class BoatScene {
     m.setColor3('lampCol', new Color3(1, 0.85, 0.55));
     m.setFloat('lampI', 0);
     m.setFloat('nightK', 0);
+    m.setArray4('boats', this.boatsU);
+    m.setFloat('storm', 0);
     w.material = m;
     w.alphaIndex = 5;
     w.isPickable = false;
@@ -646,16 +705,33 @@ export class BoatScene {
 
   private rockBase(name: string, hexCol: string): Mesh {
     const s = this.scene;
-    const base = MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 3 }, s);
+    // Piedra redondeada (normales suaves, no facetada) con tono más claro arriba y oscuro y húmedo abajo.
+    const base = MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 3, flat: false, updatable: true }, s);
     const pos = base.getVerticesData(VertexBuffer.PositionKind)!;
+    const cols = new Float32Array((pos.length / 3) * 4);
+    // Normales de la esfera original (suaves de verdad, sin facetas ni manchas de sombra).
+    const nrm = new Float32Array(pos.length);
     for (let i = 0; i < pos.length; i += 3) {
-      const n = 1 + 0.16 * Math.sin(pos[i] * 4.1 + pos[i + 1] * 2.3) * Math.cos(pos[i + 2] * 3.7) + 0.06 * Math.sin(pos[i] * 9 + pos[i + 2] * 7);
+      const l = Math.hypot(pos[i], pos[i + 1] / 0.75, pos[i + 2]) || 1;
+      nrm[i] = pos[i] / l;
+      nrm[i + 1] = pos[i + 1] / 0.75 / l;
+      nrm[i + 2] = pos[i + 2] / l;
+    }
+    for (let i = 0, j = 0; i < pos.length; i += 3, j += 4) {
+      const n = 1 + 0.16 * Math.sin(pos[i] * 4.1 + pos[i + 1] * 2.3) * Math.cos(pos[i + 2] * 3.7) + 0.02 * Math.sin(pos[i] * 9 + pos[i + 2] * 7);
       pos[i] *= n;
       pos[i + 1] *= n * 0.75;
       pos[i + 2] *= n;
+      const k = 0.78 + 0.4 * smoothstep(-0.7, 0.75, pos[i + 1]) + 0.04 * Math.sin(pos[i] * 7 + pos[i + 2] * 5);
+      cols[j] = k;
+      cols[j + 1] = k;
+      cols[j + 2] = k * 0.98;
+      cols[j + 3] = 1;
     }
     base.updateVerticesData(VertexBuffer.PositionKind, pos);
-    base.createNormals(true);
+    base.setVerticesData(VertexBuffer.ColorKind, cols);
+    base.useVertexColors = true;
+    base.setVerticesData(VertexBuffer.NormalKind, nrm);
     const m = new StandardMaterial(name + 'M', s);
     m.diffuseColor = Color3.FromHexString(hexCol);
     m.specularColor = new Color3(0.06, 0.06, 0.06);
@@ -717,35 +793,22 @@ export class BoatScene {
         }
       }
     }
-    // Faro al final del espigón grande (blanco y rojo, linterna que brilla).
+    // Faro al final del espigón grande (franjas rojas y blancas, linterna que brilla y haz de noche).
     const [lx, lz] = arms[0][2];
-    const white = new StandardMaterial('lhW', s);
-    white.diffuseColor = new Color3(0.96, 0.95, 0.92);
-    white.specularColor = new Color3(0.2, 0.2, 0.2);
-    const red = new StandardMaterial('lhR', s);
-    red.diffuseColor = new Color3(0.75, 0.14, 0.12);
-    red.specularColor = new Color3(0.2, 0.2, 0.2);
-    const tower = MeshBuilder.CreateCylinder('lh', { height: 9, diameterTop: 1.6, diameterBottom: 2.4, tessellation: 32 }, s);
-    tower.position.set(lx, 6.2, lz);
-    tower.material = white;
-    for (const y of [4, 7.4]) {
-      const band = MeshBuilder.CreateCylinder('lhb', { height: 1.2, diameterTop: y > 5 ? 1.75 : 2.15, diameterBottom: y > 5 ? 1.85 : 2.25, tessellation: 32 }, s);
-      band.position.set(lx, y, lz);
-      band.material = red;
+    this.lh = buildLighthouse(s, this.worldMat, lx, lz);
+    this.shadow.addShadowCaster(this.lh.body);
+    // Foca tomando el sol en el espigón, con sus gafas de sol.
+    {
+      const [ax, az] = arms[0][1];
+      const [bx, bz] = arms[0][2];
+      const k = 0.38;
+      const yaw = Math.atan2(bx - ax, bz - az);
+      const seal = buildSeal(s, this.worldMat);
+      seal.position.set(ax + (bx - ax) * k + Math.cos(yaw) * 0.6, 1.82, az + (bz - az) * k - Math.sin(yaw) * 0.6);
+      seal.rotation.y = yaw + Math.PI * 0.9;
+      seal.scaling.setAll(1.4);
+      this.seal = seal;
     }
-    const gallery = MeshBuilder.CreateCylinder('lhg', { height: 0.25, diameter: 2.4, tessellation: 32 }, s);
-    gallery.position.set(lx, 10.8, lz);
-    gallery.material = red;
-    const lantern = MeshBuilder.CreateCylinder('lhl', { height: 1.2, diameter: 1.2, tessellation: 24 }, s);
-    lantern.position.set(lx, 11.5, lz);
-    this.lighthouseMat = new StandardMaterial('lhL', s);
-    this.lighthouseMat.disableLighting = true;
-    this.lighthouseMat.emissiveColor = new Color3(1, 0.85, 0.5);
-    lantern.material = this.lighthouseMat;
-    const cap = MeshBuilder.CreateSphere('lhc', { diameter: 1.5, segments: 16, slice: 0.5 }, s);
-    cap.position.set(lx, 12.1, lz);
-    cap.material = red;
-    for (const m of [tower, gallery, cap]) this.shadow.addShadowCaster(m);
     rocks.commit();
     this.shadow.addShadowCaster(base);
     this.harbourZ = cz;
@@ -753,57 +816,40 @@ export class BoatScene {
 
   /** Pueblo blanco junto al puerto: casas con tejados de teja. */
   private harbourZ = 0;
+  private seal: Mesh | null = null;
 
-  /** Barcas amarradas: instancias del barco del jugador (1 dibujado para todas). */
+  /** Pantalán de madera y barcas amarradas (dos modelos, instancias: 2 dibujados para todas). */
   private buildMoored() {
     const cz = this.harbourZ;
-    const off = new StandardMaterial('mooredLampM', this.scene);
-    off.disableLighting = true;
-    off.emissiveColor = new Color3(0.2, 0.18, 0.15);
-    const lampOff = this.boat.lamp.clone('mooredLamp', null)!;
-    lampOff.material = off;
-    lampOff.setEnabled(false);
-    for (let i = 0; i < 4; i++) {
-      const node = new TransformNode('moored' + i, this.scene);
-      node.position.set(HARBOUR.x - 14 + i * 7, 0, cz + 14 + (i % 2) * 4);
-      node.rotation.y = 0.2 + i * 0.3;
-      node.scaling.setAll(0.85);
-      const b = this.boat.body.createInstance('mb' + i);
-      b.parent = node;
-      const l = lampOff.createInstance('ml' + i);
-      l.parent = node;
-      l.position.copyFrom(this.boat.lamp.position);
-      node.computeWorldMatrix(true);
-      for (const m of [b, l]) {
-        m.computeWorldMatrix(true);
-        m.freezeWorldMatrix();
-      }
-      this.shadow.addShadowCaster(b);
+    const pz = cz + 9.2;
+    const pont = buildPontoon(this.scene, this.worldMat, HARBOUR.x - 20, HARBOUR.x + 16, pz);
+    this.shadow.addShadowCaster(pont);
+    const a = buildLlaut(this.scene, 'mooredA', LIVERY.sol, 'none', false, 11);
+    const b = buildLlaut(this.scene, 'mooredB', LIVERY.rosita, 'none', false, 12);
+    for (const m of [a.body, b.body]) {
+      m.isVisible = false;
+      this.shadow.addShadowCaster(m);
     }
-    lampOff.setEnabled(true);
-    lampOff.isVisible = false;
+    for (let i = 0; i < 4; i++) {
+      const src = i % 2 ? b.body : a.body;
+      const inst = src.createInstance('moored' + i);
+      inst.position.set(HARBOUR.x - 15 + i * 7.5, 0.02, pz + 4.6 + (i % 2) * 0.3);
+      inst.rotation.y = (i - 1.5) * 0.06;
+      inst.isPickable = false;
+      inst.computeWorldMatrix(true);
+      inst.freezeWorldMatrix();
+      this.moored.push(inst);
+    }
   }
+  private moored: AbstractMesh[] = [];
 
   private buildVillage() {
     const s = this.scene;
     const rng = new Rng(21);
-    const wall = new StandardMaterial('houseW', s);
-    wall.diffuseColor = new Color3(0.97, 0.95, 0.9);
-    wall.specularColor = new Color3(0.04, 0.04, 0.04);
-    const roofM = new StandardMaterial('houseR', s);
-    roofM.diffuseColor = new Color3(0.78, 0.38, 0.24);
-    roofM.specularColor = new Color3(0.05, 0.05, 0.05);
-    const houseT = roundedBox('houseT', { width: 1, height: 1, depth: 1, radius: 0.06, seg: 2 }, s);
-    houseT.material = wall;
-    houseT.isVisible = false;
-    houseT.receiveShadows = true;
-    const roofT = MeshBuilder.CreateCylinder('roofT', { height: 1, diameterTop: 0, diameterBottom: 1, tessellation: 4 }, s);
-    roofT.rotation.y = Math.PI / 4;
-    roofT.bakeCurrentTransformIntoVertices();
-    roofT.material = roofM;
-    roofT.isVisible = false;
-    const houses = new Scatter(houseT);
-    const roofs = new Scatter(roofT);
+    const unit = buildHouseUnit(s, this.worldMat);
+    const houses = new Scatter(unit);
+    const list: House[] = [];
+    const tints = [new Color3(1, 1, 1), new Color3(1, 0.95, 0.86), new Color3(1, 1, 1), new Color3(0.96, 0.97, 1), new Color3(1, 0.9, 0.82)];
     let n = 0;
     for (let k = 0; k < 140 && n < 46; k++) {
       const x = HARBOUR.x + rng.range(-90, 90);
@@ -814,14 +860,26 @@ export class BoatScene {
       const d = rng.range(4, 6.5);
       const ht = rng.range(3, 5.5);
       const yaw = rng.range(-0.15, 0.15);
-      houses.add(x, h + ht / 2 - 0.3, z, w, ht, d, 0, yaw, 0);
-      roofs.add(x, h + ht - 0.3 + 0.8, z, w * 1.48, 1.6, d * 1.48, 0, yaw, 0);
+      houses.add(x, h - 0.3, z, w, ht, d, 0, yaw, 0, tints[n % tints.length]);
+      list.push({ x, y: h - 0.3, z, w, h: ht, d, yaw });
       n++;
     }
     houses.commit();
-    roofs.commit();
-    this.shadow.addShadowCaster(houseT);
-    this.shadow.addShadowCaster(roofT);
+    this.shadow.addShadowCaster(unit);
+    this.windows = buildWindows(s, list, () => rng.next());
+    // Playa del pueblo: sombrillas (con su guiri a la parrilla).
+    const um = buildUmbrellaUnit(s, this.worldMat);
+    const ums = new Scatter(um);
+    let u = 0;
+    for (let k = 0; k < 400 && u < 14; k++) {
+      const x = HARBOUR.x + (rng.chance(0.5) ? 1 : -1) * rng.range(40, 140);
+      const z = coastZ(x) - rng.range(2.5, 9);
+      const h = heightAt(x, z);
+      if (h < 0.15 || h > 1.6 || cliffiness(x, z) > 0.3) continue;
+      ums.add(x, h, z, 1, 1, 1, 0, rng.range(-0.6, 0.6), 0);
+      u++;
+    }
+    ums.commit();
   }
 
   /** Pinos y matas: copas redondeadas en grupos. */
@@ -834,6 +892,20 @@ export class BoatScene {
     const trunkM = new StandardMaterial('trunkM', s);
     trunkM.diffuseColor = new Color3(0.42, 0.3, 0.2);
     const crown = MeshBuilder.CreateSphere('crown', { diameter: 1, segments: 10 }, s);
+    {
+      // Copa con volumen: más clara arriba (sol) y oscura abajo.
+      const p = crown.getVerticesData(VertexBuffer.PositionKind)!;
+      const c = new Float32Array((p.length / 3) * 4);
+      for (let i = 0, j = 0; i < p.length; i += 3, j += 4) {
+        const k = 0.6 + 0.6 * smoothstep(-0.5, 0.5, p[i + 1]) + 0.06 * Math.sin(p[i] * 19) * Math.sin(p[i + 2] * 17);
+        c[j] = k * 0.95;
+        c[j + 1] = k;
+        c[j + 2] = k * 0.9;
+        c[j + 3] = 1;
+      }
+      crown.setVerticesData(VertexBuffer.ColorKind, c);
+      crown.useVertexColors = true;
+    }
     crown.material = crownM;
     crown.isVisible = false;
     const trunk = MeshBuilder.CreateCylinder('trunk', { height: 1, diameterTop: 0.6, diameterBottom: 1, tessellation: 8 }, s);
@@ -889,22 +961,15 @@ export class BoatScene {
     void ISLAND;
   }
 
-  /** Boyas: bola, mástil y tope, cada pieza con thin instances (3 dibujados para todas). */
+  /** Boyas: bola con franja, mástil y banderín fundidos en una malla con instancias finas (1 dibujado). */
   private buildBuoys() {
     const s = this.scene;
-    const m = new StandardMaterial('buoyM', s);
-    m.diffuseColor = new Color3(0.95, 0.45, 0.12);
-    m.specularColor = new Color3(0.3, 0.3, 0.3);
-    const pm = new StandardMaterial('buoyP', s);
-    pm.diffuseColor = new Color3(0.2, 0.2, 0.22);
-    const ball = MeshBuilder.CreateSphere('bb', { diameter: 1.1, segments: 12 }, s);
-    ball.material = m;
-    const pole = MeshBuilder.CreateCylinder('bp', { height: 1.6, diameter: 0.08, tessellation: 8 }, s);
-    pole.bakeTransformIntoVertices(Matrix.Translation(0, 0.9, 0));
-    pole.material = pm;
-    const top = MeshBuilder.CreateSphere('bt', { diameter: 0.3, segments: 6 }, s);
-    top.bakeTransformIntoVertices(Matrix.Translation(0, 1.75, 0));
-    top.material = m;
+    const k = new Kit();
+    k.add(at(shapes.ellipsoid(s, 1.15, 1.0, 1.15, 14), 0, 0.1, 0), (x, y) => (Math.abs(y - 0.12) < 0.1 ? col('#f6f3ec') : col('#f07a1e')));
+    k.add(at(shapes.cyl(s, 1.6, 0.07, 0.09, 8), 0, 0.95, 0), col('#34363a'));
+    k.add(at(shapes.ellipsoid(s, 0.05, 0.36, 0.5, 6), 0, 1.55, -0.25), col('#e0412f'));
+    k.add(at(shapes.ball(s, 0.22, 8), 0, 1.8, 0), col('#f2c230'));
+    const buoy = k.build('buoy', s, this.worldMat);
     const cz = coastZ(HARBOUR.x);
     // Dos boyas de la bocana y una por cada nasa calada.
     const spots: [number, number][] = [[HARBOUR.x - 20, cz + 70], [HARBOUR.x + 30, cz + 62], ...potSpots().map((p) => [p.x, p.z] as [number, number])];
@@ -914,13 +979,10 @@ export class BoatScene {
       node.position.set(x, 0, z);
       this.buoys.push({ node, ph: x * 0.1 });
     }
-    this.buoyParts = [ball, pole, top];
-    for (const b of this.buoyParts) {
-      b.thinInstanceSetBuffer('matrix', this.buoyMats, 16, false);
-      b.alwaysSelectAsActiveMesh = true;
-      b.isPickable = false;
-    }
-    this.shadow.addShadowCaster(ball);
+    this.buoyParts = [buoy];
+    buoy.thinInstanceSetBuffer('matrix', this.buoyMats, 16, false);
+    buoy.alwaysSelectAsActiveMesh = true;
+    this.shadow.addShadowCaster(buoy);
   }
 
   /** Gaviotas en círculo sobre los bancos de calamar más activos: la pista que da el mar. */
@@ -1038,26 +1100,55 @@ export class BoatScene {
     return this.storm;
   }
 
-  /** Barcos rivales (otros calamareros): instancias de la misma barca, con su luz de noche. */
+  /**
+   * Barcos rivales: cada uno con su barca y su gente (Tío Bartolo en su llaüt verde con el perro,
+   * La Morena en el rojo), con la lámpara como instancia de la del jugador.
+   */
   setRivals(poses: { x: number; z: number; heading: number }[]) {
     while (this.rivals.length < poses.length) {
       const i = this.rivals.length;
       const node = new TransformNode('rival' + i, this.scene);
-      const b = this.boat.body.createInstance('rb' + i);
-      b.parent = node;
-      b.isPickable = false;
+      if (!this.rivalSrc[i % 2]) {
+        const b = i % 2 ? buildLlaut(this.scene, 'rivalM', LIVERY.morena, 'morena', false, 21) : buildLlaut(this.scene, 'rivalB', LIVERY.bartolo, 'bartolo', false, 22);
+        b.body.isVisible = false;
+        this.rivalSrc[i % 2] = b.body;
+      }
+      const body = this.rivalSrc[i % 2]!.createInstance('rb' + i);
+      body.parent = node;
+      body.isPickable = false;
       const l = this.boat.lamp.createInstance('rl' + i);
       l.parent = node;
       l.position.copyFrom(this.boat.lamp.position);
       this.rivals.push(node);
+      this.rivalPrev.push({ x: poses[i].x, z: poses[i].z, v: 0 });
     }
     const t = this.t;
+    const dt = Math.max(1e-3, t - this.rivalT);
+    this.rivalT = t;
     poses.forEach((p, i) => {
       const n = this.rivals[i];
+      const pr = this.rivalPrev[i];
+      const v = Math.hypot(p.x - pr.x, p.z - pr.z) / dt;
+      // Velocidad suavizada (para la espuma del agua); un salto grande no cuenta.
+      pr.v += ((v > 30 ? pr.v : v) - pr.v) * Math.min(1, dt * 3);
+      pr.x = p.x;
+      pr.z = p.z;
+      const sk = Math.min(1, pr.v / 6);
       n.position.set(p.x, 0.02 + Math.sin(t * 1.5 + i) * 0.05, p.z);
-      n.rotation.set(Math.sin(t * 1.1 + i) * 0.02, p.heading, Math.sin(t * 1.3 + i * 2) * 0.03);
+      n.rotation.set(Math.sin(t * 1.1 + i) * 0.02 - sk * 0.05, p.heading, Math.sin(t * 1.3 + i * 2) * 0.03);
+      if (i < 2) {
+        const o = 4 + i * 4;
+        this.boatsU[o] = p.x;
+        this.boatsU[o + 1] = p.z;
+        this.boatsU[o + 2] = p.heading;
+        this.boatsU[o + 3] = pr.v;
+      }
     });
+    for (let i = poses.length; i < 2; i++) this.boatsU[4 + i * 4 + 3] = -1;
   }
+  private rivalSrc: (Mesh | null)[] = [null, null];
+  private rivalPrev: { x: number; z: number; v: number }[] = [];
+  private rivalT = 0;
 
   /** Dónde vuelan las gaviotas (centros de los bancos de calamar más fuertes). */
   setGullSpots(spots: { x: number; z: number }[]) {
@@ -1154,6 +1245,12 @@ export class BoatScene {
     w.setVector3('sunDir', this.sun.direction.scale(-1));
     w.setFloat('nightK', smoothstep(0.5, 1, k));
     this.haloMat.alpha = 0.2 + 0.7 * k;
+    this.windows?.setNight(smoothstep(0.55, 0.95, k));
+    const bk = smoothstep(0.55, 0.9, k);
+    this.lh.beam.setEnabled(bk > 0.02);
+    this.lh.beamMat.alpha = 0.28 * bk * (1 + 0.6 * st);
+    w.setFloat('storm', st);
+    this.fx.light = 1 - 0.6 * smoothstep(0.4, 1, k);
     const sk = smoothstep(0.6, 0.95, k);
     this.stars.setEnabled(sk > 0.02);
     this.starMat.alpha = sk;
@@ -1191,32 +1288,56 @@ export class BoatScene {
     const t = this.t;
     this.water.setFloat('time', t);
     this.water.setVector3('camPos', this.camera.globalPosition);
-    // Barco: cabeceo y balanceo suaves.
+    const spd = Math.abs(pose.speed);
+    const sk = Math.min(1, spd / MAXV);
+    const st = this.storm;
+    // Barco: cabeceo y balanceo suaves (más con mar de fondo), y el meneo de un golpe.
     const b = this.boat.root;
-    b.position.set(pose.x, 0.02 + Math.sin(t * 1.6) * 0.05, pose.z);
-    b.rotation.set(Math.sin(t * 1.1) * 0.02 - Math.min(0.06, pose.speed * 0.008), pose.heading, pose.roll + Math.sin(t * 1.3) * 0.025);
+    let bumpR = 0;
+    if (this.bumpT >= 0) {
+      this.bumpT += dt;
+      bumpR = Math.sin(this.bumpT * 22) * Math.exp(-this.bumpT * 3.5) * 0.12 * this.bumpK;
+      if (this.bumpT > 2) this.bumpT = -1;
+    }
+    const swell = 1 + st * 2.2;
+    b.position.set(pose.x, 0.02 + Math.sin(t * 1.6) * 0.05 * swell, pose.z);
+    b.rotation.set(Math.sin(t * 1.1) * 0.02 * swell - Math.min(0.07, spd * 0.008) + bumpR * 0.5, pose.heading, pose.roll + Math.sin(t * 1.3) * 0.025 * swell + bumpR);
     const fx = Math.sin(pose.heading);
     const fz = Math.cos(pose.heading);
-    this.boatShadow.position.set(pose.x + 1.2, 0.04, pose.z - 0.9);
-    this.boatShadow.rotation.y = pose.heading;
-    this.bowFoam.position.set(pose.x + fx * 3, 0.06, pose.z + fz * 3);
-    this.bowFoam.rotation.y = pose.heading;
-    this.bowMat.alpha = clamp((Math.abs(pose.speed) - 0.8) / 5, 0, 0.75);
+    this.boatsU[0] = pose.x;
+    this.boatsU[1] = pose.z;
+    this.boatsU[2] = pose.heading;
+    this.boatsU[3] = spd;
+    this.water.setArray4('boats', this.boatsU);
     this.updateWake(dt, pose);
+    this.updateSkipper(dt, t, pose, mode);
+    this.updateBoatFx(dt, t, pose, mode);
     this.buoys.forEach((by, i) => {
-      by.node.position.y = Math.sin(t * 1.4 + by.ph) * 0.12;
-      by.node.rotation.z = Math.sin(t * 1.1 + by.ph) * 0.08;
+      by.node.position.y = Math.sin(t * 1.4 + by.ph) * 0.12 * swell;
+      by.node.rotation.z = Math.sin(t * 1.1 + by.ph) * 0.08 * swell;
       by.node.computeWorldMatrix(true).copyToArray(this.buoyMats, i * 16);
     });
     for (const bp of this.buoyParts) bp.thinInstanceBufferUpdated('matrix');
+    // Barcas amarradas: se mecen (solo si estás cerca del puerto).
+    if (Math.abs(pose.x - HARBOUR.x) < 160 && pose.z - this.harbourZ < 200)
+      this.moored.forEach((m, i) => {
+        m.position.y = 0.02 + Math.sin(t * 1.2 + i * 1.7) * 0.04;
+        m.rotation.z = Math.sin(t * 0.9 + i) * 0.025;
+      });
     // Lámpara: luz en el agua y en la cubierta, más fuerte cuanto más oscuro.
     this.lampK += ((this.lampOn ? 1 : 0) * smoothstep(0.35, 0.9, this.dusk) - this.lampK) * Math.min(1, dt * 2);
     this.water.setVector3('lampPos', this.boat.lamp.getAbsolutePosition());
     this.water.setFloat('lampI', this.lampK);
     this.lampLight.intensity = this.lampK * 1.6;
     this.updateGulls(t);
-    this.bowFoam.setEnabled(this.bowMat.alpha > 0.01);
-    this.lampCol.copyFromFloats(1, 0.85, 0.5).scaleToRef(0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6)), this.lighthouseMat.emissiveColor);
+    this.lampCol.copyFromFloats(1, 0.85, 0.5).scaleToRef(0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6)), this.lh.lanternMat.emissiveColor);
+    if (this.lh.beam.isEnabled()) this.lh.beamNode.rotation.y = t * 0.7;
+    if (this.seal) {
+      // La foca respira hondo al sol.
+      this.seal.scaling.set(1.4 * (1 + 0.04 * Math.sin(t * 1.1)), 1.4 * (1 + 0.07 * Math.sin(t * 1.1)), 1.4);
+    }
+    this.critters.update(dt, t, pose, mode, Math.max(0, this.dusk), this.lampK, this.low);
+    this.fx.update(dt, this.camera);
     // La sombra sigue al barco a saltos de rejilla: solo se repinta al cambiar de celda.
     const g = this.shadowSnap;
     const sx = Math.round(pose.x / g) * g;
@@ -1230,6 +1351,114 @@ export class BoatScene {
     }
     this.updateTroll(pose);
     this.updateCamera(dt, pose, mode, snap);
+    void fx;
+    void fz;
+    void sk;
+  }
+
+  /** El patrón: se balancea, se inclina en las curvas, se echa atrás al acelerar y mira al agua fondeado. */
+  private updateSkipper(dt: number, t: number, pose: BoatPose, mode: CamMode) {
+    const n = this.boat.skipperNode;
+    const spd = Math.abs(pose.speed);
+    const yawT = mode === 'anchor' ? 1.25 : 0;
+    let yaw = n.rotation.y + (yawT - n.rotation.y) * Math.min(1, dt * 2.5);
+    let y = deckBase + Math.abs(Math.sin(t * 1.6)) * 0.025;
+    let rz = -pose.roll * 2.2 + Math.sin(t * 1.9) * 0.04;
+    let rx = -Math.min(0.2, spd * 0.018) + Math.sin(t * 1.3) * 0.02;
+    let sy = 1;
+    if (this.celT >= 0) {
+      // ¡Bien! Salto con vuelta entera.
+      this.celT += dt;
+      const k = Math.min(1, this.celT / 1.1);
+      y += Math.sin(Math.PI * k) * 0.75;
+      yaw = yawT + k * Math.PI * 2;
+      sy = 1 + 0.15 * Math.sin(Math.PI * k * 2);
+      if (k >= 1) this.celT = -1;
+    }
+    if (this.bumpT >= 0) rz += Math.sin(this.bumpT * 18) * Math.exp(-this.bumpT * 2.5) * 0.5 * this.bumpK;
+    // Fondeado: de vez en cuando se estira (bostezo de pescador).
+    if (mode === 'anchor' && this.celT < 0) {
+      const c = (t % 14) / 14;
+      if (c > 0.9) sy = 1 + 0.1 * Math.sin(((c - 0.9) / 0.1) * Math.PI);
+    }
+    n.position.y = y;
+    n.rotation.set(rx, yaw, rz);
+    n.scaling.set(1, sy, 1);
+  }
+
+  /** Humo del escape, rociones de proa (más con temporal) y ondas fondeado. */
+  private updateBoatFx(dt: number, t: number, pose: BoatPose, mode: CamMode) {
+    const fx = Math.sin(pose.heading);
+    const fz = Math.cos(pose.heading);
+    const spd = Math.abs(pose.speed);
+    const fxs = this.fx;
+    // Humo: bocanadas suaves al ralentí, seguidas navegando y oscuras al acelerar fuerte.
+    this.smokeT -= dt;
+    const acc = (spd - this.lastSpeed) / Math.max(dt, 1e-3);
+    this.lastSpeed = spd;
+    if (this.smokeT <= 0 && mode !== 'attract') {
+      Vector3.TransformCoordinatesToRef(this.boat.exhaust, this.boat.root.getWorldMatrix(), this.exW);
+      fxs.smoke(this.exW.x, this.exW.y, this.exW.z, -fx * spd * 0.6 + 0.3, -fz * spd * 0.6, acc > 2.5 ? 1 : 0);
+      this.smokeT = spd > 0.5 ? (this.low ? 0.25 : 0.14) : 0.7;
+    }
+    // Rociones de proa: con velocidad y cuando la proa pega con la ola.
+    this.sprayT -= dt;
+    const hit = Math.sin(t * 1.6 + 0.6);
+    if (spd > 4.5 && this.sprayT <= 0) {
+      const k = Math.min(1.4, spd / 8) * (1 + this.storm);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const rx = fz * side;
+      const rz = -fx * side;
+      fxs.spray(pose.x + fx * 3.1 + rx * 0.5, pose.z + fz * 3.1 + rz * 0.5, rx * 2.2 + fx * spd * 0.4, rz * 2.2 + fz * spd * 0.4, k);
+      this.sprayT = (hit > 0.85 ? 0.05 : 0.35) / (1 + this.storm * 2) * (this.low ? 2 : 1);
+      if (hit > 0.9 && spd > 7) fxs.splash(pose.x + fx * 3.3, pose.z + fz * 3.3, 0.8 * k, this.low ? 2 : 4);
+    }
+    // Fondeado: ondas tranquilas alrededor (y alguna gota del aparejo).
+    this.rippleT -= dt;
+    if (mode === 'anchor' && this.rippleT <= 0) {
+      const a = Math.random() * Math.PI * 2;
+      fxs.ripple(pose.x + Math.cos(a) * 1.8, pose.z + Math.sin(a) * 1.8, 0.5);
+      this.rippleT = 1.5 + Math.random() * 2;
+    }
+  }
+
+  // ---------------------------------------------------------------- ganchos opcionales (BoatMode)
+
+  /** El patrón lo celebra (salto con vuelta). Llamar al sacar una buena pieza. */
+  celebrate() {
+    this.celT = 0;
+  }
+
+  /**
+   * Golpe (choque con otro barco, roca o pantalán): meneo del barco y del patrón, salpicón y temblor de
+   * cámara. `k` 0..1 = fuerza. `x, z` opcionales: dónde salpica (por defecto, la proa).
+   */
+  bump(k = 1, x?: number, z?: number) {
+    this.bumpT = 0;
+    this.bumpK = clamp(k, 0.2, 1.5);
+    const r = this.boat.root;
+    const fx = Math.sin(r.rotation.y);
+    const fz = Math.cos(r.rotation.y);
+    this.fx.splash(x ?? r.position.x + fx * 3, z ?? r.position.z + fz * 3, 0.8 + k * 0.8, this.low ? 4 : 10);
+    this.shakeK = Math.max(this.shakeK, 0.35 * this.bumpK);
+  }
+  private shakeK = 0;
+  /** Acerca/aleja la cámara (1 = normal). Para capturas y pruebas. */
+  camZoom = 1;
+  /** Cámara fija (capturas para pósters/vídeos): posición y objetivo; null = la normal. */
+  camFix: { pos: Vector3; tgt: Vector3 } | null = null;
+  debugCam(pos?: [number, number, number], tgt?: [number, number, number]) {
+    this.camFix = pos && tgt ? { pos: new Vector3(...pos), tgt: new Vector3(...tgt) } : null;
+  }
+
+  /** Salpicón en el agua (pez que sale, ancla que cae...). */
+  splash(x: number, z: number, size = 1) {
+    this.fx.splash(x, z, size, this.low ? 3 : 7);
+  }
+
+  /** Para pruebas (con ?debug): 'pod' delfines, 'solo' salto, 'gull' gaviota en el techo. */
+  debugCritter(what: 'pod' | 'solo' | 'gull') {
+    this.critters.debug(what);
   }
 
   /** Curry: largo de hilo fuera (m); 0 lo oculta. */
@@ -1301,7 +1530,7 @@ export class BoatScene {
       dx /= l;
       dz /= l;
       const age = p ? now - p.t : 0;
-      const w = 0.7 + age * 1.2;
+      const w = 0.6 + age * (0.9 + Math.min(1, (p ? p.v : bv) / MAXV) * 0.7);
       // Los puntos sobrantes se pegan al último con alfa 0 (triángulos degenerados, invisibles).
       const a = i >= n ? 0 : clamp(1 - age / LIFE, 0, 1) * clamp((p ? p.v : bv) / 3, 0, 1) * 0.85;
       const o = i * 6;
@@ -1336,7 +1565,7 @@ export class BoatScene {
       // Más baja y cerca que antes: el barco se ve grande y la costa con perspectiva. Se abre con la velocidad.
       const lead = pose.speed * 1.2;
       tgt = new Vector3(pose.x + fx * lead, 0, pose.z + fz * lead + (tall ? 3 : 2));
-      pos = tgt.add((tall ? new Vector3(0, 25, -20) : new Vector3(0, 17, -19)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.55));
+      pos = tgt.add((tall ? new Vector3(0, 23, -19) : new Vector3(0, 16, -18)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.55));
     } else if (mode === 'anchor') {
       // En vertical el visor ocupa la mitad de abajo: el barco se sube a la parte de arriba.
       tgt = new Vector3(pose.x, 0.5, pose.z - (tall ? 12 : 0));
@@ -1352,10 +1581,22 @@ export class BoatScene {
       pos = new Vector3(pose.x - fx * back + side.x * lat, up, pose.z - fz * back + side.z * lat);
       tgt = new Vector3(pose.x + fx * (tall ? 4 : 8), 1, pose.z + fz * (tall ? 4 : 8));
     }
+    if (this.camZoom !== 1) pos = tgt.add(pos.subtract(tgt).scale(this.camZoom));
+    if (this.camFix) {
+      pos = this.camFix.pos;
+      tgt = this.camFix.tgt;
+    }
     const k = snap ? 1 : 1 - Math.exp(-(mode === 'attract' ? 1.2 : 3) * dt);
     this.camPos = Vector3.Lerp(this.camPos, pos, k);
     this.camTgt = Vector3.Lerp(this.camTgt, tgt, k);
     this.camera.position.copyFrom(this.camPos);
+    if (this.shakeK > 0.002) {
+      // Temblor de cámara tras un golpe.
+      const a = this.shakeK;
+      this.shake.set(Math.sin(this.t * 61) * a, Math.sin(this.t * 47 + 1) * a * 0.6, Math.sin(this.t * 53 + 2) * a);
+      this.camera.position.addInPlace(this.shake);
+      this.shakeK *= Math.exp(-dt * 5);
+    }
     this.camera.setTarget(this.camTgt);
   }
 
