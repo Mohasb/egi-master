@@ -711,6 +711,21 @@ button.danger {
 .log i {
   color: #ffd9bf;
 }
+.log-how {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cfe3f0;
+}
+.log-how.fondo,
+.log-how.lance,
+.log-how.curry {
+  background: rgba(64, 160, 210, 0.25);
+  color: #bfe8ff;
+}
 .close-row {
   display: flex;
   justify-content: flex-end;
@@ -3931,7 +3946,16 @@ body.on-start #scene {
 body.boat-kit #hud {
   z-index: 57;
 }
-body.boat-kit #hud > :not(#controls):not(#fightBar):not(#fightCue):not(#strikeHint):not(#inkFx):not(#biteFlash) {
+body.boat-kit #hud > :not(#controls):not(#fightBar):not(#fightCue):not(#strikeHint):not(#inkFx):not(#biteFlash):not(#catchCard) {
+  display: none !important;
+}
+/* Ficha de captura de la costa encima del barco (también al curry, sin el carrete). */
+body.boat-card #hud,
+body.boat-card #hud.hidden {
+  display: block !important;
+  z-index: 58;
+}
+body.boat-card:not(.boat-kit) #hud > :not(#catchCard) {
   display: none !important;
 }
 body.boat-kit #actions,

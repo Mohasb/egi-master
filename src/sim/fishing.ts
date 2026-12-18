@@ -41,7 +41,11 @@ export interface Catch {
   extra?: number[];
   perfectStrike?: boolean;
   mode?: GameMode;
+  /** Cómo se pescó: desde costa, en barco a fondo (montaje), en barco lanzando la caña o al curry. */
+  method?: CatchMethod;
 }
+
+export type CatchMethod = 'costa' | 'fondo' | 'lance' | 'curry';
 
 export interface Mark {
   x: number;

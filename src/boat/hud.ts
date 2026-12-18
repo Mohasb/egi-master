@@ -37,6 +37,8 @@ export class BoatHud {
   onBack: (() => void) | null = null;
   onAnchor: (() => void) | null = null;
   onCast: (() => void) | null = null;
+  /** Lance con caña desde el barco: fuerza 0..1 (mantener carga, soltar lanza). */
+  onThrow: ((power: number) => void) | null = null;
   onJerk: (() => void) | null = null;
   onLift: (() => void) | null = null;
   onKeep: (() => void) | null = null;
@@ -47,6 +49,8 @@ export class BoatHud {
   mode: HudMode = 'sail';
 
   private depthEl: HTMLElement;
+  private tagEl: HTMLElement;
+  private clockTxt = '';
   private speedEl: HTMLElement;
   private bottomEl: HTMLElement;
   private hint: HTMLElement;
@@ -54,6 +58,7 @@ export class BoatHud {
   private sail: HTMLElement[] = [];
   private fish: HTMLDivElement;
   private castBtn: HTMLButtonElement;
+  private throwBtn: HTMLButtonElement;
   private jerkBtn: HTMLButtonElement;
   private reelEl: HTMLDivElement;
   private reelFill: HTMLDivElement;
@@ -100,12 +105,15 @@ export class BoatHud {
     back.title = tx('Volver', 'Back');
     back.setAttribute('aria-label', back.title);
     back.addEventListener('click', () => this.onBack?.());
-    el('div', 'bm-tag', root, tx('Barco · en desarrollo', 'Boat · in development'));
+    this.tagEl = el('div', 'bm-tag', root, tx('Barco', 'Boat'));
 
     // Mapa pequeño de la costa.
     const map = el('div', 'bm-panel bm-map', root);
     this.mapCv = el('canvas', '', map);
     this.mapBase = this.renderMapBase();
+    // Tocar el mapa lo amplía (y otra vez lo recoge): ahí se ven bien las zonas de calamar.
+    map.title = tx('Toca para ampliar el mapa', 'Tap to enlarge the map');
+    map.addEventListener('click', () => map.classList.toggle('big'));
 
     // Sonda.
     const son = el('div', 'bm-panel bm-sonar', root);
@@ -190,6 +198,38 @@ export class BoatHud {
       else if (this.castMode === 'snag') this.onBreak?.();
       else this.onCast?.();
     });
+    // Lanzar con la caña: mantener carga la fuerza (sube y baja), soltar lanza.
+    this.throwBtn = el('button', 'bm-btn bm-throw', bar, tx('Lanzar caña', 'Cast'));
+    this.throwBtn.title = tx('Mantén para cargar y suelta para lanzar', 'Hold to charge, release to cast');
+    let charging = false;
+    let t0 = 0;
+    const power = () => 0.5 - 0.5 * Math.cos(((performance.now() - t0) / 1000) * 2.4);
+    const paint = () => {
+      if (!charging) return;
+      this.throwBtn.style.setProperty('--pw', `${(power() * 100).toFixed(1)}%`);
+      requestAnimationFrame(paint);
+    };
+    this.throwBtn.addEventListener('pointerdown', (e) => {
+      if (this.throwBtn.disabled) return;
+      e.preventDefault();
+      this.throwBtn.setPointerCapture?.(e.pointerId);
+      charging = true;
+      t0 = performance.now();
+      this.throwBtn.classList.add('charging');
+      this.throwBtn.textContent = tx('Suelta para lanzar', 'Release to cast');
+      paint();
+    });
+    const release = (fire: boolean) => {
+      if (!charging) return;
+      charging = false;
+      const pw = power();
+      this.throwBtn.classList.remove('charging');
+      this.throwBtn.style.removeProperty('--pw');
+      this.throwBtn.textContent = tx('Lanzar caña', 'Cast');
+      if (fire) this.onThrow?.(Math.max(0.15, pw));
+    };
+    this.throwBtn.addEventListener('pointerup', () => release(true));
+    this.throwBtn.addEventListener('pointercancel', () => release(false));
     this.jerkBtn = el('button', 'bm-btn', bar, tx('Tirón', 'Jerk'));
     this.jerkBtn.addEventListener('pointerdown', () => this.onJerk?.());
     const lift = el('button', 'bm-btn', bar, tx('Levar ancla', 'Lift anchor'));
@@ -408,6 +448,17 @@ export class BoatHud {
     this.hint.style.opacity = text ? '1' : '0';
   }
 
+  /** Hora de la salida en la etiqueta de arriba (con la fase del día). */
+  setClock(min: number) {
+    const h = Math.floor(min / 60);
+    const m = Math.floor(min % 60);
+    const phase = h < 19 || (h === 19 && m < 30) ? tx('tarde', 'afternoon') : h < 21 ? tx('ocaso · hora buena', 'dusk · prime time') : tx('noche', 'night');
+    const t = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} · ${phase}`;
+    if (t === this.clockTxt) return;
+    this.clockTxt = t;
+    this.tagEl.textContent = t;
+  }
+
   setAnchorable(on: boolean) {
     this.anchorBtn.classList.toggle('bm-off', !on);
   }
@@ -424,6 +475,8 @@ export class BoatHud {
       this.castBtn.textContent = mode === 'land' ? tx('Salabre', 'Net it') : mode === 'snag' ? tx('Romper', 'Break off') : tx('Bajar montaje', 'Drop rig');
     }
     this.castBtn.disabled = mode === 'cast' && o.phase !== 'idle';
+    const canThrow = mode === 'cast' && o.phase === 'idle';
+    if (this.throwBtn.hidden === canThrow) this.throwBtn.hidden = !canThrow;
     this.castBtn.style.opacity = this.castBtn.disabled ? '0.45' : '1';
     const canJerk = o.phase === 'fishing' || o.phase === 'fight';
     this.jerkBtn.disabled = !canJerk;
@@ -524,18 +577,62 @@ export class BoatHud {
     return cv;
   }
 
+  private mapCtx: CanvasRenderingContext2D | null = null;
+  private heat: HTMLCanvasElement | null = null;
+
+  /**
+   * Zonas con más probabilidad de calamar: manchas doradas suaves (exageradas para que se vean en el
+   * mapa pequeño). Se pinta una vez en un lienzo aparte y luego es un solo drawImage.
+   */
+  setHeat(zones: { x: number; z: number; r: number; k: number }[]) {
+    const W = this.mapBase.width;
+    const H = this.mapBase.height;
+    const cv = this.heat ?? document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d')!;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    const sx = W / (MAP.x1 - MAP.x0);
+    for (const zn of zones) {
+      if (zn.k <= 0.02) continue;
+      const cx = ((zn.x - MAP.x0) / (MAP.x1 - MAP.x0)) * W;
+      const cy = ((MAP.z1 - zn.z) / (MAP.z1 - MAP_Z0)) * H;
+      const R = Math.max(7, zn.r * sx * 2.6);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      const a = Math.min(1, 0.6 + 0.4 * zn.k);
+      g.addColorStop(0, `rgba(255,224,110,${a})`);
+      g.addColorStop(0.4, `rgba(255,160,40,${a * 0.75})`);
+      g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this.heat = cv;
+  }
+
   drawMap(x: number, z: number, heading: number, marks: { x: number; z: number }[]) {
-    const ctx = this.mapCv.getContext('2d')!;
+    const ctx = (this.mapCtx ??= this.mapCv.getContext('2d')!);
     const W = this.mapCv.width;
     const H = this.mapCv.height;
     ctx.drawImage(this.mapBase, 0, 0);
+    if (this.heat) {
+      // Late un poco para que se note que es «vivo».
+      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(performance.now() / 600);
+      ctx.drawImage(this.heat, 0, 0);
+      ctx.globalAlpha = 1;
+    }
     const px = (xx: number) => ((xx - MAP.x0) / (MAP.x1 - MAP.x0)) * W;
     const pz = (zz: number) => ((MAP.z1 - zz) / (MAP.z1 - MAP_Z0)) * H;
-    ctx.fillStyle = '#ffd23a';
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0b1c2b';
+    ctx.lineWidth = 1;
     for (const m of marks) {
       ctx.beginPath();
-      ctx.arc(px(m.x), pz(m.z), 2.2, 0, Math.PI * 2);
+      ctx.arc(px(m.x), pz(m.z), 2.6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
     ctx.save();
     ctx.translate(px(x), pz(z));

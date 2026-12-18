@@ -22,6 +22,8 @@ import {
   Matrix,
   Quaternion,
   RenderTargetTexture,
+  PointLight,
+  VertexData,
   type LinesMesh,
   type AbstractMesh,
 } from '@babylonjs/core';
@@ -64,7 +66,17 @@ uniform float toLinear;
 uniform vec3 shallowCol;
 uniform vec3 midCol;
 uniform vec3 deepCol;
+uniform vec3 lampPos;
+uniform vec3 lampCol;
+uniform float lampI;
+uniform float nightK;
 
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 float wave(vec2 p, vec2 d, float f, float s) { return sin(dot(p, d) * f + time * s); }
 
 void main() {
@@ -102,12 +114,26 @@ void main() {
   vec3 ng = normalize(n + vec3(gl * 0.08, 0.0, -gl * 0.08));
   vec3 r = reflect(-sunDir, ng);
   float sp = pow(max(dot(r, v), 0.0), 220.0) * (1.0 - shade * 0.8);
-  col += sunCol * (sp * 2.2 + pow(max(dot(reflect(-sunDir, n), v), 0.0), 12.0) * 0.07);
-  // Espuma en la orilla: borde que respira y ondas que llegan a la playa.
-  float shore = smoothstep(1.1, 0.12, d + 0.28 * sin(time * 1.4 + p.x * 0.13 + p.y * 0.11));
-  float ring = smoothstep(0.1, 0.0, abs(fract(d * 0.55 + time * 0.16 + 0.15 * sin(p.x * 0.05)) - 0.5) - 0.38) * smoothstep(2.8, 0.4, d);
-  float foam = clamp(shore + ring * 0.55, 0.0, 1.0);
-  col = mix(col, vec3(0.97, 0.99, 1.0), foam);
+  // Destellos que titilan (ruido) y, con el sol bajo, un camino de luz ancho sobre el agua.
+  vec3 hs = normalize(sunDir + v);
+  float fade = 1.0 / (1.0 + length(camPos - vWorld) * 0.03);
+  float glit = step(0.84, vnoise(p * 6.0 + vec2(time * 2.7, -time * 2.1))) * pow(max(dot(ng, hs), 0.0), 50.0) * 4.0 * fade;
+  float low = 1.0 - smoothstep(0.1, 0.6, sunDir.y);
+  float nh = max(dot(n, hs), 0.0);
+  col += sunCol * (1.0 - nightK * 0.75) * ((sp * 2.2 + glit) * (1.0 - shade * 0.8) + pow(nh, mix(60.0, 10.0, low)) * mix(0.07, 0.4, low));
+  // Espuma en la orilla: borde irregular (ruido) que respira y ondas que llegan a la playa.
+  float fn = vnoise(p * 0.9 + vec2(time * 0.2, -time * 0.15)) * 0.6 + vnoise(p * 2.7 - vec2(time * 0.35, time * 0.25)) * 0.4;
+  float dd = d + (fn - 0.5) * 0.9;
+  float shore = smoothstep(1.1, 0.12, dd + 0.28 * sin(time * 1.4 + p.x * 0.13 + p.y * 0.11));
+  float ring = smoothstep(0.1, 0.0, abs(fract(dd * 0.55 + time * 0.16 + 0.15 * sin(p.x * 0.05)) - 0.5) - 0.38) * smoothstep(2.8, 0.4, d);
+  float foam = clamp(shore + ring * 0.55, 0.0, 1.0) * smoothstep(0.2, 0.55, fn + shore * 0.45);
+  col = mix(col, vec3(0.97, 0.99, 1.0) * mix(1.0, 0.3, nightK), foam);
+  // Lámpara de pesca: charco de luz cálida, brillo verde bajo la superficie y reflejo roto.
+  vec3 Lv = lampPos - vWorld;
+  float ld2 = dot(Lv.xz, Lv.xz);
+  col += lampCol * lampI * 0.55 / (1.0 + ld2 * 0.05);
+  col += vec3(0.05, 0.45, 0.38) * lampI * exp(-sqrt(ld2) * 0.16) * 0.55 * smoothstep(1.5, 6.0, d);
+  col += lampCol * lampI * pow(max(dot(ng, normalize(normalize(Lv) + v)), 0.0), 80.0) * 3.0;
   // Transparencia: se ve el fondo donde hay poca agua.
   float a = mix(0.42, 0.97, smoothstep(0.0, 12.0, d));
   a = max(a, foam * 0.95);
@@ -124,6 +150,43 @@ void main() {
 const MAXV = 12;
 /** Puntos máximos de la estela (5 s de vida, uno cada 0,1 s, más el del barco). */
 const WAKE_MAX = 54;
+
+/** Paletas de luz: tarde, ocaso y noche (setDusk interpola entre ellas). */
+type Pal = { haze: Color3; zen: Color3; sun: Color3; sunI: number; hemi: Color3; hemiI: number; el: number; sky: Color3; sh: Color3; mid: Color3; deep: Color3; fog: number };
+const c3 = (r: number, g: number, b: number) => new Color3(r, g, b);
+const PAL: Pal[] = [
+  { haze: c3(0.78, 0.86, 0.9), zen: c3(0.36, 0.6, 0.9), sun: c3(1, 0.9, 0.76), sunI: 1.25, hemi: c3(0.78, 0.86, 1), hemiI: 0.62, el: 34, sky: c3(0.72, 0.86, 0.95), sh: c3(0.22, 0.8, 0.8), mid: c3(0.03, 0.5, 0.68), deep: c3(0.02, 0.22, 0.42), fog: 0.0032 },
+  { haze: c3(0.98, 0.7, 0.5), zen: c3(0.3, 0.34, 0.6), sun: c3(1, 0.6, 0.34), sunI: 0.95, hemi: c3(0.78, 0.62, 0.7), hemiI: 0.45, el: 9, sky: c3(0.98, 0.7, 0.55), sh: c3(0.2, 0.55, 0.6), mid: c3(0.05, 0.3, 0.45), deep: c3(0.04, 0.14, 0.3), fog: 0.0036 },
+  { haze: c3(0.11, 0.15, 0.26), zen: c3(0.02, 0.03, 0.09), sun: c3(0.6, 0.7, 1), sunI: 0.34, hemi: c3(0.4, 0.48, 0.7), hemiI: 0.32, el: 40, sky: c3(0.18, 0.24, 0.38), sh: c3(0.06, 0.24, 0.27), mid: c3(0.02, 0.12, 0.19), deep: c3(0.01, 0.05, 0.11), fog: 0.004 },
+];
+
+/** Gaviotas: un triángulo de cuerpo y dos alas que aletean en el vertex shader (thin instances). */
+const GULL_VS = `precision highp float;
+attribute vec3 position;
+attribute float phase;
+#include<instancesDeclaration>
+uniform mat4 viewProjection;
+uniform float time;
+varying float vTip;
+varying float vUp;
+void main() {
+#include<instancesVertex>
+  vec3 p = position;
+  float w = abs(p.x);
+  float f = sin(time * 7.0 + phase);
+  p.y += f * w * 0.55;
+  vTip = smoothstep(0.45, 0.65, w);
+  vUp = 0.5 + 0.5 * f;
+  gl_Position = viewProjection * finalWorld * vec4(p, 1.0);
+}`;
+const GULL_FS = `precision highp float;
+varying float vTip;
+varying float vUp;
+uniform vec3 tint;
+void main() {
+  gl_FragColor = vec4(mix(vec3(0.97), vec3(0.15), vTip) * (0.82 + 0.18 * vUp) * tint, 1.0);
+}`;
+const GULLS = 12;
 
 /**
  * Siembra estática con instancias "finas" (thin instances): una matriz por copia en la GPU,
@@ -155,7 +218,8 @@ class Scatter {
     b.thinInstanceSetBuffer('matrix', new Float32Array(this.mats), 16, true);
     b.thinInstanceRefreshBoundingInfo(false);
     b.isVisible = true;
-    b.alwaysSelectAsActiveMesh = true;
+    // Los límites ya abarcan todas las copias: fuera de cámara no se dibuja.
+    b.alwaysSelectAsActiveMesh = false;
     b.freezeWorldMatrix();
     b.isPickable = false;
     this.mats = [];
@@ -201,6 +265,26 @@ export class BoatScene {
   private lampHalo: Mesh;
   private lampCol = new Color3(1, 0.85, 0.5);
   private tmpV = new Vector3();
+  private hemi!: HemisphericLight;
+  private sky!: Mesh;
+  private skyCols!: Float32Array;
+  private haloMat!: StandardMaterial;
+  private dusk = -1;
+  private lampOn = false;
+  private lampK = 0;
+  private lampLight!: PointLight;
+  private gull!: Mesh;
+  private gullMat!: ShaderMaterial;
+  private gullBuf = new Float32Array(GULLS * 16);
+  private gullSpots: { x: number; z: number }[] = [];
+  private gq = new Quaternion();
+  private gm = new Matrix();
+  private gs = new Vector3(1.7, 1.7, 1.7);
+  private gp = new Vector3();
+  private buoyMats = new Float32Array(4 * 16);
+  private buoyParts: Mesh[] = [];
+  private stars!: Mesh;
+  private starMat!: StandardMaterial;
   /** Curry: hilo desde la popa hasta el agua, por detrás del barco. */
   private troll: LinesMesh | null = null;
   private trollPts = [new Vector3(), new Vector3(), new Vector3()];
@@ -235,6 +319,7 @@ export class BoatScene {
     hemi.diffuse = new Color3(0.78, 0.86, 1);
     hemi.groundColor = new Color3(0.42, 0.36, 0.3);
     hemi.specular = new Color3(0, 0, 0);
+    this.hemi = hemi;
     const az = (245 * Math.PI) / 180;
     const el = (34 * Math.PI) / 180;
     const toSun = new Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
@@ -280,7 +365,19 @@ export class BoatScene {
     this.lampHalo.parent = this.boat.lamp;
     this.lampHalo.isPickable = false;
     hm.alpha = 0.55;
+    this.haloMat = hm;
     void GlowLayer;
+    // La lámpara alumbra la cubierta de noche (solo el barco: no cuesta en el resto de la escena).
+    const pl = new PointLight('lampL', Vector3.Zero(), scene);
+    pl.parent = this.boat.lamp;
+    pl.range = 9;
+    pl.diffuse = new Color3(1, 0.85, 0.55);
+    pl.specular = Color3.Black();
+    pl.intensity = 0;
+    pl.includedOnlyMeshes = [this.boat.body];
+    this.lampLight = pl;
+    this.buildGulls();
+    this.buildStars();
 
     // Sombra suave del barco sobre el agua (desplazada hacia donde no está el sol).
     const soft = softTex(scene, 'bsoft');
@@ -369,7 +466,9 @@ export class BoatScene {
       cols[i * 4 + 2] = hz.b + (0.9 - hz.b) * k;
       cols[i * 4 + 3] = 1;
     }
-    sky.setVerticesData(VertexBuffer.ColorKind, cols);
+    sky.setVerticesData(VertexBuffer.ColorKind, cols, true, 4);
+    this.sky = sky;
+    this.skyCols = cols;
     const m = new StandardMaterial('skyM', s);
     m.disableLighting = true;
     m.emissiveColor = Color3.White();
@@ -523,7 +622,7 @@ export class BoatScene {
       'waterM',
       s,
       { vertexSource: WATER_VS, fragmentSource: WATER_FS },
-      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear'], needAlphaBlending: true },
+      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear', 'lampPos', 'lampCol', 'lampI', 'nightK'], needAlphaBlending: true },
     );
     m.backFaceCulling = false;
     m.setFloat('toLinear', 0);
@@ -535,6 +634,10 @@ export class BoatScene {
     m.setColor3('fogCol', this.scene.fogColor);
     m.setFloat('fogDensity', this.scene.fogDensity);
     m.setVector3('sunDir', this.sun.direction.scale(-1).normalize());
+    m.setVector3('lampPos', new Vector3(0, -100, 0));
+    m.setColor3('lampCol', new Color3(1, 0.85, 0.55));
+    m.setFloat('lampI', 0);
+    m.setFloat('nightK', 0);
     w.material = m;
     w.alphaIndex = 5;
     w.isPickable = false;
@@ -786,6 +889,7 @@ export class BoatScene {
     void ISLAND;
   }
 
+  /** Boyas: bola, mástil y tope, cada pieza con thin instances (3 dibujados para todas). */
   private buildBuoys() {
     const s = this.scene;
     const m = new StandardMaterial('buoyM', s);
@@ -793,6 +897,14 @@ export class BoatScene {
     m.specularColor = new Color3(0.3, 0.3, 0.3);
     const pm = new StandardMaterial('buoyP', s);
     pm.diffuseColor = new Color3(0.2, 0.2, 0.22);
+    const ball = MeshBuilder.CreateSphere('bb', { diameter: 1.1, segments: 12 }, s);
+    ball.material = m;
+    const pole = MeshBuilder.CreateCylinder('bp', { height: 1.6, diameter: 0.08, tessellation: 8 }, s);
+    pole.bakeTransformIntoVertices(Matrix.Translation(0, 0.9, 0));
+    pole.material = pm;
+    const top = MeshBuilder.CreateSphere('bt', { diameter: 0.3, segments: 6 }, s);
+    top.bakeTransformIntoVertices(Matrix.Translation(0, 1.75, 0));
+    top.material = m;
     const cz = coastZ(HARBOUR.x);
     for (const [x, z] of [
       [HARBOUR.x - 20, cz + 70],
@@ -801,21 +913,170 @@ export class BoatScene {
       [-210, 40],
     ]) {
       const node = new TransformNode('buoy', s);
-      const ball = MeshBuilder.CreateSphere('bb', { diameter: 1.1, segments: 14 }, s);
-      ball.parent = node;
-      ball.material = m;
-      const pole = MeshBuilder.CreateCylinder('bp', { height: 1.6, diameter: 0.08, tessellation: 8 }, s);
-      pole.parent = node;
-      pole.position.y = 0.9;
-      pole.material = pm;
-      const top = MeshBuilder.CreateSphere('bt', { diameter: 0.3, segments: 8 }, s);
-      top.parent = node;
-      top.position.y = 1.75;
-      top.material = m;
       node.position.set(x, 0, z);
-      this.shadow.addShadowCaster(ball);
       this.buoys.push({ node, ph: x * 0.1 });
     }
+    this.buoyParts = [ball, pole, top];
+    for (const b of this.buoyParts) {
+      b.thinInstanceSetBuffer('matrix', this.buoyMats, 16, false);
+      b.alwaysSelectAsActiveMesh = true;
+      b.isPickable = false;
+    }
+    this.shadow.addShadowCaster(ball);
+  }
+
+  /** Gaviotas en círculo sobre los bancos de calamar más activos: la pista que da el mar. */
+  private buildGulls() {
+    const m = new Mesh('gulls', this.scene);
+    const vd = new VertexData();
+    vd.positions = [0, 0, 0.35, -0.07, 0, 0, 0.07, 0, 0, 0, 0, -0.35, -0.06, 0, 0.1, -0.06, 0, -0.08, -0.4, 0.03, 0, -0.7, 0, -0.12, 0.06, 0, 0.1, 0.06, 0, -0.08, 0.4, 0.03, 0, 0.7, 0, -0.12];
+    vd.indices = [0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6, 8, 10, 9, 9, 10, 11];
+    vd.applyToMesh(m);
+    const sm = new ShaderMaterial('gullM', this.scene, { vertexSource: GULL_VS, fragmentSource: GULL_FS }, { attributes: ['position', 'phase'], uniforms: ['world', 'viewProjection', 'time', 'tint'] });
+    sm.backFaceCulling = false;
+    sm.setColor3('tint', Color3.White());
+    m.material = sm;
+    m.thinInstanceSetBuffer('matrix', this.gullBuf, 16, false);
+    m.thinInstanceSetBuffer('phase', Float32Array.from({ length: GULLS }, (_, i) => i * 2.399), 1, true);
+    m.alwaysSelectAsActiveMesh = true;
+    m.isPickable = false;
+    m.setEnabled(false);
+    this.gull = m;
+    this.gullMat = sm;
+  }
+
+  /** Estrellas: una nube de puntos en la cúpula (un dibujado, solo de noche). */
+  private buildStars() {
+    const rng = new Rng(77);
+    const N = 420;
+    const pos: number[] = [];
+    const col: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const y = rng.range(0.08, 1);
+      const r = Math.sqrt(1 - y * y);
+      pos.push(Math.cos(a) * r * 1100, y * 1100, Math.sin(a) * r * 1100);
+      const b = rng.range(0.45, 1);
+      col.push(b, b, b * rng.range(0.9, 1.05), 1);
+    }
+    const m = new Mesh('stars', this.scene);
+    const vd = new VertexData();
+    vd.positions = pos;
+    vd.colors = col;
+    vd.indices = Array.from({ length: N }, (_, i) => i);
+    vd.applyToMesh(m);
+    const mat = new StandardMaterial('starM', this.scene);
+    mat.disableLighting = true;
+    mat.emissiveColor = Color3.White();
+    mat.pointsCloud = true;
+    mat.pointSize = 3;
+    mat.fogEnabled = false;
+    mat.alpha = 0;
+    m.material = mat;
+    m.useVertexColors = true;
+    m.hasVertexAlpha = false;
+    m.infiniteDistance = true;
+    m.isPickable = false;
+    m.applyFog = false;
+    m.setEnabled(false);
+    this.stars = m;
+    this.starMat = mat;
+  }
+
+  /** Dónde vuelan las gaviotas (centros de los bancos de calamar más fuertes). */
+  setGullSpots(spots: { x: number; z: number }[]) {
+    this.gullSpots = spots;
+  }
+
+  private updateGulls(t: number) {
+    const S = this.gullSpots;
+    // De noche no vuelan.
+    const on = S.length > 0 && this.dusk < 0.8;
+    this.gull.setEnabled(on);
+    if (!on) return;
+    this.gullMat.setFloat('time', t);
+    const lit = 1 - 0.55 * Math.max(0, this.dusk);
+    this.gullMat.setColor3('tint', new Color3(lit, lit * 0.97, lit * 0.95));
+    for (let i = 0; i < GULLS; i++) {
+      const sp = S[i % S.length];
+      const ph = i * 2.399;
+      const a = t * (0.25 + (i % 3) * 0.06) + ph;
+      const R = 6 + (i % 4) * 3;
+      this.gp.set(sp.x + Math.cos(a) * R, 8 + 2 * Math.sin(t * 0.5 + ph), sp.z + Math.sin(a) * R);
+      Quaternion.FromEulerAnglesToRef(0.0, -a, 0.3, this.gq);
+      Matrix.ComposeToRef(this.gs, this.gq, this.gp, this.gm);
+      this.gm.copyToArray(this.gullBuf, i * 16);
+    }
+    this.gull.thinInstanceBufferUpdated('matrix');
+  }
+
+  /** Lámpara de pesca encendida (se nota de verdad al caer la tarde y de noche). */
+  setLamp(on: boolean) {
+    this.lampOn = on;
+  }
+
+  /**
+   * Luz del día: 0 = tarde, 0,5 = ocaso, 1 = noche. Se cuantiza para no repintar a cada frame
+   * (cada cambio repinta la sombra estática una vez).
+   */
+  setDusk(k: number) {
+    k = Math.round(clamp(k, 0, 1) * 20) / 20;
+    if (k === this.dusk) return;
+    this.dusk = k;
+    const i = k < 0.5 ? 0 : 1;
+    const f = k < 0.5 ? k * 2 : (k - 0.5) * 2;
+    const A = PAL[i];
+    const B = PAL[i + 1];
+    const c = (x: 'haze' | 'zen' | 'sun' | 'hemi' | 'sky' | 'sh' | 'mid' | 'deep') => Color3.Lerp(A[x], B[x], f);
+    const n = (x: 'sunI' | 'hemiI' | 'el' | 'fog') => A[x] + (B[x] - A[x]) * f;
+    const s = this.scene;
+    const haze = c('haze');
+    const zen = c('zen');
+    const sun = c('sun');
+    s.fogColor.copyFrom(haze);
+    s.clearColor.set(haze.r, haze.g, haze.b, 1);
+    s.fogDensity = n('fog');
+    this.hemi.diffuse = c('hemi');
+    this.hemi.intensity = n('hemiI');
+    this.sun.diffuse = sun;
+    this.sun.specular = sun;
+    this.sun.intensity = n('sunI');
+    const el = (n('el') * Math.PI) / 180;
+    const az = (245 * Math.PI) / 180;
+    this.sun.direction.set(-Math.cos(el) * Math.sin(az), -Math.sin(el), -Math.cos(el) * Math.cos(az));
+    this.shadowCell = '';
+    // Cielo: degradado y resplandor hacia el sol (sobre todo en el ocaso).
+    const pos = this.sky.getVerticesData(VertexBuffer.PositionKind)!;
+    const cols = this.skyCols;
+    const sx = Math.sin(az);
+    const sz = Math.cos(az);
+    const glowK = 1 - Math.abs(k - 0.5) * 2;
+    for (let v = 0; v < pos.length / 3; v++) {
+      const x = pos[v * 3] / 1300;
+      const y = pos[v * 3 + 1] / 1300;
+      const z = pos[v * 3 + 2] / 1300;
+      const t = smoothstep(0, 0.55, y);
+      const hl = Math.hypot(x, z) || 1;
+      const g = Math.pow(Math.max(0, (x * sx + z * sz) / hl), 6) * (1 - t) * glowK;
+      cols[v * 4] = haze.r + (zen.r - haze.r) * t + g * 0.5;
+      cols[v * 4 + 1] = haze.g + (zen.g - haze.g) * t + g * 0.22;
+      cols[v * 4 + 2] = haze.b + (zen.b - haze.b) * t;
+    }
+    this.sky.updateVerticesData(VertexBuffer.ColorKind, cols);
+    const w = this.water;
+    w.setColor3('skyCol', c('sky'));
+    w.setColor3('sunCol', sun);
+    w.setColor3('fogCol', haze);
+    w.setFloat('fogDensity', n('fog'));
+    w.setColor3('shallowCol', c('sh'));
+    w.setColor3('midCol', c('mid'));
+    w.setColor3('deepCol', c('deep'));
+    w.setVector3('sunDir', this.sun.direction.scale(-1));
+    w.setFloat('nightK', smoothstep(0.5, 1, k));
+    this.haloMat.alpha = 0.2 + 0.7 * k;
+    const sk = smoothstep(0.6, 0.95, k);
+    this.stars.setEnabled(sk > 0.02);
+    this.starMat.alpha = sk;
   }
 
   // ---------------------------------------------------------------- por frame
@@ -862,10 +1123,19 @@ export class BoatScene {
     this.bowFoam.rotation.y = pose.heading;
     this.bowMat.alpha = clamp((Math.abs(pose.speed) - 0.8) / 5, 0, 0.75);
     this.updateWake(dt, pose);
-    for (const by of this.buoys) {
+    this.buoys.forEach((by, i) => {
       by.node.position.y = Math.sin(t * 1.4 + by.ph) * 0.12;
       by.node.rotation.z = Math.sin(t * 1.1 + by.ph) * 0.08;
-    }
+      by.node.computeWorldMatrix(true).copyToArray(this.buoyMats, i * 16);
+    });
+    for (const bp of this.buoyParts) bp.thinInstanceBufferUpdated('matrix');
+    // Lámpara: luz en el agua y en la cubierta, más fuerte cuanto más oscuro.
+    this.lampK += ((this.lampOn ? 1 : 0) * smoothstep(0.35, 0.9, this.dusk) - this.lampK) * Math.min(1, dt * 2);
+    this.water.setVector3('lampPos', this.boat.lamp.getAbsolutePosition());
+    this.water.setFloat('lampI', this.lampK);
+    this.lampLight.intensity = this.lampK * 1.6;
+    this.updateGulls(t);
+    this.bowFoam.setEnabled(this.bowMat.alpha > 0.01);
     this.lampCol.copyFromFloats(1, 0.85, 0.5).scaleToRef(0.5 + 0.5 * Math.max(0, Math.sin(t * 1.6)), this.lighthouseMat.emissiveColor);
     // La sombra sigue al barco a saltos de rejilla: solo se repinta al cambiar de celda.
     const g = this.shadowSnap;
@@ -988,8 +1258,10 @@ export class BoatScene {
       tgt = new Vector3(pose.x + fx * lead, 0, pose.z + fz * lead + (tall ? 3 : 2));
       pos = tgt.add((tall ? new Vector3(0, 25, -20) : new Vector3(0, 17, -19)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.55));
     } else if (mode === 'anchor') {
-      tgt = new Vector3(pose.x, 0.5, pose.z);
-      pos = tgt.add(tall ? new Vector3(-4, 22, -14) : new Vector3(-5, 15, -15));
+      // En vertical el visor ocupa la mitad de abajo: el barco se sube a la parte de arriba.
+      tgt = new Vector3(pose.x, 0.5, pose.z - (tall ? 12 : 0));
+      // Más baja que navegando: se ve el horizonte y el cielo (el ocaso, la lámpara de noche).
+      pos = tgt.add(tall ? new Vector3(-5, 15, -17) : new Vector3(-6, 9.5, -16));
     } else {
       // Portada: cámara de cine que acompaña al barco por un lado, con la costa de fondo.
       const sway = Math.sin(this.t * 0.07);

@@ -4,7 +4,7 @@ import { JIGS, LINES, LEADERS, brandName, type Jig, type StarliteColor, type Tie
 import { tx, LOCALE, LANG } from '../i18n';
 import { SPECIES } from '../data/species';
 import type { SaveData } from '../save';
-import type { Catch } from '../sim/fishing';
+import type { Catch, CatchMethod } from '../sim/fishing';
 import { GAME } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
@@ -410,6 +410,7 @@ export class Menu {
       <div class="stats">
         <div class="stat"><b>${c.length}</b>${tx("<small>capturas</small>", "<small>catches</small>")}</div>
         <div class="stat"><b>${best.weightG} g</b>${tx("<small>mayor pieza</small>", "<small>biggest</small>")}</div>
+        <div class="stat"><b>${c.filter((x) => x.method && x.method !== 'costa').length}</b>${tx('<small>en barco</small>', '<small>by boat</small>')}</div>
         <div class="stat"><b>${sv.cleaned}</b>${tx("<small>basura sacada</small>", "<small>rubbish removed</small>")}</div>
       </div>
       <div class="plates">${[...by.entries()]
@@ -424,10 +425,18 @@ export class Menu {
       <div class="log">${[...c]
         .reverse()
         .slice(0, 60)
-        .map((x) => `<div><b>${SPECIES[x.species].common}</b>${(x as { mode?: string }).mode === 'realista' ? ` <span class="ck-seal mode">${MODE_NAME.realista} ${tx('×1,5', '×1.5')}</span>` : ''} · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
+        .map((x) => `<div><b>${SPECIES[x.species].common}</b> <span class="log-how ${x.method ?? 'costa'}">${HOW[x.method ?? 'costa']}</span>${(x as { mode?: string }).mode === 'realista' ? ` <span class="ck-seal mode">${MODE_NAME.realista} ${tx('×1,5', '×1.5')}</span>` : ''} · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
         .join('')}</div>`;
   }
 }
+
+/** Cómo se pescó cada captura (cuaderno). */
+const HOW: Record<CatchMethod, string> = {
+  costa: tx('Desde costa', 'From the shore'),
+  fondo: tx('Barco · a fondo', 'Boat · bottom rig'),
+  lance: tx('Barco · lance', 'Boat · casting'),
+  curry: tx('Barco · al curry', 'Boat · trolling'),
+};
 
 /** Ficha de la captura con tres destinos: vive en ./catchCard (WP3). */
 export { showCatchCard } from './catchCard';

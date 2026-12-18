@@ -167,6 +167,8 @@ export class Features {
       this.o.openMenu('cuaderno');
     });
     body.querySelector('[data-account]')?.addEventListener('click', () => void import('../cloud/view').then((m) => m.openAccount()));
+    const lb = body.querySelector<HTMLElement>('[data-lb]');
+    if (lb) void import('../cloud/leaderboard').then((m) => m.mountLeaderboard(lb, this.o.save.catches));
     this.bindLive(body);
     this.updateTimers();
   }
@@ -408,8 +410,8 @@ export class Features {
       ${devTitle(ICON.medal, tx('Logros', 'Achievements'))}
       ${achievementsHtml(sv)}
 
-      ${secTitle(ICON.globe, tx('Ranking mundial', 'World ranking'))}
-      ${soon(`<div class="ft-card ft-wr"><span class="ft-pos big">#12.408</span><span class="ft-rt"><b>${tx('Top 38 % del mundo', 'Top 38% worldwide')}</b><small>${tx('Por peso total de la temporada', 'By total weight this season')}</small></span></div>`, 'sm')}
+      ${secTitle(ICON.globe, tx('Clasificación', 'Leaderboard'), false)}
+      <div class="ft-card lb" data-lb></div>
 
       ${secTitle(ICON.cloud, tx('Cuenta en la nube', 'Cloud account'))}
       <p class="ft-note left">${tx('Entra con <b>Google</b> o con tu email y tu partida se guardará en la nube: podrás seguir en otro móvil sin perder nada. La misma cuenta vale para <b>Pocopescas</b>.', 'Sign in with <b>Google</b> or your email and your game will be saved in the cloud: carry on from another phone without losing anything. The same account works in <b>Pocopescas</b>.')}</p>

@@ -91,6 +91,48 @@ drop trigger if exists egi_saves_touch on public.egi_saves;
 create trigger egi_saves_touch before insert or update on public.egi_saves
   for each row execute function public.egi_touch();
 
+-- 2b) Clasificación entre jugadores -----------------------------------
+-- Se calcula a partir de las capturas de las partidas guardadas (egi_saves).
+-- Tipos: count (más calamares), biggest (el más grande), weight (peso total),
+-- boat (capturas en barco). p_days: últimos N días o null = desde siempre.
+-- Solo devuelve el nombre de usuario (nunca email ni nombre real).
+-- Top 50 y, si no estás dentro, también tu fila.
+create or replace function public.egi_leaderboard(p_kind text default 'count', p_days int default null)
+returns table (rank bigint, username text, value numeric, is_me boolean)
+language sql stable security definer set search_path = public as $$
+  with c as (
+    select s.user_id,
+           coalesce((x ->> 'weightG')::numeric, 0) as w,
+           coalesce(x ->> 'method', 'costa') as m
+    from egi_saves s
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(s.data -> 'catches') = 'array' then s.data -> 'catches' else '[]'::jsonb end) x
+    where coalesce(x ->> 'trash', '') = ''
+      and (p_days is null or case when (x ->> 'time') ~ '^\d{4}-\d{2}-\d{2}T'
+                                  then (x ->> 'time')::timestamptz > now() - make_interval(days => p_days)
+                                  else false end)
+  ), agg as (
+    select user_id,
+      case p_kind
+        when 'biggest' then max(w)
+        when 'weight'  then sum(w)
+        when 'boat'    then (count(*) filter (where m in ('fondo', 'lance', 'curry')))::numeric
+        else count(*)::numeric
+      end as value
+    from c group by user_id
+  ), ranked as (
+    select a.user_id, a.value, rank() over (order by a.value desc) as rank
+    from agg a where a.value > 0
+  )
+  select r.rank,
+         coalesce(nullif(u.raw_user_meta_data ->> 'username', ''), 'pescador') as username,
+         r.value,
+         r.user_id = auth.uid() as is_me
+  from ranked r join auth.users u on u.id = r.user_id
+  where r.rank <= 50 or r.user_id = auth.uid()
+  order by r.rank, username;
+$$;
+grant execute on function public.egi_leaderboard(text, int) to anon, authenticated;
+
 -- (Tripulaciones, torneos y chat se añadirán aquí cuando se monte el multijugador.)
 
 -- 3) Testers y administración ------------------------------------------

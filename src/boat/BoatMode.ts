@@ -1,7 +1,7 @@
 import { BoatScene, type BoatPose, type CamMode } from './scene';
 import { BoatHud } from './hud';
 import { MAP, HARBOUR, coastZ, depthAt, bottomAt, seaDist, makeSchools, attractRoute, type SquidSchool } from './coast';
-import { FishingSession, FIGHT_TUNE, type SimEvent } from '../sim/fishing';
+import { FishingSession, FIGHT_TUNE, type SimEvent, type Catch } from '../sim/fishing';
 import type { FightHudCtx } from '../ui/fightHud';
 import { CurrySim, type CurryEvent } from './curry';
 import type { BoatKit } from './kit';
@@ -74,6 +74,10 @@ export class BoatMode {
   private mapT = 0;
   private session: FishingSession | null = null;
   private anchorAt = { x: 0, z: 0, side: 0 };
+  private inflT = 0;
+  private lastInfl = 0;
+  private quietT = 0;
+  private emptyWarned = false;
   private catches: { x: number; z: number }[] = [];
   private rng = new Rng(Date.now() % 100000);
   private night = false;
@@ -115,6 +119,18 @@ export class BoatMode {
   setKit(kit: BoatKit | null) {
     this.kit = kit;
     this.hud?.setKit(!!kit);
+    this.paintHeat();
+  }
+
+  /** Bancos ya vistos en la sonda (en Lobo de Mar solo se marcan esos en el mapa). */
+  private seen = new Set<number>();
+
+  /** Zonas de calamar en el mapa: en Arcade todas; en Lobo de Mar, las que ya has pasado con la sonda. */
+  private paintHeat() {
+    const h = this.hud;
+    if (!h) return;
+    const all = this.kit ? this.kit.arcade : true;
+    h.setHeat(this.schools.map((sc, i) => ({ x: sc.x, z: sc.z, r: sc.r, k: all || this.seen.has(i) ? sc.strength / 1.6 : 0 })));
   }
 
   // ---------------------------------------------------------------- API
@@ -160,6 +176,8 @@ export class BoatMode {
       this.makeHud();
       this.hud!.setVisible(true);
       this.pose.speed = 0;
+      // Cada salida empieza a media tarde.
+      this.clockMin = 19 * 60;
     }
     this.snapCam = true;
   }
@@ -174,6 +192,7 @@ export class BoatMode {
     h.onAnchor = () => this.dropAnchor();
     h.onLift = () => this.liftAnchor();
     h.onCast = () => this.cast();
+    h.onThrow = (pw) => this.throwCast(pw);
     h.onJerk = () => this.doJerk(0.7);
     h.onKeep = () => {
       this.session?.finishCatch();
@@ -187,6 +206,7 @@ export class BoatMode {
     };
     h.setKit(!!this.kit);
     h.setMode('sail');
+    this.paintHeat();
   }
 
   private onResize() {
@@ -239,8 +259,35 @@ export class BoatMode {
     this.bs.scene.render();
   }
 
+  /** Reloj de la salida (minutos del día): empieza a media tarde y avanza hacia el ocaso y la noche. */
+  private clockMin = 19 * 60;
+  private gullT = 0;
+
+  /** 0 = tarde, 0,5 = ocaso (hacia las 20:00), 1 = noche cerrada. */
+  private duskK(): number {
+    return clamp((this.clockMin / 60 - 18.5) / 3, 0, 1);
+  }
+
   private step(dt: number) {
     const p = this.pose;
+    if (this.attract) this.bs.setDusk(0.3);
+    else {
+      // Un minuto de juego cada 4 s: de las 19:00 a la noche cerrada en unos 10 minutos.
+      this.clockMin = Math.min(23.5 * 60, this.clockMin + dt / 4);
+      this.bs.setDusk(this.duskK());
+      this.bs.setLamp(this.mode !== 'sail');
+      this.hud?.setClock(this.clockMin);
+    }
+    // Gaviotas sobre los bancos fuertes más cercanos (la pista del mar).
+    this.gullT -= dt;
+    if (this.gullT <= 0) {
+      this.gullT = 1;
+      const near = this.schools
+        .filter((sc) => sc.strength > 0.6 && Math.hypot(sc.x - p.x, sc.z - p.z) < 260)
+        .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
+        .slice(0, 3);
+      this.bs.setGullSpots(near);
+    }
     if (this.attract) this.autopilot(dt);
     else if (this.mode === 'sail') this.drive(dt);
     else if (this.mode === 'curry') {
@@ -358,6 +405,13 @@ export class BoatMode {
     if (this.pingT <= 0) {
       this.pingT = this.mode === 'anchor' ? 0.25 : clamp(0.9 / (Math.abs(p.speed) + 1.5), 0.08, 0.4);
       const sc = this.schoolAt(p.x, p.z);
+      if (sc.infl > 0.25 && sc.nearest) {
+        const i = this.schools.indexOf(sc.nearest);
+        if (!this.seen.has(i)) {
+          this.seen.add(i);
+          this.paintHeat();
+        }
+      }
       const fish = bottom === 'posidonia' ? 0.6 : bottom === 'roca' ? 0.5 : 0.15;
       const jig = this.session && this.session.phase !== 'idle' ? Math.max(0, this.session.jig.y) : null;
       h.sonar.push({
@@ -385,7 +439,7 @@ export class BoatMode {
       if (sc.infl > 0.25) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
       else if (slow && !okDepth) h.setHint(tx('Muy poco fondo para fondear', 'Too shallow to anchor'));
       else if (Math.abs(p.speed) > 0.3 || !slow) h.setHint(null);
-      else h.setHint(tx('Busca manchas de calamar en la sonda, o pesca al curry pegado a costa', 'Look for squid marks on the sonar, or troll close to the shore'));
+      else h.setHint(tx('Ve a las zonas doradas del mapa (o donde vuelan las gaviotas) y mira la sonda; o pesca al curry pegado a costa', 'Head for the golden patches on the map (or where the gulls circle) and watch the sonar; or troll close to the shore'));
     } else if (this.mode === 'curry') {
       const sd = seaDist(p.x, p.z);
       if (this.curry.phase === 'trolling' || this.curry.phase === 'paying')
@@ -434,8 +488,9 @@ export class BoatMode {
       mixed: true,
       description: '',
     };
+    // La hora de la salida: al caer la tarde y de noche pica más (la hora buena).
     const t = new Date();
-    t.setHours(20, 15, 0, 0); // al caer la tarde: la hora buena
+    t.setHours(Math.floor(this.clockMin / 60), Math.floor(this.clockMin % 60), 0, 0);
     const cond = computeConditions(t);
     this.night = cond.night > 0.5;
     const s = new FishingSession(spot, defaultTackle(), cond, this.rng);
@@ -455,11 +510,19 @@ export class BoatMode {
     this.session = s;
     this.casts = 0;
     this.bites = 0;
+    this.inflT = 0;
+    this.lastInfl = infl;
+    this.quietT = 0;
+    this.emptyWarned = false;
     const h = this.hud!;
     h.setMode('anchor');
     h.setHint(null);
     this.useKit();
-    h.toast(tx('Fondeado. Baja el montaje: 3 jibioneras y el plomo', 'Anchored. Drop the rig: 3 jigs and a sinker'), 2.4);
+    // Si la sonda no marcaba nada, se dice ya: no hace falta esperar para saberlo.
+    if (infl < 0.12) {
+      this.emptyWarned = true;
+      h.toast(tx('Capitán: la sonda no marca calamar aquí. Prueba a lanzar lejos o busca las manchas doradas del mapa', 'Captain: the sonar shows no squid here. Try a long cast or look for the golden patches on the map'), 4.5);
+    } else h.toast(tx('Fondeado. Baja el montaje (3 jibioneras y plomo) o lanza con la caña', 'Anchored. Drop the rig (3 jigs and a sinker) or cast with the rod'), 2.6);
   }
 
   private liftAnchor() {
@@ -499,9 +562,35 @@ export class BoatMode {
     if (this.hudWasHidden) document.getElementById('hud')?.classList.add('hidden');
   }
 
+  /** Lance con caña desde el barco: una sola jibionera, como en costa, hacia el costado. */
+  private throwCast(power: number) {
+    const s = this.session;
+    if (!s || s.phase !== 'idle') return;
+    s.rigJigs = 1;
+    s.sinkMul = 1;
+    if (s.doCast(power)) {
+      this.casts++;
+      this.kit?.audio.cast?.();
+    }
+  }
+
+  /** Calamar alrededor de la jibionera (según dónde ha caído): manda en las picadas. */
+  private jigInfl(): number {
+    const s = this.session;
+    const a = this.anchorAt;
+    if (!s) return 0;
+    const x = Math.max(0, s.jig.x);
+    // El calamar del banco ronda también el barco (y su luz): cuenta lo que hay debajo y donde cae el jig.
+    const here = this.schoolAt(a.x, a.z).infl;
+    const there = this.schoolAt(a.x + Math.sin(a.side) * x, a.z + Math.cos(a.side) * x).infl;
+    return Math.max(here * 0.85, there);
+  }
+
   private cast() {
     const s = this.session;
     if (!s || s.phase !== 'idle') return;
+    s.rigJigs = 3;
+    s.sinkMul = 2.6;
     if (s.dropRig()) {
       this.casts++;
       this.kit?.audio.splash();
@@ -632,6 +721,12 @@ export class BoatMode {
         this.catches.push({ x: this.pose.x, z: this.pose.z });
         const pts = Math.round(e.weightG / 10);
         this.points += pts;
+        if (k) {
+          T(`+${pts} ${tx('puntos', 'points')} · ${tx('total', 'total')} ${this.points}`, `+${pts} points · total ${this.points}`, 2.2);
+          const cat: Catch = { species: 'loligo', weightG: e.weightG, mantleCm: e.mantleCm, x: this.curry.L, depth: 0, time: new Date(), method: 'curry', clean: true, quality: 2 };
+          setTimeout(() => k.onCatch(cat, () => {}), 900);
+          return;
+        }
         h.showCatch({ species: SPECIES.loligo.common, weightG: e.weightG, mantleCm: e.mantleCm, depth: 0, count: 1, points: pts, total: this.points });
         return;
       }
@@ -657,6 +752,21 @@ export class BoatMode {
       const reel = h.keyReel() ? 0.6 : h.reelHeld ? h.reel : 0;
       s.setReel(reel);
       s.reelHeld = h.keyReel() || h.reelHeld;
+    }
+    // Las picadas dependen del calamar que haya donde está la jibionera (lance o montaje).
+    this.inflT -= dt;
+    if (this.inflT <= 0) {
+      this.inflT = 0.5;
+      const infl = this.jigInfl();
+      s.spotBonus = 0.35 + 1.4 * infl;
+      s.arcadeSpawn = infl > 0.3;
+      this.lastInfl = infl;
+    }
+    // Sin calamar: el Capitán avisa de que hay que moverse (y de dónde mirar).
+    if (s.phase === 'fishing' && !s.grabbed) this.quietT += dt;
+    if (!this.emptyWarned && this.quietT > 16 && this.lastInfl < 0.25) {
+      this.emptyWarned = true;
+      h.toast(tx('Capitán: aquí no hay calamar, grumete. Leva ancla y busca las manchas doradas del mapa o la sonda', 'Captain: no squid here, deckhand. Lift anchor and look for the golden patches on the map or the sonar'), 4.5);
     }
     // Subpasos fijos (y la cámara lenta de la red de seguridad de Arcade), como en costa.
     const ev: SimEvent[] = [];
@@ -725,6 +835,7 @@ export class BoatMode {
         return T('Toca fondo: despega un poco y da tirones', 'On the bottom: lift a little and jerk', 1.6);
       case 'bite':
         this.bites++;
+        this.quietT = 0;
         k?.audio.bite();
         k?.flashBite();
         k?.vibrate(40);
@@ -771,6 +882,13 @@ export class BoatMode {
         // Puntos: un punto cada 10 g; el doblete vale doble y el triplete, triple.
         const pts = c.trash ? 0 : Math.round((total / 10) * n);
         this.points += pts;
+        if (k) {
+          // Misma ficha que en costa (Soltar, Lonja, Cocina) y al cuaderno con su método.
+          c.method = this.session && this.session.rigJigs > 1 ? 'fondo' : 'lance';
+          if (pts) T(`+${pts} ${tx('puntos', 'points')}${n > 1 ? ` (×${n})` : ''} · ${tx('total', 'total')} ${this.points}`, `+${pts} points${n > 1 ? ` (×${n})` : ''} · total ${this.points}`, 2.2);
+          setTimeout(() => k.onCatch(c, () => this.session?.finishCatch()), 900);
+          return;
+        }
         h.showCatch({ species: name, weightG: total, mantleCm: c.trash || n > 1 ? 0 : c.mantleCm, depth: Math.max(0, c.depth), count: n, points: pts, total: this.points });
         return;
       }

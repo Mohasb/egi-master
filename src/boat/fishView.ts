@@ -300,6 +300,21 @@ export class FishView {
     const ux = (tipPx - jx) / d;
     const uy = (tipPy - jy) / d;
     const pxPerM = Math.abs(Y(1) - Y(0));
+    // Lance con caña: una sola jibionera al final del hilo, como en costa.
+    if (s.rigJigs <= 1) {
+      const ang = Math.atan2(jy - tipPy, jx - tipPx) + (s.phase === 'fishing' ? Math.sin(this.t * 2) * 0.1 : 0);
+      this.jig(jx, jy, ang, dpr, '#ff8a2a');
+      this.squids(s, f, true);
+      if ((s.phase === 'fight' || s.phase === 'landing') && s.fight && !s.fight.trash) {
+        const sq = s.fight.squid;
+        this.hookedSquid(jx + Math.cos(ang) * 10 * dpr, jy + Math.sin(ang) * 10 * dpr, sq.weightG, sq.excite, dpr, 0.25);
+      }
+      ctx.font = `600 ${12 * dpr}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m · ${Math.max(0, s.jig.x).toFixed(0)} m`, jx + 10 * dpr, jy - 8 * dpr);
+      return;
+    }
     ctx.fillStyle = '#7d8790';
     ctx.beginPath();
     ctx.ellipse(jx, jy, 3.6 * dpr, 5.4 * dpr, 0, 0, Math.PI * 2);

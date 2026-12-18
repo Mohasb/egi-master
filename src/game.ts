@@ -3,7 +3,7 @@ import { IS_MOBILE } from './device';
 import { attachContextRecovery } from './gfxRecovery';
 import { TIME_SCALE } from './config/game';
 import { computeConditions, windName, type Conditions } from './sim/conditions';
-import { FishingSession, FIGHT_TUNE, type SimEvent, type SnagKind } from './sim/fishing';
+import { FishingSession, FIGHT_TUNE, type SimEvent, type SnagKind, type Catch } from './sim/fishing';
 import { PORT_SPOT } from './sim/spot';
 import { Rng, clamp } from './sim/rng';
 import { Reputation, LOST_JIG } from './sim/reputation';
@@ -630,6 +630,38 @@ export class Game {
   }
 
   /** Lo que el barco toma prestado de la costa: carrete, pelea, picada y sonidos (ver boat/kit.ts). */
+  /** Ficha de captura (Soltar, Lonja, Cocina) y su cobro: la usan la costa y el barco. */
+  private catchFlow(c: Catch, done: () => void) {
+    c.method ??= 'costa';
+    c.mode ??= this.save.settings.mode;
+    showCatchCard(c, {
+      offer: catchOffer(this.save, c),
+      cookbook: this.save.cookbook ?? {},
+      onSizzle: () => (this.audio as unknown as { sizzle?: () => void }).sizzle?.(),
+      onDecide: (fate, recipe) => {
+        const out = decideCatch(this.save, c, fate, recipe);
+        if (out.rep.delta) this.applyRep(out.rep);
+        const why =
+          out.fate === 'sell' ? (c.boss ? tx('el Kraken, vendido en la lonja', 'the Kraken, sold at the market') : tx('vendido en la lonja', 'sold at the fish market'))
+          : out.dish ? tx('Plato del día', 'dish of the day')
+          : tx('receta nueva', 'new recipe');
+        if (out.coins > 0) this.earn(out.coins, why);
+        this.save.catches.push(c);
+        writeSave(this.save);
+        syncBuffChip(this.save.buff);
+        if (out.fate === 'release') this.audio.splash();
+        return out;
+      },
+      onCookBonus: (coins, perfect) => {
+        if (coins > 0) this.earn(coins, tx('propina del Capitán', "the Captain's tip"));
+        if (perfect && this.save.buff) this.save.buff.left += 1;
+        writeSave(this.save);
+        syncBuffChip(this.save.buff);
+      },
+      onDone: () => done(),
+    });
+  }
+
   boatKit(): BoatKit {
     return {
       reel: this.reel,
@@ -639,7 +671,40 @@ export class Game {
       strikeHint: (t, k) => this.hud.setStrikeHint(t, k),
       flashBite: () => this.hud.flashBite(),
       vibrate: (p) => this.vibrate(p),
+      onCatch: (c, done) => this.boatCatch(c, done),
     };
+  }
+
+  /** Captura hecha en barco: ficha de costa por encima de la pantalla del barco. */
+  private boatCatch(c: Catch, done: () => void) {
+    document.body.classList.add('boat-card');
+    const finish = () => {
+      document.body.classList.remove('boat-card');
+      done();
+    };
+    if (c.trash) {
+      const t = TRASH[c.trash];
+      showTrashCard(c, () => {
+        this.save.cleaned++;
+        this.applyRep({ delta: 1, reason: tx('mar más limpio', 'cleaner sea') });
+        this.earn(t.reward, tx('mar más limpio', 'cleaner sea'));
+        writeSave(this.save);
+        finish();
+      });
+      return;
+    }
+    // Doblete o triplete: los otros calamares van directos a la lonja (y al cuaderno).
+    const extra = c.extra ?? [];
+    if (extra.length) {
+      let coins = 0;
+      for (const g of extra) {
+        const x: Catch = { ...c, weightG: g, mantleCm: +(c.mantleCm * Math.cbrt(g / Math.max(1, c.weightG))).toFixed(1), extra: undefined, combo: 0 };
+        coins += catchOffer(this.save, x).sell;
+        this.save.catches.push(x);
+      }
+      if (coins > 0) this.earn(coins, extra.length > 1 ? tx('dos calamares más a la lonja', 'two more squid to the market') : tx('el otro calamar, a la lonja', 'the other squid, to the market'));
+    }
+    this.catchFlow({ ...c, extra: undefined }, finish);
   }
 
   /** Para el render del puerto (mientras se juega en barco). */
@@ -1017,36 +1082,11 @@ export class Game {
         setTimeout(() => {
           // WP3: tres destinos (Soltar, Lonja, Cocina). Lo cobrado se suma al decidir; la partida
           // sigue al cerrar la ficha (tras la tarjeta de cocina, si se ha cocinado).
-          showCatchCard(c, {
-            offer: catchOffer(this.save, c),
-            cookbook: this.save.cookbook ?? {},
-            onSizzle: () => (this.audio as unknown as { sizzle?: () => void }).sizzle?.(),
-            onDecide: (fate, recipe) => {
-              const out = decideCatch(this.save, c, fate, recipe);
-              if (out.rep.delta) this.applyRep(out.rep);
-              const why =
-                out.fate === 'sell' ? (c.boss ? tx('el Kraken, vendido en la lonja', 'the Kraken, sold at the market') : tx('vendido en la lonja', 'sold at the fish market'))
-                : out.dish ? tx('Plato del día', 'dish of the day')
-                : tx('receta nueva', 'new recipe');
-              if (out.coins > 0) this.earn(out.coins, why);
-              this.save.catches.push(c);
-              writeSave(this.save);
-              syncBuffChip(this.save.buff);
-              if (out.fate === 'release') this.audio.splash();
-              return out;
-            },
-            onCookBonus: (coins, perfect) => {
-              if (coins > 0) this.earn(coins, tx('propina del Capitán', "the Captain's tip"));
-              if (perfect && this.save.buff) this.save.buff.left += 1;
-              writeSave(this.save);
-              syncBuffChip(this.save.buff);
-            },
-            onDone: () => {
-              this.session.finishCatch();
-              this.netStart = -1;
-              this.player.setNet(null);
-              this.maybeProInvite();
-            },
+          this.catchFlow(c, () => {
+            this.session.finishCatch();
+            this.netStart = -1;
+            this.player.setNet(null);
+            this.maybeProInvite();
           });
         }, 1500);
         break;

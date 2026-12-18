@@ -84,7 +84,21 @@
   width: 96px;
   height: 86px;
   padding: 3px;
-  pointer-events: none;
+  cursor: pointer;
+  transform-origin: top right;
+  transition: transform 0.22s ease-out;
+  z-index: 6;
+}
+/* Mapa ampliado: se escala el panel (el lienzo es de 180 px, se ve nítido hasta ~2x). */
+.bm-map.big {
+  transform: scale(2.6);
+  z-index: 40;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+@media (orientation: landscape) {
+  .bm-map.big {
+    transform: scale(2.1);
+  }
 }
 .bm-map canvas {
   width: 100%;
@@ -233,6 +247,18 @@
   flex: 1;
   padding: 14px 6px;
   font-size: 15px;
+}
+.bm-fishbar .bm-btn[hidden] {
+  display: none;
+}
+/* Lanzar caña: la fuerza se ve como un relleno que sube y baja mientras se mantiene. */
+.bm-throw {
+  touch-action: none;
+  background: linear-gradient(90deg, rgba(255, 213, 107, 0.9) 0 var(--pw, 0%), transparent var(--pw, 0%)), var(--bm-panel, rgba(10, 24, 36, 0.85));
+}
+.bm-throw.charging {
+  color: #3a2508;
+  box-shadow: 0 0 0 2px #ffd56b;
 }
 .bm-reel {
   position: absolute;
@@ -731,4 +757,16 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
   color: #ffcf3f;
   font-size: 20px;
   font-weight: 900;
+}
+
+/* ================================================ fondeado en vertical: que se vea la escena 3D
+   (el barco al atardecer, la lámpara de noche) por encima del visor submarino. La sonda sobra aquí:
+   el visor ya enseña la profundidad y el montaje. */
+@media (orientation: portrait) {
+  .bm-kit.bm-anchored .bm-sonar {
+    display: none;
+  }
+  .bm-kit.bm-anchored .bm-fishview {
+    top: max(calc(var(--st) + 120px), 40vh);
+  }
 }

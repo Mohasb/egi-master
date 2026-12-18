@@ -1,6 +1,7 @@
 import type { ReelSpin } from '../input/touch';
 import type { FightHud } from '../ui/fightHud';
 import type { GameAudio } from '../audio/audio';
+import type { Catch } from '../sim/fishing';
 
 /**
  * Piezas de la pesca desde costa que reutiliza el barco, para que la picada y la pelea sean
@@ -16,4 +17,9 @@ export interface BoatKit {
   strikeHint(text: string | null, k?: number): void;
   flashBite(): void;
   vibrate(p: number | number[]): void;
+  /**
+   * La captura pasa por la misma ficha que en costa (Soltar, Lonja, Cocina), se cobra y se apunta en
+   * el cuaderno con su método. En doblete o triplete los demás van directos a la lonja.
+   */
+  onCatch(c: Catch, done: () => void): void;
 }

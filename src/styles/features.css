@@ -1824,3 +1824,82 @@
   20% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
   100% { opacity: 0; transform: translate(-50%, -220%) scale(1); }
 }
+
+/* ---- Clasificación (Supabase egi_leaderboard) */
+.ft-card.lb {
+  display: block;
+  padding: 10px;
+}
+.lb-tabs,
+.lb-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lb-tabs button,
+.lb-period button {
+  flex: 1 1 auto;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.lb-period button {
+  font-size: 0.72rem;
+  padding: 4px 8px;
+}
+.lb-tabs button.on,
+.lb-period button.on {
+  background: linear-gradient(180deg, #ffd56b, #e8a93a);
+  color: #3a2508;
+  border-color: transparent;
+}
+.lb-list ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lb-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lb-list li b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-pos {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.1);
+}
+.lb-list li.top1 .lb-pos { background: #ffd56b; color: #3a2508; }
+.lb-list li.top2 .lb-pos { background: #d7dee4; color: #22303a; }
+.lb-list li.top3 .lb-pos { background: #d89a5b; color: #3a2508; }
+.lb-list li.me {
+  background: rgba(255, 213, 107, 0.14);
+  border-radius: 8px;
+}
+.lb-v {
+  font-weight: 800;
+  color: #ffd56b;
+}
+.lb-note {
+  margin: 8px 2px 2px;
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
