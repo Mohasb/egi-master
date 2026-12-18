@@ -722,7 +722,8 @@ button.danger {
 }
 .log-how.fondo,
 .log-how.lance,
-.log-how.curry {
+.log-how.curry,
+.log-how.nasa {
   background: rgba(64, 160, 210, 0.25);
   color: #bfe8ff;
 }

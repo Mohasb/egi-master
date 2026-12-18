@@ -28,7 +28,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import { attachContextRecovery } from '../gfxRecovery';
-import { MAP, HARBOUR, ISLAND, coastZ, heightAt, depthAt, bottomAt, cliffiness, seaDist } from './coast';
+import { MAP, HARBOUR, ISLAND, potSpots, coastZ, heightAt, depthAt, bottomAt, cliffiness, seaDist } from './coast';
 import { buildBoat, type BoatModel } from './boatModel';
 import { roundedBox } from '../render/look';
 import { Rng, clamp, smoothstep } from '../sim/rng';
@@ -281,7 +281,7 @@ export class BoatScene {
   private gm = new Matrix();
   private gs = new Vector3(1.7, 1.7, 1.7);
   private gp = new Vector3();
-  private buoyMats = new Float32Array(4 * 16);
+  private buoyMats = new Float32Array(16 * 16);
   private buoyParts: Mesh[] = [];
   private stars!: Mesh;
   private starMat!: StandardMaterial;
@@ -906,12 +906,10 @@ export class BoatScene {
     top.bakeTransformIntoVertices(Matrix.Translation(0, 1.75, 0));
     top.material = m;
     const cz = coastZ(HARBOUR.x);
-    for (const [x, z] of [
-      [HARBOUR.x - 20, cz + 70],
-      [HARBOUR.x + 30, cz + 62],
-      [80, 70],
-      [-210, 40],
-    ]) {
+    // Dos boyas de la bocana y una por cada nasa calada.
+    const spots: [number, number][] = [[HARBOUR.x - 20, cz + 70], [HARBOUR.x + 30, cz + 62], ...potSpots().map((p) => [p.x, p.z] as [number, number])];
+    this.buoyMats = new Float32Array(spots.length * 16);
+    for (const [x, z] of spots) {
       const node = new TransformNode('buoy', s);
       node.position.set(x, 0, z);
       this.buoys.push({ node, ph: x * 0.1 });
@@ -983,6 +981,84 @@ export class BoatScene {
     this.starMat = mat;
   }
 
+  private rivals: TransformNode[] = [];
+  private storm = 0;
+  private lastDusk = 0;
+
+  /** Trasmallos: banderola en cada extremo y una fila de corchos (2 dibujados para todas las redes). */
+  setNets(nets: { ax: number; az: number; bx: number; bz: number }[]) {
+    const s = this.scene;
+    const fm = new StandardMaterial('netFloatM', s);
+    fm.diffuseColor = new Color3(0.95, 0.85, 0.2);
+    fm.specularColor = Color3.Black();
+    const flagM = new StandardMaterial('netFlagM', s);
+    flagM.diffuseColor = new Color3(0.12, 0.12, 0.12);
+    flagM.emissiveColor = new Color3(0.08, 0.02, 0.02);
+    const cork = MeshBuilder.CreateSphere('netCork', { diameter: 0.32, segments: 4 }, s);
+    cork.scaling.y = 0.55;
+    cork.material = fm;
+    const flag = MeshBuilder.CreateCylinder('netFlag', { height: 2.2, diameterTop: 0.05, diameterBottom: 0.5, tessellation: 6 }, s);
+    flag.bakeTransformIntoVertices(Matrix.Translation(0, 0.9, 0));
+    flag.material = flagM;
+    const cm: number[] = [];
+    const fl: number[] = [];
+    const m = new Matrix();
+    for (const n of nets) {
+      const len = Math.hypot(n.bx - n.ax, n.bz - n.az);
+      const k = Math.max(2, Math.round(len / 3));
+      for (let i = 0; i <= k; i++) {
+        Matrix.TranslationToRef(n.ax + ((n.bx - n.ax) * i) / k, 0.04, n.az + ((n.bz - n.az) * i) / k, m);
+        for (let j = 0; j < 16; j++) cm.push(m.m[j]);
+      }
+      for (const [x, z] of [[n.ax, n.az], [n.bx, n.bz]]) {
+        Matrix.TranslationToRef(x, 0, z, m);
+        for (let j = 0; j < 16; j++) fl.push(m.m[j]);
+      }
+    }
+    cork.thinInstanceSetBuffer('matrix', new Float32Array(cm), 16, true);
+    flag.thinInstanceSetBuffer('matrix', new Float32Array(fl), 16, true);
+    for (const x of [cork, flag]) {
+      x.thinInstanceRefreshBoundingInfo(false);
+      x.isPickable = false;
+      x.freezeWorldMatrix();
+    }
+  }
+
+  /** Tormenta 0..1: cielo y mar grises, más niebla y oleaje (sin coste extra de GPU). */
+  setStorm(k: number) {
+    k = Math.round(clamp(k, 0, 1) * 10) / 10;
+    if (k === this.storm) return;
+    this.storm = k;
+    this.dusk = -1;
+    this.setDusk(this.lastDusk);
+  }
+
+  /** Oleaje para el balanceo del barco (lo usa BoatMode). */
+  get stormK() {
+    return this.storm;
+  }
+
+  /** Barcos rivales (otros calamareros): instancias de la misma barca, con su luz de noche. */
+  setRivals(poses: { x: number; z: number; heading: number }[]) {
+    while (this.rivals.length < poses.length) {
+      const i = this.rivals.length;
+      const node = new TransformNode('rival' + i, this.scene);
+      const b = this.boat.body.createInstance('rb' + i);
+      b.parent = node;
+      b.isPickable = false;
+      const l = this.boat.lamp.createInstance('rl' + i);
+      l.parent = node;
+      l.position.copyFrom(this.boat.lamp.position);
+      this.rivals.push(node);
+    }
+    const t = this.t;
+    poses.forEach((p, i) => {
+      const n = this.rivals[i];
+      n.position.set(p.x, 0.02 + Math.sin(t * 1.5 + i) * 0.05, p.z);
+      n.rotation.set(Math.sin(t * 1.1 + i) * 0.02, p.heading, Math.sin(t * 1.3 + i * 2) * 0.03);
+    });
+  }
+
   /** Dónde vuelan las gaviotas (centros de los bancos de calamar más fuertes). */
   setGullSpots(spots: { x: number; z: number }[]) {
     this.gullSpots = spots;
@@ -1021,6 +1097,7 @@ export class BoatScene {
    */
   setDusk(k: number) {
     k = Math.round(clamp(k, 0, 1) * 20) / 20;
+    this.lastDusk = k;
     if (k === this.dusk) return;
     this.dusk = k;
     const i = k < 0.5 ? 0 : 1;
@@ -1030,17 +1107,20 @@ export class BoatScene {
     const c = (x: 'haze' | 'zen' | 'sun' | 'hemi' | 'sky' | 'sh' | 'mid' | 'deep') => Color3.Lerp(A[x], B[x], f);
     const n = (x: 'sunI' | 'hemiI' | 'el' | 'fog') => A[x] + (B[x] - A[x]) * f;
     const s = this.scene;
-    const haze = c('haze');
-    const zen = c('zen');
-    const sun = c('sun');
+    // Tormenta: todo hacia un gris plomizo, menos sol y más niebla.
+    const st = this.storm;
+    const grey = (col: Color3, g: number) => Color3.Lerp(col, new Color3(g, g * 1.02, g * 1.08), st * 0.75);
+    const haze = grey(c('haze'), 0.32 * (1 - 0.6 * k));
+    const zen = grey(c('zen'), 0.22 * (1 - 0.6 * k));
+    const sun = c('sun').scale(1 - 0.6 * st);
     s.fogColor.copyFrom(haze);
     s.clearColor.set(haze.r, haze.g, haze.b, 1);
-    s.fogDensity = n('fog');
+    s.fogDensity = n('fog') * (1 + 1.6 * st);
     this.hemi.diffuse = c('hemi');
     this.hemi.intensity = n('hemiI');
     this.sun.diffuse = sun;
     this.sun.specular = sun;
-    this.sun.intensity = n('sunI');
+    this.sun.intensity = n('sunI') * (1 - 0.5 * st);
     const el = (n('el') * Math.PI) / 180;
     const az = (245 * Math.PI) / 180;
     this.sun.direction.set(-Math.cos(el) * Math.sin(az), -Math.sin(el), -Math.cos(el) * Math.cos(az));
@@ -1064,13 +1144,13 @@ export class BoatScene {
     }
     this.sky.updateVerticesData(VertexBuffer.ColorKind, cols);
     const w = this.water;
-    w.setColor3('skyCol', c('sky'));
+    w.setColor3('skyCol', grey(c('sky'), 0.35));
     w.setColor3('sunCol', sun);
     w.setColor3('fogCol', haze);
-    w.setFloat('fogDensity', n('fog'));
+    w.setFloat('fogDensity', n('fog') * (1 + 1.6 * st));
     w.setColor3('shallowCol', c('sh'));
-    w.setColor3('midCol', c('mid'));
-    w.setColor3('deepCol', c('deep'));
+    w.setColor3('midCol', grey(c('mid'), 0.12));
+    w.setColor3('deepCol', grey(c('deep'), 0.07));
     w.setVector3('sunDir', this.sun.direction.scale(-1));
     w.setFloat('nightK', smoothstep(0.5, 1, k));
     this.haloMat.alpha = 0.2 + 0.7 * k;

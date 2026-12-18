@@ -19,6 +19,7 @@ import { MotionInput } from './input/motion';
 import { ReelSpin, SwipeInput } from './input/touch';
 import { FightHud, type FightHudCtx } from './ui/fightHud';
 import type { BoatKit } from './boat/kit';
+import { ensureBoat } from './boat/progress';
 import { SpotPicker } from './ui/spotPicker';
 import { placeInfo, placeSpot, DEFAULT_PLACE, inHarbour, type Place } from './sim/quay';
 import { CoastMap } from './ui/coastMap';
@@ -672,6 +673,17 @@ export class Game {
       flashBite: () => this.hud.flashBite(),
       vibrate: (p) => this.vibrate(p),
       onCatch: (c, done) => this.boatCatch(c, done),
+      boatSave: () => ensureBoat(this.save),
+      coins: () => this.save.doblones,
+      earn: (n, why) => this.earn(n, why),
+      spend: (n) => {
+        if (this.save.doblones < n) return false;
+        this.save.doblones -= n;
+        this.hud.setCoins(this.save.doblones);
+        writeSave(this.save);
+        return true;
+      },
+      persist: () => writeSave(this.save),
     };
   }
 

@@ -1,6 +1,12 @@
 import { BoatScene, type BoatPose, type CamMode } from './scene';
 import { BoatHud } from './hud';
-import { MAP, HARBOUR, coastZ, depthAt, bottomAt, seaDist, makeSchools, attractRoute, type SquidSchool } from './coast';
+import { MAP, HARBOUR, coastZ, depthAt, bottomAt, seaDist, makeSchools, attractRoute, portSpot, inPort, potSpots, type SquidSchool } from './coast';
+import { BoatExtras, type Score } from './extras';
+import { freshBoat, refreshMissions, applyEvent, claimable, missionText, upgradePrice, MAX_SPEED_BY_LEVEL, SONAR_THRESH, LAMP_NIGHT_MUL, COOLER_CAP, COOLER_BONUS, type BoatSave, type OutingEvent, type UpgradeId } from './progress';
+import { makeRivals, stepRivals, occupied, type Rival } from './rivals';
+import { playLamp, playPot, playProp, rollPot } from './minigames';
+import { makeNets, propellerHit, lureHit, Storm } from './incidents';
+import type { TrashId } from '../data/economy';
 import { FishingSession, FIGHT_TUNE, type SimEvent, type Catch } from '../sim/fishing';
 import type { FightHudCtx } from '../ui/fightHud';
 import { CurrySim, type CurryEvent } from './curry';
@@ -19,8 +25,11 @@ const CUE_LETGO = { lo: 0, hi: 0.05 };
 const CUE_REEL = { lo: 0.3, hi: 1.4 };
 /** Velocidades del curry que se pueden elegir (nudos). */
 const CURRY_KN = [1.6, 2.0, 2.3, 2.7, 3.1, 3.5];
-const MAX_SPEED = 12; // m/s (unos 23 nudos: el mapa se cruza en algo más de un minuto)
 const KN = 1.944;
+/** Lo que cuesta cada salida de un imprevisto (doblones). */
+const COST_TOW = 120;
+const COST_DIVER = 60;
+const COST_JIG = 25;
 
 const BOTTOM_NAME: Record<BottomType, () => string> = {
   arena: () => tx('Arena', 'Sand'),
@@ -64,7 +73,7 @@ export class BoatMode {
   private onTap = (e: PointerEvent) => {
     const s = this.session;
     if (this.mode !== 'anchor' || !s || !s.grabbed || s.phase !== 'fishing') return;
-    if ((e.target as HTMLElement).closest('.bm-back, .bm-card')) return;
+    if (this.busy || (e.target as HTMLElement).closest('.bm-back, .bm-card, .bm-tag, .bm-goals, .bm-say, .bm-action, .bm-layer')) return;
     this.doJerk(0.7);
   };
   private schools: SquidSchool[];
@@ -85,6 +94,43 @@ export class BoatMode {
   private bites = 0;
   /** Puntos de la salida en barco (dobletes y tripletes valen más). */
   private points = 0;
+
+  // ----- la salida: encargos, nevera, rivales, nasas, foco, tutorial e imprevistos
+  private extras: BoatExtras | null = null;
+  /** Capa por encima del HUD de la costa (carrete) para modales y minijuegos. */
+  private layer: HTMLDivElement | null = null;
+  private localSave: BoatSave | null = null;
+  /** Calamares en la nevera (se cobran frescos al descargar en puerto). */
+  private cooler = 0;
+  private coolerWarned = false;
+  /** Piezas de la salida para el marcador contra los otros barcos. */
+  private outingN = 0;
+  private rivals: Rival[] = [];
+  private nets = makeNets();
+  private pots = potSpots();
+  private potDone = new Set<number>();
+  private storm = new Storm(this.rng);
+  private flashT = 0;
+  private stormT = 0;
+  /** Foco encendido: segundos que quedan y multiplicador de picadas. */
+  private lampT = 0;
+  private lampMul = 1;
+  private lampUsed = false;
+  /** Minijuego o modal abierto: no se conduce ni se evalúan acciones. */
+  private busy = false;
+  /** Hélice enredada en un trasmallo: el motor no tira. */
+  private stuck = false;
+  /** Segundos sin poder volver a enredarse (para salir de encima de la red). */
+  private netGrace = 0;
+  /** Potera del curry enganchada en un trasmallo: dónde y cuánto queda para darla por perdida. */
+  private snag: { x: number; z: number; t: number } | null = null;
+  private actT = 0;
+  private goalsKey = '';
+  private sonarOn = false;
+  private engT = 0;
+  /** Paso del tutorial del barco (-1 = sin tutorial). */
+  private tut = -1;
+  private tutT = 0;
 
   constructor(canvas: HTMLCanvasElement, opts: { attract: boolean; quality: 'alta' | 'baja' }) {
     this.canvas = canvas;
@@ -112,7 +158,10 @@ export class BoatMode {
       bottom: (x) => bottomAt(this.pose.x - Math.sin(this.pose.heading) * x, this.pose.z - Math.cos(this.pose.heading) * x),
     };
     document.addEventListener('pointerdown', this.onTap, true);
-    if (!opts.attract) this.makeHud();
+    if (!opts.attract) {
+      this.makeHud();
+      this.newOuting();
+    }
   }
 
   /** Carrete, pelea y picada de la costa (ver kit.ts). Sin kit, se usan los controles propios. */
@@ -129,8 +178,404 @@ export class BoatMode {
   private paintHeat() {
     const h = this.hud;
     if (!h) return;
-    const all = this.kit ? this.kit.arcade : true;
+    // La sonda al máximo (astillero) enseña todos los bancos también en Lobo de Mar.
+    const all = (this.kit ? this.kit.arcade : true) || this.save.up.sonda >= 2;
     h.setHeat(this.schools.map((sc, i) => ({ x: sc.x, z: sc.z, r: sc.r, k: all || this.seen.has(i) ? sc.strength / 1.6 : 0 })));
+  }
+
+  // ---------------------------------------------------------------- salida
+
+  /** Progreso del barco (en la partida guardada; sin kit, uno local para el prototipo). */
+  private get save(): BoatSave {
+    return this.kit?.boatSave() ?? (this.localSave ??= freshBoat());
+  }
+
+  private persist() {
+    this.kit?.persist();
+  }
+
+  private maxSpeed() {
+    return MAX_SPEED_BY_LEVEL[this.save.up.motor] * (1 - 0.3 * this.storm.k);
+  }
+
+  private sonarThr() {
+    return SONAR_THRESH[this.save.up.sonda];
+  }
+
+  private coolerCap() {
+    return COOLER_CAP[this.save.up.nevera];
+  }
+
+  /** Lo que multiplica las picadas además del calamar: tormenta, foco y la luz del barco de noche. */
+  private biteMul() {
+    const night = this.duskK() > 0.6 ? LAMP_NIGHT_MUL[this.save.up.luz] : 1;
+    return this.storm.biteMul() * (this.lampT > 0 ? this.lampMul : 1) * night;
+  }
+
+  /** Empieza una salida: a media tarde, nevera vacía, rivales en el puerto y quizá tormenta. */
+  private newOuting() {
+    this.clockMin = 19 * 60;
+    this.cooler = 0;
+    this.coolerWarned = false;
+    this.outingN = 0;
+    this.points = 0;
+    this.catches = [];
+    this.rivals = makeRivals(portSpot(), this.rng);
+    this.potDone.clear();
+    this.storm = new Storm(this.rng);
+    this.bs.setStorm(0);
+    this.hud?.root.classList.remove('bm-rain');
+    this.lampT = 0;
+    this.snag = null;
+    this.stuck = false;
+    refreshMissions(this.save);
+    this.updBadge();
+    this.goalsKey = '';
+  }
+
+  private score(): Score[] {
+    return [{ name: tx('Tú', 'You'), n: this.outingN, me: true }, ...this.rivals.map((r) => ({ name: r.name, n: r.catches }))];
+  }
+
+  private updBadge() {
+    const n = claimable(this.save).length;
+    this.hud?.setBadge(n ? String(n) : '');
+  }
+
+  /** Suma a los encargos y avisa (el Capitán) de los que se acaban de cumplir. */
+  private event(e: OutingEvent) {
+    const b = this.save;
+    const done = applyEvent(b, e);
+    if (done.length) {
+      const m = b.missions[done[0]];
+      this.extras?.sayIt(`${tx('¡Encargo cumplido!', 'Job done!')} <b>${missionText(m)}</b>. ${tx('Se cobra al volver a puerto.', 'Get paid back in port.')}`, { secs: 4.5 });
+      this.kit?.audio.coins();
+      this.kit?.vibrate([20, 40, 20]);
+    }
+    this.persist();
+    this.updBadge();
+    this.goalsKey = '';
+  }
+
+  /** Captura de la salida (no basura): nevera, marcador y encargos. */
+  private onBoatCatch(c: Catch, count: number) {
+    if (c.trash) return this.event({ type: 'trash' });
+    this.outingN += count;
+    const cap = this.coolerCap();
+    this.cooler = Math.min(cap, this.cooler + count);
+    if (this.cooler >= cap && !this.coolerWarned) {
+      this.coolerWarned = true;
+      setTimeout(() => this.extras?.sayIt(tx('La nevera está llena: vuelve a puerto a descargar (o amplíala en el astillero)', 'The cool box is full: head back to port to unload (or upgrade it at the shipyard)'), { secs: 5 }), 2600);
+    }
+    this.event({ type: 'catch', c, count, night: this.duskK() > 0.6 });
+  }
+
+  /** Descargar en puerto: la nevera se paga fresca, se cobran encargos y se ve el marcador. */
+  private unload() {
+    const b = this.save;
+    const lines: { label: string; coins: number }[] = [];
+    if (this.cooler > 0) lines.push({ label: `${tx('Nevera', 'Cool box')}: ${this.cooler} ${tx('frescos', 'fresh')}`, coins: this.cooler * COOLER_BONUS });
+    for (const i of claimable(b)) {
+      lines.push({ label: missionText(b.missions[i]), coins: b.missions[i].reward });
+      b.claimed[i] = true;
+    }
+    if (!lines.length) lines.push({ label: tx('Sin capturas esta vez', 'Nothing this time'), coins: 0 });
+    const total = lines.reduce((a, l) => a + l.coins, 0);
+    if (total > 0) {
+      this.kit?.earn(total, tx('descarga en puerto', 'unloading in port'));
+      this.kit?.audio.coins();
+    }
+    b.outings++;
+    b.bestOuting = Math.max(b.bestOuting, this.outingN);
+    this.persist();
+    this.busy = true;
+    this.extras?.setAction(null);
+    this.extras?.showSummary(lines, this.score(), () => {
+      this.busy = false;
+      this.newOuting();
+      this.extras?.sayIt(tx('Nueva salida. Mira los encargos tocando la hora de arriba', 'New outing. Tap the clock up top to see the jobs'), { secs: 4 });
+    });
+  }
+
+  private openShipyard() {
+    const b = this.save;
+    this.extras?.toggleGoals(false);
+    this.extras?.openShipyard(
+      b,
+      () => this.kit?.coins() ?? 0,
+      (id: UpgradeId) => {
+        const price = upgradePrice(b, id);
+        if (price === null || !this.kit?.spend(price)) return false;
+        b.up[id]++;
+        this.persist();
+        this.kit?.audio.coins();
+        this.paintHeat();
+        return true;
+      },
+    );
+  }
+
+  /** Botón de acción según dónde estás. Se evalúa unas pocas veces por segundo. */
+  private actionStep() {
+    const x = this.extras;
+    if (!x) return;
+    if (this.busy || this.stuck) return x.setAction(null);
+    const p = this.pose;
+    const slow = Math.abs(p.speed) < 1.6;
+    if (this.snag && Math.hypot(this.snag.x - p.x, this.snag.z - p.z) < 14 && slow && this.mode === 'sail')
+      return x.setAction('snag', tx('Soltar la potera', 'Free the jig'), () => this.freeJig(), true);
+    if (this.mode === 'sail' && inPort(p.x, p.z) && Math.abs(p.speed) < 2.5) {
+      if (this.cooler > 0 || claimable(this.save).length) return x.setAction('unload', tx('Descargar en puerto', 'Unload in port'), () => this.unload(), true);
+      return x.setAction('yard', tx('Astillero', 'Shipyard'), () => this.openShipyard());
+    }
+    if (this.mode === 'sail' && slow) {
+      const i = this.pots.findIndex((q, j) => !this.potDone.has(j) && Math.hypot(q.x - p.x, q.z - p.z) < 13);
+      if (i >= 0) return x.setAction(`pot${i}`, tx('Virar la nasa', 'Haul the pot'), () => this.haulPot(i), true);
+    }
+    const s = this.session;
+    if (this.mode === 'anchor' && s && s.phase === 'idle' && !this.lampUsed && this.duskK() > 0.45) {
+      if (this.save.up.luz >= 1) return x.setAction('lamp', tx('Encender el foco', 'Light the lamp'), () => this.lamp(), true);
+    }
+    x.setAction(null);
+  }
+
+  private vib = (p: number | number[]) => this.kit?.vibrate(p);
+
+  /** Virar una nasa: minijuego de ritmo y lo que salga (pulpo, basura, morralla o nada). */
+  private haulPot(i: number) {
+    if (this.busy || !this.layer) return;
+    this.busy = true;
+    this.extras?.setAction(null);
+    this.pose.speed = 0;
+    playPot(this.layer, this.rng, this.vib, (g) => this.kit?.audio.haul(g)).then((won) => {
+      this.busy = false;
+      const h = this.hud;
+      if (!h) return;
+      if (!won) return h.toast(tx('Se te ha escurrido el cabo: la nasa vuelve al fondo. Prueba otra vez', 'The rope slipped: the pot sank again. Try again'), 3);
+      this.potDone.add(i);
+      this.event({ type: 'pot' });
+      const q = this.pots[i];
+      const loot = rollPot(this.rng, this.duskK());
+      const k = this.kit;
+      if (loot.kind === 'octopus') {
+        const c: Catch = { species: 'octopus', weightG: loot.weightG, mantleCm: Math.round(8 + loot.weightG / 160), x: 0, depth: depthAt(q.x, q.z), time: new Date(), method: 'nasa', clean: true, quality: 2 };
+        this.catches.push({ x: q.x, z: q.z });
+        this.onBoatCatch(c, 1);
+        h.toast(tx('¡Un pulpo en la nasa!', 'An octopus in the pot!'), 2);
+        if (k) setTimeout(() => k.onCatch(c, () => {}), 700);
+      } else if (loot.kind === 'trash') {
+        const ids: TrashId[] = ['bota', 'lata', 'botella', 'bolsa', 'neumatico'];
+        const t = ids[Math.floor(this.rng.range(0, ids.length)) % ids.length];
+        const c: Catch = { species: 'loligo', trash: t, weightG: 0, mantleCm: 0, x: 0, depth: depthAt(q.x, q.z), time: new Date(), method: 'nasa' };
+        this.event({ type: 'trash' });
+        h.toast(tx('Basura en la nasa: al contenedor del puerto', 'Junk in the pot: into the harbour bin'), 2.2);
+        if (k) setTimeout(() => k.onCatch(c, () => {}), 700);
+      } else if (loot.kind === 'morralla') {
+        k?.earn(loot.coins, tx('morralla de la nasa', 'pot bycatch'));
+        h.toast(tx('Morralla para la lonja', 'Bycatch for the market'), 2);
+      } else h.toast(tx('La nasa está vacía', 'The pot is empty'), 2);
+    });
+  }
+
+  /** Foco de calamarero: minijuego; según la nota, más picadas un par de minutos. */
+  private lamp() {
+    if (this.busy || !this.layer) return;
+    this.busy = true;
+    this.lampUsed = true;
+    this.extras?.setAction(null);
+    playLamp(this.layer, this.rng, (p) => this.kit?.vibrate(p)).then((sc) => {
+      this.busy = false;
+      this.lampMul = 1 + 0.8 * sc;
+      this.lampT = 120;
+      if (this.session) this.session.arcadeSpawn = true;
+      this.inflT = 0;
+      this.hud?.toast(sc > 0.6 ? tx('¡El banco ha subido a la luz! Baja el montaje', 'The school rose to the light! Drop the rig') : tx('Algo ha subido a la luz', 'Some squid came up to the light'), 2.6);
+    });
+  }
+
+  // ----- imprevistos
+
+  /** Hélice enredada en un trasmallo: rescate (remolque), buzo o limpiarla tú. */
+  private propellerStuck() {
+    this.stuck = true;
+    this.pose.speed = 0;
+    if (this.mode === 'curry') this.stopCurry();
+    this.kit?.audio.lost();
+    this.kit?.vibrate([80, 40, 140]);
+    this.extras?.setAction(null);
+    this.offerProp(tx('Has pasado por encima de un trasmallo pegado a costa y la red se ha liado en la hélice. El motor no tira.', 'You ran over a gill net close to shore and it wrapped around the propeller. The engine is dead.'));
+  }
+
+  private offerProp(text: string) {
+    const coins = this.kit?.coins() ?? 0;
+    this.busy = true;
+    this.extras?.choose(tx('¡Hélice enredada!', 'Propeller fouled!'), text, [
+      {
+        label: `${tx('Llamar a rescate (remolque a puerto)', 'Call for a tow (back to port)')} · ${COST_TOW}`,
+        cb: () => {
+          this.kit?.spend(Math.min(COST_TOW, this.kit.coins()));
+          this.tow();
+        },
+      },
+      {
+        label: `${tx('Que la limpie un buzo', 'Pay a diver to clear it')} · ${COST_DIVER}`,
+        disabled: coins < COST_DIVER,
+        cb: () => {
+          this.kit?.spend(COST_DIVER);
+          this.freeProp(tx('El buzo ha cortado la red: hélice limpia', 'The diver cut the net away: propeller clear'));
+        },
+      },
+      {
+        label: tx('Limpiarla yo (a pulmón)', 'Clear it myself (free dive)'),
+        cls: 'bm-cta',
+        cb: () => {
+          playProp(this.layer!, this.rng, this.vib).then((ok) => {
+            if (ok) {
+              this.freeProp(tx('¡Hélice limpia! Buen trabajo, grumete', 'Propeller clear! Well done, deckhand'));
+              this.event({ type: 'trash' });
+            } else this.offerProp(tx('Te has quedado sin aire y aún quedan hilos. ¿Qué hacemos?', 'You ran out of air and there are strands left. What now?'));
+          });
+        },
+      },
+    ]);
+  }
+
+  private freeProp(msg: string) {
+    this.stuck = false;
+    this.busy = false;
+    this.netGrace = 8;
+    this.extras?.sayIt(msg, { secs: 3.5 });
+  }
+
+  private tow() {
+    const p = this.pose;
+    const port = portSpot();
+    p.x = port.x;
+    p.z = port.z;
+    p.speed = 0;
+    p.heading = 0;
+    this.snapCam = true;
+    this.stuck = false;
+    this.busy = false;
+    this.netGrace = 4;
+    this.extras?.sayIt(tx('Te han remolcado a puerto y la hélice ya está limpia. Ojo con las boyas rojas pegadas a costa', 'You were towed back to port and the propeller is clear. Watch out for the red buoys close to shore'), { secs: 5 });
+  }
+
+  /** Potera del curry en un trasmallo: hay que volver hasta ella a soltarla. */
+  private lureSnagged(x: number, z: number) {
+    this.stopCurry();
+    this.snag = { x, z, t: 60 };
+    this.kit?.audio.snap();
+    this.kit?.vibrate([60, 30, 60]);
+    this.extras?.sayIt(tx('¡La potera se ha enganchado en un trasmallo! Da la vuelta y acércate despacio a la red para soltarla', 'The jig snagged a gill net! Turn back and ease up to the net to free it'), { secs: 6 });
+  }
+
+  private freeJig() {
+    if (!this.snag) return;
+    this.snag = null;
+    this.extras?.setAction(null);
+    if (this.rng.chance(0.65)) {
+      this.kit?.audio.hook();
+      this.hud?.toast(tx('¡Potera recuperada!', 'Jig recovered!'), 2.2);
+    } else this.loseJig();
+  }
+
+  private loseJig() {
+    this.snag = null;
+    this.kit?.spend(Math.min(COST_JIG, this.kit.coins()));
+    this.kit?.audio.lost();
+    this.hud?.toast(tx(`Potera perdida en la red (−${COST_JIG} doblones)`, `Jig lost in the net (−${COST_JIG} coins)`), 3);
+  }
+
+  private stormStep(dt: number) {
+    const p = this.pose;
+    const port = portSpot();
+    const far = Math.hypot(p.x - port.x, p.z - port.z) > 200;
+    const h = this.hud!;
+    for (const e of this.storm.update(dt, far)) {
+      if (e.type === 'warn') {
+        this.kit?.audio.thunder();
+        this.extras?.sayIt(tx('Se está poniendo feo: viene tormenta. Si estás lejos, vuelve a puerto; si no, aguanta y pica menos', 'The weather is turning: a storm is coming. If you are far out, head back to port'), { secs: 6 });
+      } else if (e.type === 'start') {
+        h.root.classList.add('bm-rain');
+        this.kit?.audio.thunder();
+        h.toast(tx('¡Tormenta! El calamar se va al fondo y el barco va peor', 'Storm! Squid go deep and the boat handles worse'), 3);
+      } else if (e.type === 'wave') {
+        this.kit?.audio.wave();
+        this.kit?.vibrate([120, 60, 120]);
+        if (this.cooler > 0 && !inPort(p.x, p.z)) {
+          this.cooler--;
+          h.toast(tx('¡Golpe de mar! Se ha llevado un calamar de la nevera', 'A wave hit! It washed a squid out of the cool box'), 3);
+        } else h.toast(tx('¡Golpe de mar!', 'A big wave!'), 1.6);
+        this.waveKick = 1;
+      } else if (e.type === 'end') {
+        h.root.classList.remove('bm-rain');
+        this.extras?.sayIt(tx('Ha pasado la tormenta. A pescar', 'The storm has passed. Back to fishing'), { secs: 3.5 });
+      }
+    }
+    this.bs.setStorm(this.storm.k);
+    // Relámpagos sueltos mientras dura.
+    if (this.storm.phase === 'storm') {
+      this.flashT -= dt;
+      if (this.flashT <= 0) {
+        this.flashT = this.rng.range(6, 14);
+        h.root.classList.remove('bm-flash');
+        void h.root.offsetWidth;
+        h.root.classList.add('bm-flash');
+        setTimeout(() => this.kit?.audio.thunder(), 500 + this.rng.range(0, 900));
+      }
+    }
+    this.stormT += dt;
+    this.waveKick *= Math.exp(-1.5 * dt);
+  }
+
+  private waveKick = 0;
+
+  /** Balanceo extra por la tormenta y los golpes de mar (solo para pintar). */
+  private stormRoll() {
+    const k = this.storm.k;
+    return Math.sin(this.stormT * 1.6) * 0.07 * k + Math.sin(this.stormT * 2.7) * 0.03 * k + this.waveKick * 0.12 * Math.sin(this.stormT * 6);
+  }
+
+  // ----- tutorial
+
+  private tutorialStep(dt: number) {
+    if (this.tut < 0 || !this.extras || this.busy) return;
+    const x = this.extras;
+    const p = this.pose;
+    this.tutT += dt;
+    const next = (text: string, secs = 999) => {
+      this.tut++;
+      this.tutT = 0;
+      x.sayIt(text, { secs });
+    };
+    switch (this.tut) {
+      case 0:
+        if (this.tutT > 0.8) next(tx('¡A bordo, grumete! Arrastra el dedo por la mitad de abajo para llevar el barco', 'Welcome aboard, deckhand! Drag on the bottom half of the screen to steer'));
+        return;
+      case 1:
+        if (Math.abs(p.speed) > 2) next(tx('Toca el mapa para ampliarlo: las manchas doradas (y las gaviotas) son calamar. Ve hacia una mirando la sonda', 'Tap the map to enlarge it: golden patches (and gulls) mean squid. Head for one watching the sonar'));
+        return;
+      case 2:
+        if (this.schoolAt(p.x, p.z).infl > this.sonarThr()) next(tx('¡La sonda marca calamar! Suelta el mando para parar y pulsa Fondear', 'Squid on the sonar! Let go to stop and tap Anchor'));
+        return;
+      case 3:
+        if (this.mode === 'anchor') next(tx('Baja el montaje de 3 jibioneras al fondo (o mantén Lanzar caña). Da tirones y, cuando toque, toca para clavar', 'Drop the 3-jig rig to the bottom (or hold Cast). Jerk it and tap to strike on a bite'), 14);
+        return;
+      case 4:
+        if (this.tutT > 14 || this.outingN > 0) {
+          next(tx('Toca la hora de arriba: ahí están los encargos del puerto, la nevera y el marcador. Ojo con los trasmallos (rayas rojas) y las tormentas', 'Tap the clock up top for harbour jobs, the cool box and the scoreboard. Beware of gill nets (red lines) and storms'), 8);
+          this.save.intro = true;
+          this.persist();
+          this.tut = -1;
+        }
+        return;
+    }
+  }
+
+  /** Depuración y pruebas: fuerza una tormenta pronto. */
+  debugStorm() {
+    this.storm.soon(1);
   }
 
   // ---------------------------------------------------------------- API
@@ -158,8 +603,12 @@ export class BoatMode {
     document.removeEventListener('pointerdown', this.onTap, true);
     this.ro.disconnect();
     this.io?.disconnect();
+    this.kit?.audio.engine(0);
     this.hud?.dispose();
     this.hud = null;
+    this.layer?.remove();
+    this.layer = null;
+    this.extras = null;
     this.bs.dispose();
   }
 
@@ -171,13 +620,24 @@ export class BoatMode {
       this.liftAnchor();
       this.stopCurry();
       this.hud?.setVisible(false);
+      this.extras?.hideSay();
+      this.extras?.toggleGoals(false);
+      if (this.layer) this.layer.innerHTML = '';
+      this.busy = false;
+      this.stuck = false;
+      this.kit?.audio.engine(0);
+      this.bs.setStorm(0);
       this.placeOnRoute();
     } else {
       this.makeHud();
       this.hud!.setVisible(true);
       this.pose.speed = 0;
-      // Cada salida empieza a media tarde.
-      this.clockMin = 19 * 60;
+      // Cada salida empieza a media tarde (y con nevera vacía, rivales y encargos del día).
+      this.newOuting();
+      if (this.kit && !this.save.intro) {
+        this.tut = 0;
+        this.tutT = 0;
+      }
     }
     this.snapCam = true;
   }
@@ -206,6 +666,15 @@ export class BoatMode {
     };
     h.setKit(!!this.kit);
     h.setMode('sail');
+    const layer = document.createElement('div');
+    layer.className = 'bm-hud bm-layer';
+    document.body.appendChild(layer);
+    this.layer = layer;
+    this.extras = new BoatExtras(h.root, layer);
+    h.onTag = () => {
+      this.extras?.toggleGoals();
+      this.goalsKey = '';
+    };
     this.paintHeat();
   }
 
@@ -254,7 +723,10 @@ export class BoatMode {
     this.step(dt);
     this.bs.setTroll(this.mode === 'curry' && this.curry.phase !== 'off' ? (this.curry.phase === 'fight' ? this.curry.X : this.curry.L) : 0);
     const cam: CamMode = this.attract ? 'attract' : this.mode === 'anchor' ? 'anchor' : 'sail';
+    const sr = this.attract ? 0 : this.stormRoll();
+    this.pose.roll += sr;
     this.bs.update(dt, this.pose, cam, this.snapCam);
+    this.pose.roll -= sr;
     this.snapCam = false;
     this.bs.scene.render();
   }
@@ -288,8 +760,13 @@ export class BoatMode {
         .slice(0, 3);
       this.bs.setGullSpots(near);
     }
+    if (!this.attract) this.outingStep(dt);
     if (this.attract) this.autopilot(dt);
-    else if (this.mode === 'sail') this.drive(dt);
+    else if (this.stuck || this.busy) {
+      p.speed *= Math.exp(-3 * dt);
+      p.roll *= Math.exp(-3 * dt);
+      if (this.mode === 'anchor') this.fishStep(dt);
+    } else if (this.mode === 'sail') this.drive(dt);
     else if (this.mode === 'curry') {
       this.drive(dt, CURRY_KN[this.curryKn] / KN);
       this.curryStep(dt);
@@ -299,6 +776,53 @@ export class BoatMode {
     }
     this.integrate(dt);
     if (!this.attract && this.hud) this.hudStep(dt);
+  }
+
+  /** Todo lo de la salida que no es navegar ni pescar: rivales, tormenta, imprevistos, encargos. */
+  private outingStep(dt: number) {
+    const p = this.pose;
+    this.extras?.tick(dt);
+    // Rivales: no van al banco donde estás fondeado.
+    let taken = -1;
+    if (this.mode === 'anchor') {
+      const sc = this.schoolAt(this.anchorAt.x, this.anchorAt.z);
+      if (sc.nearest && sc.infl > 0.3) taken = this.schools.indexOf(sc.nearest);
+    }
+    stepRivals(this.rivals, this.schools, dt, this.rng, this.duskK(), taken);
+    this.bs.setRivals(this.rivals);
+    this.stormStep(dt);
+    if (this.lampT > 0) this.lampT -= dt;
+    this.netGrace = Math.max(0, this.netGrace - dt);
+    // La hélice (popa) pasando por encima de un trasmallo con poco fondo.
+    if (!this.stuck && !this.busy && this.netGrace <= 0 && (this.mode === 'sail' || this.mode === 'curry')) {
+      const sx = p.x - Math.sin(p.heading) * 3;
+      const sz = p.z - Math.cos(p.heading) * 3;
+      if (propellerHit(this.nets, sx, sz, Math.abs(p.speed))) this.propellerStuck();
+    }
+    if (this.snag) {
+      this.snag.t -= dt;
+      if (this.snag.t <= 0) this.loseJig();
+    }
+    // Motor: más ronco y más alto cuanto más rápido.
+    this.engT -= dt;
+    if (this.engT <= 0) {
+      this.engT = 0.1;
+      const on = (this.mode === 'sail' || this.mode === 'curry') && !this.stuck;
+      this.kit?.audio.engine(on ? 0.12 + 0.88 * Math.min(1, Math.abs(p.speed) / this.maxSpeed()) : 0);
+    }
+    this.actT -= dt;
+    if (this.actT <= 0) {
+      this.actT = 0.25;
+      this.actionStep();
+      if (this.extras?.goalsOpen) {
+        const key = `${this.cooler}|${this.outingN}|${this.rivals.map((r) => r.catches).join(',')}|${this.save.prog.join(',')}|${this.save.claimed.join(',')}|${inPort(p.x, p.z)}`;
+        if (key !== this.goalsKey) {
+          this.goalsKey = key;
+          this.extras.paintGoals(this.save, { n: this.cooler, cap: this.coolerCap() }, this.score(), inPort(p.x, p.z), () => this.openShipyard());
+        }
+      }
+    }
+    this.tutorialStep(dt);
   }
 
   /**
@@ -333,7 +857,7 @@ export class BoatMode {
       p.roll = p.roll + (clamp(-turn / dt / 1.3, -1, 1) * 0.08 - p.roll) * Math.min(1, dt * 3);
       // Si hay que girar mucho, se frena un poco (no se acelera de lado).
       const align = Math.max(0.15, Math.cos(diff));
-      const target = MAX_SPEED * m * align;
+      const target = this.maxSpeed() * m * align;
       const a = target > p.speed ? 3.4 : 4;
       p.speed += clamp(target - p.speed, -a * dt, a * dt);
     } else {
@@ -405,7 +929,15 @@ export class BoatMode {
     if (this.pingT <= 0) {
       this.pingT = this.mode === 'anchor' ? 0.25 : clamp(0.9 / (Math.abs(p.speed) + 1.5), 0.08, 0.4);
       const sc = this.schoolAt(p.x, p.z);
-      if (sc.infl > 0.25 && sc.nearest) {
+      const thr = this.sonarThr();
+      const on = sc.infl > thr;
+      // Ping (sonido y vibración corta) al entrar en calamar.
+      if (on && !this.sonarOn && this.mode === 'sail') {
+        this.kit?.audio.tap();
+        this.kit?.vibrate(12);
+      }
+      this.sonarOn = on;
+      if (on && sc.nearest) {
         const i = this.schools.indexOf(sc.nearest);
         if (!this.seen.has(i)) {
           this.seen.add(i);
@@ -418,15 +950,20 @@ export class BoatMode {
         depth,
         bottom,
         fish,
-        squid: sc.infl > 0.25 && sc.nearest ? { level: sc.nearest.level, strength: Math.min(1, sc.infl) } : null,
+        squid: on && sc.nearest ? { level: sc.nearest.level, strength: Math.min(1, sc.infl) } : null,
         jig,
       });
+      h.sonar.draw();
     }
-    h.sonar.draw();
     this.mapT -= dt;
     if (this.mapT <= 0) {
       this.mapT = 0.15;
-      h.drawMap(p.x, p.z, p.heading, this.catches);
+      h.drawMap(p.x, p.z, p.heading, this.catches, {
+        rivals: this.rivals,
+        nets: this.nets,
+        pots: this.pots.map((q, i) => ({ x: q.x, z: q.z, done: this.potDone.has(i) })),
+        port: portSpot(),
+      });
     }
     if (this.mode === 'sail') {
       const slow = Math.abs(p.speed) < 0.6;
@@ -436,7 +973,9 @@ export class BoatMode {
       const sd = seaDist(p.x, p.z);
       h.setCurryable(Math.abs(p.speed) < 3 && depth >= 2.5 && sd < 140);
       const sc = this.schoolAt(p.x, p.z);
-      if (sc.infl > 0.25) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
+      if (this.stuck) h.setHint(null);
+      else if (this.snag) h.setHint(tx(`Vuelve a la red a soltar la potera (${Math.ceil(this.snag.t)} s)`, `Go back to the net to free the jig (${Math.ceil(this.snag.t)} s)`));
+      else if (sc.infl > this.sonarThr()) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
       else if (slow && !okDepth) h.setHint(tx('Muy poco fondo para fondear', 'Too shallow to anchor'));
       else if (Math.abs(p.speed) > 0.3 || !slow) h.setHint(null);
       else h.setHint(tx('Ve a las zonas doradas del mapa (o donde vuelan las gaviotas) y mira la sonda; o pesca al curry pegado a costa', 'Head for the golden patches on the map (or where the gulls circle) and watch the sonar; or troll close to the shore'));
@@ -497,16 +1036,24 @@ export class BoatMode {
     // Cuantos más calamares haya bajo el barco (según la sonda), más picadas.
     let infl = 0;
     for (const sc of this.schools) infl += sc.strength * Math.exp(-((Math.hypot(sc.x - ax, sc.z - az) / sc.r) ** 2));
-    s.spotBonus = 0.35 + 1.4 * infl;
+    if (occupied(this.rivals, ax, az)) infl *= 0.6;
+    s.spotBonus = (0.35 + 1.4 * infl) * this.biteMul();
     // Mismo modo que en costa (Arcade o Lobo de Mar). El calamar «regalado» de Arcade, solo si hay calamar debajo.
     const arcade = this.kit ? this.kit.arcade : true;
     s.arcade = arcade;
     s.arcadeSpawn = infl > 0.3;
     s.assist = arcade ? 1 : 0.35;
     s.bossChance = 0;
-    // Montaje de barco: 3 jibioneras y un plomo al final.
+    // Montaje de barco: 3 jibioneras y un plomo al final. Pegado al fondo, a veces entra sepia o pulpo.
     s.rigJigs = 3;
     s.sinkMul = 2.6;
+    s.benthic = 0.12;
+    this.lampUsed = false;
+    this.lampT = 0;
+    // Ceremonia del ancla: cadena, chapuzón y un par de vibraciones.
+    this.kit?.audio.creak();
+    setTimeout(() => this.kit?.audio.splash(), 350);
+    this.kit?.vibrate([30, 60, 30]);
     this.session = s;
     this.casts = 0;
     this.bites = 0;
@@ -568,6 +1115,7 @@ export class BoatMode {
     if (!s || s.phase !== 'idle') return;
     s.rigJigs = 1;
     s.sinkMul = 1;
+    s.benthic = 0.05;
     if (s.doCast(power)) {
       this.casts++;
       this.kit?.audio.cast?.();
@@ -591,6 +1139,7 @@ export class BoatMode {
     if (!s || s.phase !== 'idle') return;
     s.rigJigs = 3;
     s.sinkMul = 2.6;
+    s.benthic = 0.12;
     if (s.dropRig()) {
       this.casts++;
       this.kit?.audio.splash();
@@ -608,6 +1157,7 @@ export class BoatMode {
 
   private startCurry() {
     if (this.mode !== 'sail' || !this.hud) return;
+    if (this.snag) return this.hud.toast(tx('Antes recupera la potera enganchada en la red', 'First free the jig snagged in the net'), 2.4);
     this.mode = 'curry';
     this.curryKn = 2;
     this.curry.arcade = this.kit ? this.kit.arcade : true;
@@ -634,7 +1184,7 @@ export class BoatMode {
     const d = depthAt(lx, lz);
     // Pegado a costa: lo mejor entre 10 y 70 m de la orilla, y con 3 a 18 m de fondo.
     const coast = smooth(4, 14, sd) * (1 - smooth(70, 140, sd)) * smooth(2, 4, d) * (1 - smooth(18, 28, d));
-    return (0.02 + 0.07 * Math.min(1.6, sc.infl)) * coast;
+    return (0.02 + 0.07 * Math.min(1.6, sc.infl)) * coast * this.biteMul();
   }
 
   private curryStep(dt: number) {
@@ -647,6 +1197,14 @@ export class BoatMode {
     const L0 = c.L;
     const ev = c.update(dt, { boatSpeed: Math.max(0, this.pose.speed), biteRate: this.curryBiteRate() });
     for (const e of ev) this.onCurryEvent(e);
+    // Con fondo, la potera puede engancharse en un trasmallo calado más afuera.
+    if (c.phase === 'trolling' && this.netGrace <= 0) {
+      const p = this.pose;
+      const back = c.L * 0.95;
+      const lx = p.x - Math.sin(p.heading) * back;
+      const lz = p.z - Math.cos(p.heading) * back;
+      if (lureHit(this.nets, lx, lz)) return this.lureSnagged(lx, lz);
+    }
     const lineV = (L0 - c.L) / Math.max(1e-3, dt);
     // Chicharra de los dedos: un clic por cada palmo de hilo que corre al refilar.
     if (c.phase === 'fight' && lineV < -0.2 && this.kit) {
@@ -724,6 +1282,7 @@ export class BoatMode {
         if (k) {
           T(`+${pts} ${tx('puntos', 'points')} · ${tx('total', 'total')} ${this.points}`, `+${pts} points · total ${this.points}`, 2.2);
           const cat: Catch = { species: 'loligo', weightG: e.weightG, mantleCm: e.mantleCm, x: this.curry.L, depth: 0, time: new Date(), method: 'curry', clean: true, quality: 2 };
+          this.onBoatCatch(cat, 1);
           setTimeout(() => k.onCatch(cat, () => {}), 900);
           return;
         }
@@ -757,9 +1316,13 @@ export class BoatMode {
     this.inflT -= dt;
     if (this.inflT <= 0) {
       this.inflT = 0.5;
-      const infl = this.jigInfl();
-      s.spotBonus = 0.35 + 1.4 * infl;
-      s.arcadeSpawn = infl > 0.3;
+      let infl = this.jigInfl();
+      // Un rival fondeado en el mismo banco se lleva parte del calamar.
+      if (occupied(this.rivals, this.anchorAt.x, this.anchorAt.z)) infl *= 0.6;
+      s.spotBonus = (0.35 + 1.4 * infl) * this.biteMul();
+      s.arcadeSpawn = infl > 0.3 || this.lampT > 0;
+      // De noche, en un banco muy fuerte, puede subir el Kraken.
+      s.bossChance = this.duskK() > 0.6 && infl > 1 ? 0.05 : 0;
       this.lastInfl = infl;
     }
     // Sin calamar: el Capitán avisa de que hay que moverse (y de dónde mirar).
@@ -843,6 +1406,8 @@ export class BoatMode {
       case 'hooked':
         k?.audio.hook();
         if (e.trash) return T('Algo pesa...', 'Something heavy...');
+        if (e.species === 'octopus') return T('¡Un pulpo agarrado al fondo! Tira sin parar', 'An octopus clinging to the bottom! Keep pulling', 2.4);
+        if (e.species === 'sepia') return T('¡Sepia! Pegada al fondo', 'Cuttlefish! Right off the bottom', 2.2);
         if ((e.count ?? 1) >= 3) return T('¡¡TRIPLETE!! Uno en cada jibionera', 'TRIPLE! One on every jig', 2.4);
         if ((e.count ?? 1) === 2) return T('¡DOBLETE! Dos calamares a la vez', 'DOUBLE! Two squid at once', 2.4);
         return T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
@@ -885,6 +1450,7 @@ export class BoatMode {
         if (k) {
           // Misma ficha que en costa (Soltar, Lonja, Cocina) y al cuaderno con su método.
           c.method = this.session && this.session.rigJigs > 1 ? 'fondo' : 'lance';
+          this.onBoatCatch(c, n);
           if (pts) T(`+${pts} ${tx('puntos', 'points')}${n > 1 ? ` (×${n})` : ''} · ${tx('total', 'total')} ${this.points}`, `+${pts} points${n > 1 ? ` (×${n})` : ''} · total ${this.points}`, 2.2);
           setTimeout(() => k.onCatch(c, () => this.session?.finishCatch()), 900);
           return;

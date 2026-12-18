@@ -145,3 +145,27 @@ function safeZ(x: number, off: number): number {
   if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 30) z = ISLAND.z - ISLAND.r - 35;
   return z;
 }
+
+/** Amarre del puerto: de aquí sale cada salida y aquí se descarga la nevera. */
+export function portSpot(): { x: number; z: number } {
+  return { x: HARBOUR.x - 6, z: coastZ(HARBOUR.x) + 70 };
+}
+
+/** ¿Estás en el puerto (cerca del amarre)? */
+export function inPort(x: number, z: number): boolean {
+  const p = portSpot();
+  return Math.hypot(x - p.x, z - p.z) < 45;
+}
+
+/** Nasas caladas (boyas naranjas) por la costa: piedra y bajos, donde entra el pulpo. */
+export function potSpots(): { x: number; z: number }[] {
+  const raw = [
+    { x: 80, z: 70 },
+    { x: -210, z: 40 },
+    { x: 260, z: 120 },
+    { x: -120, z: coastZ(-120) + 38 },
+    { x: 140, z: coastZ(140) + 34 },
+    { x: -320, z: coastZ(-320) + 40 },
+  ];
+  return raw.filter((p) => depthAt(p.x, p.z) >= 3 && p.x > MAP.x0 + 30 && p.x < MAP.x1 - 30);
+}

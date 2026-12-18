@@ -45,7 +45,7 @@ export interface Catch {
   method?: CatchMethod;
 }
 
-export type CatchMethod = 'costa' | 'fondo' | 'lance' | 'curry';
+export type CatchMethod = 'costa' | 'fondo' | 'lance' | 'curry' | 'nasa';
 
 export interface Mark {
   x: number;
@@ -61,7 +61,7 @@ export type SimEvent =
   | { type: 'jerk'; strength: number; effective: number }
   | { type: 'slackJerk' }
   | { type: 'bite'; weightG: number }
-  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean; count?: number }
+  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean; count?: number; species?: SpeciesId }
   | { type: 'bossInk' }
   | { type: 'trashLost' }
   | { type: 'missed' }
@@ -352,6 +352,11 @@ export class FishingSession {
   private freeSpool = false;
   /** Probabilidad de que lo que se clave sea un calamar gigante (jefe). */
   bossChance = 0.035;
+  /**
+   * Barco a fondo: con la jibionera pegada al fondo, a veces lo que entra es una sepia (arena,
+   * posidonia) o un pulpo (piedra). Probabilidad por picada; null = nunca (costa).
+   */
+  benthic: number | null = null;
   private arcadeSpawned = false;
   /** Arcade: si aparece el calamar «regalado» en cada lance (en barco, solo si hay calamar debajo). */
   arcadeSpawn = true;
@@ -673,6 +678,14 @@ export class FishingSession {
         this.extraHooked.push(Math.round(clamp(sq.weightG * this.rng.range(0.6, 1.3), 60, 1400)));
       }
     }
+    // Junto al fondo, en barco: sepia en arena o pradera, pulpo en piedra.
+    if (!boss && this.benthic && !sq.tutorial && this.jig.y > this.spot.depth(this.jig.x) - 1.3 && this.rng.chance(this.benthic)) {
+      const rock = this.spot.bottom(this.jig.x) === 'roca';
+      sq.species = rock ? 'octopus' : 'sepia';
+      sq.weightG = Math.round(rock ? this.rng.range(600, 2800) : this.rng.range(250, 1500));
+      W = sq.weightG / 1000;
+      this.extraHooked = [];
+    }
     if (boss) {
       sq.weightG = Math.round(this.rng.range(2600, 3900));
       W = sq.weightG / 1000;
@@ -696,7 +709,7 @@ export class FishingSession {
     this.phase = 'fight';
     // En Arcade no hay que tocar el freno: se ajusta solo a lo que aguanta este calamar.
     if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(tearLimit * 0.75, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
-    this.emit({ type: 'hooked', auto, boss, count: 1 + this.extraHooked.length });
+    this.emit({ type: 'hooked', auto, boss, count: 1 + this.extraHooked.length, species: sq.species });
     if (strike === 'perfect') this.emit({ type: 'perfect', combo: 1, strike: true });
     // Al notar el anzuelo, lo primero que hace SIEMPRE es una arrancada (avisada).
     this.nextFightState(f, this.tune);

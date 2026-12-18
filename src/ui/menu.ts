@@ -436,6 +436,7 @@ const HOW: Record<CatchMethod, string> = {
   fondo: tx('Barco · a fondo', 'Boat · bottom rig'),
   lance: tx('Barco · lance', 'Boat · casting'),
   curry: tx('Barco · al curry', 'Boat · trolling'),
+  nasa: tx('Barco · nasa', 'Boat · pot'),
 };
 
 /** Ficha de la captura con tres destinos: vive en ./catchCard (WP3). */

@@ -23,6 +23,14 @@ const REGRIP_MS = 380;
 const BACK_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12H5M11 5.5L4.5 12l6.5 6.5"/></svg>';
 
+/** Cosas extra que se pintan en el mapa (rivales, redes, nasas y el puerto). */
+export interface MapExtras {
+  rivals: { x: number; z: number }[];
+  nets: { ax: number; az: number; bx: number; bz: number }[];
+  pots: { x: number; z: number; done: boolean }[];
+  port: { x: number; z: number } | null;
+}
+
 /** Interfaz del modo barco: botón de volver, mapa, sonda, joystick y controles de pesca. */
 export class BoatHud {
   readonly root: HTMLDivElement;
@@ -46,10 +54,14 @@ export class BoatHud {
   onCurryStop: (() => void) | null = null;
   onCurryLand: (() => void) | null = null;
   onCurrySpeed: ((d: number) => void) | null = null;
+  /** Tocar la etiqueta de la hora abre el panel de la salida (encargos, nevera, marcador). */
+  onTag: (() => void) | null = null;
   mode: HudMode = 'sail';
 
   private depthEl: HTMLElement;
   private tagEl: HTMLElement;
+  private badgeEl: HTMLElement;
+  private badgeTxt = '';
   private clockTxt = '';
   private speedEl: HTMLElement;
   private bottomEl: HTMLElement;
@@ -105,7 +117,11 @@ export class BoatHud {
     back.title = tx('Volver', 'Back');
     back.setAttribute('aria-label', back.title);
     back.addEventListener('click', () => this.onBack?.());
-    this.tagEl = el('div', 'bm-tag', root, tx('Barco', 'Boat'));
+    const tag = el('button', 'bm-tag', root);
+    this.tagEl = el('span', '', tag, tx('Barco', 'Boat'));
+    this.badgeEl = el('i', 'bm-badge bm-hidden', tag);
+    tag.title = tx('Encargos y marcador', 'Jobs and scoreboard');
+    tag.addEventListener('click', () => this.onTag?.());
 
     // Mapa pequeño de la costa.
     const map = el('div', 'bm-panel bm-map', root);
@@ -459,6 +475,14 @@ export class BoatHud {
     this.tagEl.textContent = t;
   }
 
+  /** Insignia en la etiqueta: encargos hechos por cobrar (vacío la quita). */
+  setBadge(t: string) {
+    if (t === this.badgeTxt) return;
+    this.badgeTxt = t;
+    this.badgeEl.textContent = t;
+    this.badgeEl.classList.toggle('bm-hidden', !t);
+  }
+
   setAnchorable(on: boolean) {
     this.anchorBtn.classList.toggle('bm-off', !on);
   }
@@ -612,7 +636,7 @@ export class BoatHud {
     this.heat = cv;
   }
 
-  drawMap(x: number, z: number, heading: number, marks: { x: number; z: number }[]) {
+  drawMap(x: number, z: number, heading: number, marks: { x: number; z: number }[], more?: MapExtras) {
     const ctx = (this.mapCtx ??= this.mapCv.getContext('2d')!);
     const W = this.mapCv.width;
     const H = this.mapCv.height;
@@ -633,6 +657,53 @@ export class BoatHud {
       ctx.arc(px(m.x), pz(m.z), 2.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+    if (more) {
+      // Trasmallos: raya roja discontinua entre sus dos boyas.
+      ctx.save();
+      ctx.strokeStyle = '#ff5a4a';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 2]);
+      for (const n of more.nets) {
+        ctx.beginPath();
+        ctx.moveTo(px(n.ax), pz(n.az));
+        ctx.lineTo(px(n.bx), pz(n.bz));
+        ctx.stroke();
+      }
+      ctx.restore();
+      // Nasas: cuadradito amarillo (gris si ya se ha virado).
+      for (const q of more.pots) {
+        ctx.fillStyle = q.done ? '#7d8a93' : '#ffd84a';
+        ctx.fillRect(px(q.x) - 2.5, pz(q.z) - 2.5, 5, 5);
+        ctx.strokeRect(px(q.x) - 2.5, pz(q.z) - 2.5, 5, 5);
+      }
+      // Puerto: ancla dorada (un círculo con P).
+      if (more.port) {
+        const cx = px(more.port.x);
+        const cy = pz(more.port.z);
+        ctx.fillStyle = '#0b1c2b';
+        ctx.strokeStyle = '#ffd56a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffd56a';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('P', cx, cy + 0.5);
+      }
+      // Los otros calamareros: puntos azules.
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#0b1c2b';
+      for (const r of more.rivals) {
+        ctx.fillStyle = '#5fb8ff';
+        ctx.beginPath();
+        ctx.arc(px(r.x), pz(r.z), 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
     ctx.save();
     ctx.translate(px(x), pz(z));

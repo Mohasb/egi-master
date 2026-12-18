@@ -1,3 +1,4 @@
+import type { BoatSave } from './boat/progress';
 import { SAVE_KEY } from './config/game';
 import type { Catch } from './sim/fishing';
 import type { StarliteColor } from './data/tackle';
@@ -60,6 +61,8 @@ export interface SaveData {
   records?: Records;
   /** Avisos de una sola vez (invitación del Capitán a Lobo de Mar). */
   flags?: { proInvite?: boolean };
+  /** Barco: mejoras del astillero, encargos del puerto y tutorial (src/boat/progress.ts). */
+  boat?: BoatSave;
   /** Cuándo se guardó por última vez (ms). Sirve para decidir entre la partida local y la de la nube. */
   savedAt?: number;
 }

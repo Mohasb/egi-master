@@ -419,4 +419,63 @@ export class GameAudio {
       b.stop(at + 0.03);
     }
   }
+
+  // ---------------------------------------------------------------- barco
+
+  private eng: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode } | null = null;
+
+  /** Motor del barco: un ronroneo grave que sube de tono y volumen con la velocidad (0..1). 0 lo apaga. */
+  engine(k: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.eng) {
+      if (k <= 0.01) return;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      const o2 = ctx.createOscillator();
+      o2.type = 'square';
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 220;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      o.connect(f);
+      o2.connect(f);
+      f.connect(g).connect(this.sfxBus);
+      o.start();
+      o2.start();
+      this.eng = { o, o2, f, g };
+    }
+    const t = ctx.currentTime;
+    const e = this.eng;
+    const kk = Math.max(0, Math.min(1, k));
+    e.o.frequency.setTargetAtTime(38 + 42 * kk, t, 0.2);
+    e.o2.frequency.setTargetAtTime(19 + 21 * kk, t, 0.2);
+    e.f.frequency.setTargetAtTime(160 + 380 * kk, t, 0.2);
+    e.g.gain.setTargetAtTime(kk > 0.01 ? 0.025 + 0.06 * kk : 0, t, 0.25);
+  }
+
+  /** Trueno lejano (tormenta). */
+  thunder() {
+    this.burst(2.4, 380, 0.5, 'lowpass', 60);
+    setTimeout(() => this.burst(1.6, 220, 0.35, 'lowpass', 50), 260);
+  }
+
+  /** Golpe de mar contra el casco. */
+  wave() {
+    this.burst(1.1, 900, 0.45, 'lowpass', 120);
+  }
+
+  /** Cuerda de la nasa al virar (acierto) o resbalón (fallo). */
+  haul(good: boolean) {
+    if (good) this.tone(180, 0.18, 0.12, 'triangle', 120);
+    else this.burst(0.25, 600, 0.15, 'bandpass', 200);
+  }
+
+  /** Monedas al cobrar en puerto. */
+  coins() {
+    this.tone(1320, 0.12, 0.08, 'triangle');
+    setTimeout(() => this.tone(1760, 0.16, 0.08, 'triangle'), 90);
+  }
+
 }

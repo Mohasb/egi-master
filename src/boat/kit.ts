@@ -2,6 +2,7 @@ import type { ReelSpin } from '../input/touch';
 import type { FightHud } from '../ui/fightHud';
 import type { GameAudio } from '../audio/audio';
 import type { Catch } from '../sim/fishing';
+import type { BoatSave } from './progress';
 
 /**
  * Piezas de la pesca desde costa que reutiliza el barco, para que la picada y la pelea sean
@@ -22,4 +23,14 @@ export interface BoatKit {
    * el cuaderno con su método. En doblete o triplete los demás van directos a la lonja.
    */
   onCatch(c: Catch, done: () => void): void;
+  /** Progreso del barco (astillero, encargos, tutorial) dentro de la partida guardada. */
+  boatSave(): BoatSave;
+  /** Doblones del jugador. */
+  coins(): number;
+  /** Cobra (con aviso) y guarda. */
+  earn(n: number, why: string): void;
+  /** Paga si llega; devuelve si se ha pagado. */
+  spend(n: number): boolean;
+  /** Guarda la partida. */
+  persist(): void;
 }
