@@ -85,7 +85,7 @@ async function startFishing() {
 
 /** Menú principal (el «puerto»): reputación y doblones arriba, elegir costa o barco y ¡A Pescar! */
 let homeMode: 'costa' | 'barco' = 'costa';
-function showHome() {
+function showHome(first = false) {
   refreshHomeStats();
   showScreen('home');
   const scr = $('home');
@@ -93,7 +93,14 @@ function showHome() {
   void scr.offsetWidth;
   scr.classList.add('enter');
   boatTo('home');
-  captainSay(greeting(), 5200, 900);
+  captainSay(
+    first
+      ? tx('¡Arrr, grumete! ¿Cómo quieres pescar? Elige <b>Costa</b> o <b>Barco</b> y dale a ¡A Pescar!: te enseño sobre la marcha.', 'Arrr, deckhand! How do you want to fish? Pick <b>Shore</b> or <b>Boat</b> and hit Fish!: I will teach you as we go.')
+      : greeting(),
+    first ? 9000 : 5200,
+    900,
+  );
+  if (first) document.querySelector('.hb-modes')?.classList.add('hb-pick');
 }
 
 function refreshHomeStats() {
@@ -213,9 +220,8 @@ function showSetup() {
     save.onboarded = true;
     writeSave(save);
     game?.refreshSettings();
-    // La primera vez, directo al tutorial; si no, al menú principal.
-    if (!save.tutorialDone) void startFishing();
-    else showHome();
+    // Primero se elige costa o barco en el puerto; cada estilo tiene su tutorial al entrar la primera vez.
+    showHome(true);
   };
   showScreen('setup');
 }
@@ -223,8 +229,7 @@ function showSetup() {
 /** Tras «¡A Pescar!»: bienvenida la primera vez, tutorial si falta, o el menú principal. */
 function enterGame() {
   if (!save.onboarded) showSetup();
-  else if (!save.tutorialDone) void startFishing();
-  else showHome();
+  else showHome(!save.tutorialDone && !save.boat?.intro);
 }
 
 // ---- Pantalla de entrada: el logo en grande mientras carga, con los consejos del capitán y lo que se
@@ -413,6 +418,7 @@ $('btnGo').addEventListener('click', () => {
 // Puerto: tocar una forma de pesca la elige; ¡A Pescar! sale con la elegida.
 document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
   b.addEventListener('click', () => {
+    document.querySelector('.hb-modes')?.classList.remove('hb-pick');
     if (b.dataset.mode === homeMode) return $('hbPlay').click();
     setHomeMode(b.dataset.mode as 'costa' | 'barco');
   }),

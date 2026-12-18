@@ -684,6 +684,7 @@ export class Game {
         return true;
       },
       persist: () => writeSave(this.save),
+      reputation: (delta, why) => this.applyRep({ delta, reason: why }),
     };
   }
 

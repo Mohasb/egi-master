@@ -226,6 +226,7 @@ export class BoatMode {
     this.bs.setStorm(0);
     this.hud?.root.classList.remove('bm-rain');
     this.lampT = 0;
+    this.bumps = 0;
     this.snag = null;
     this.stuck = false;
     refreshMissions(this.save);
@@ -899,6 +900,71 @@ export class BoatMode {
     p.x = clamp(nx, MAP.x0 + 25, MAP.x1 - 25);
     p.z = clamp(nz, MAP.z0 + 25, MAP.z1 - 25);
     if (p.speed < 0) p.speed = Math.min(0, p.speed + 1.5 * dt);
+    if (!this.attract) this.collide(dt);
+  }
+
+  private bumpCd = 0;
+  private bumps = 0;
+
+  /**
+   * Los barcos no se atraviesan: si te acercas demasiado a un rival, los cascos se empujan. Si vas
+   * rápido es un choque: golpe, vibración, el rival se lleva un empujón y baja tu reputación (en el
+   * puerto todo se sabe).
+   */
+  private collide(dt: number) {
+    this.bumpCd = Math.max(0, this.bumpCd - dt);
+    const p = this.pose;
+    const R = 7.5; // suma de los dos «radios» de casco
+    for (const r of this.rivals) {
+      const dx = p.x - r.x;
+      const dz = p.z - r.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= R || d < 1e-3) continue;
+      const nx = dx / d;
+      const nz = dz / d;
+      // Velocidad con la que se cierra la distancia (la tuya hacia él más la suya hacia ti).
+      const vx = Math.sin(p.heading) * p.speed - Math.sin(r.heading) * r.speed;
+      const vz = Math.cos(p.heading) * p.speed - Math.cos(r.heading) * r.speed;
+      const closing = -(vx * nx + vz * nz);
+      // Separar: cada uno la mitad (fondeado, el rival casi no se mueve).
+      const push = R - d;
+      const share = r.state === 'anchor' ? 0.85 : 0.5;
+      p.x += nx * push * share;
+      p.z += nz * push * share;
+      r.x -= nx * push * (1 - share);
+      r.z -= nz * push * (1 - share);
+      if (closing > 0.4) {
+        p.speed = -Math.min(2.5, closing * 0.4);
+        p.roll += clamp(closing * 0.04, 0, 0.25) * (Math.random() < 0.5 ? -1 : 1);
+        this.waveKick = Math.max(this.waveKick, clamp(closing / 8, 0.2, 1));
+      }
+      // Solo cuenta como culpa tuya si eres tú quien va hacia él.
+      const mine = -(Math.sin(p.heading) * p.speed * nx + Math.cos(p.heading) * p.speed * nz);
+      if (closing > 1.6 && mine > 1.2 && this.bumpCd <= 0) this.crash(r, closing);
+    }
+  }
+
+  private crash(r: Rival, v: number) {
+    this.bumpCd = 3;
+    this.bumps++;
+    const k = clamp(v / 10, 0.3, 1);
+    this.kit?.audio.bump(k);
+    this.kit?.vibrate([90, 40, 160]);
+    // El rival se aparta del susto (y se apunta el agravio).
+    r.speed = 0;
+    if (r.state === 'anchor') r.stay = Math.max(r.stay, 20);
+    const loss = Math.round(2 + 6 * k);
+    const lines = [
+      tx(`¡${r.name} te está mentando a toda tu familia por la radio!`, `${r.name} is cursing your whole family over the radio!`),
+      tx(`¡Arrr! ¡Que esto no son los autos de choque, grumete!`, `Arrr! This is not the bumper cars, deckhand!`),
+      tx(`${r.name} dice que te va a pintar la cara en la lonja. Literalmente.`, `${r.name} says your face is going on a poster at the fish market. Literally.`),
+      tx(`Eso ha sonado caro. Mañana todo el puerto lo sabrá.`, `That sounded expensive. By tomorrow the whole harbour will know.`),
+      tx(`¡Has espantado a todos los calamares en cinco millas!`, `You scared off every squid within five miles!`),
+    ];
+    const line = this.bumps >= 3 ? tx('Tercer choque. Ya te llaman «el Torpedo» en el bar del puerto.', 'Third crash. They call you "the Torpedo" at the harbour bar now.') : lines[Math.floor(Math.random() * lines.length)];
+    this.extras?.sayIt(`<b>¡PUM!</b> ${line} <em>−${loss} ${tx('reputación', 'reputation')}</em>`, { secs: 4.5 });
+    this.hud?.toast(tx(`¡Choque con ${r.name}! −${loss} reputación`, `Crashed into ${r.name}! −${loss} reputation`), 2.6);
+    this.kit?.reputation(-loss, tx(`choque con ${r.name}`, `crash with ${r.name}`));
   }
 
   /** Lo que hay debajo del barco ahora mismo (para la sonda y para pescar). */

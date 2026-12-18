@@ -908,3 +908,17 @@
     animation: none;
   }
 }
+
+/* Primera vez: las dos formas de pesca laten para que se vea que hay que elegir. */
+.hb-modes.hb-pick .hb-mode {
+  animation: hb-pick 1.1s ease-in-out infinite alternate;
+}
+.hb-modes.hb-pick .hb-mode + .hb-mode {
+  animation-delay: 0.55s;
+}
+@keyframes hb-pick {
+  to {
+    transform: scale(1.05);
+    box-shadow: 0 0 0 3px #ffd56a, 0 0 22px rgba(255, 200, 90, 0.7);
+  }
+}

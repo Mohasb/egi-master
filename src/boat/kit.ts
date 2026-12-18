@@ -33,4 +33,6 @@ export interface BoatKit {
   spend(n: number): boolean;
   /** Guarda la partida. */
   persist(): void;
+  /** Sube o baja la reputación (choques, buenas prácticas...) con aviso. */
+  reputation(delta: number, why: string): void;
 }

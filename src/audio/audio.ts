@@ -461,6 +461,13 @@ export class GameAudio {
     setTimeout(() => this.burst(1.6, 220, 0.35, 'lowpass', 50), 260);
   }
 
+  /** Choque de cascos: golpe sordo de madera y un crujido. */
+  bump(k = 1) {
+    this.burst(0.35, 260, 0.55 * k, 'lowpass', 70);
+    this.tone(90, 0.3, 0.25 * k, 'triangle', 45);
+    setTimeout(() => this.burst(0.5, 1400, 0.12 * k, 'bandpass', 500), 90);
+  }
+
   /** Golpe de mar contra el casco. */
   wave() {
     this.burst(1.1, 900, 0.45, 'lowpass', 120);
