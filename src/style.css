@@ -2332,12 +2332,6 @@ body.with-brake {
   stroke: rgba(255, 255, 255, 0.18);
   stroke-width: 0.5;
 }
-.cm-route {
-  fill: none;
-  stroke: rgba(140, 200, 255, 0.45);
-  stroke-width: 0.6;
-  stroke-dasharray: 1.6 1.6;
-}
 .cm-pier {
   fill: none;
   stroke: #b9b2a5;
@@ -2382,9 +2376,6 @@ body.with-brake {
 .cm-spot.playa .cm-dot {
   fill: #f3dca0;
 }
-.cm-spot.soon {
-  opacity: 0.72;
-}
 .cm-spot.here .cm-dot {
   stroke: #4fd1a5;
   stroke-width: 1;
@@ -2417,16 +2408,6 @@ body.with-brake {
   paint-order: stroke;
   stroke: rgba(5, 12, 20, 0.9);
   stroke-width: 0.8;
-}
-.cm-soon rect {
-  fill: #8cc8ff;
-}
-.cm-soon text {
-  fill: #0a1724;
-  font-size: 2.2px;
-  font-weight: 900;
-  text-anchor: middle;
-  letter-spacing: 0.1px;
 }
 .cm-tag {
   display: inline-block;
@@ -3323,20 +3304,6 @@ body.on-start #scene {
   font-weight: 700;
   color: #9fc1d4;
 }
-.hb-flag {
-  position: absolute;
-  top: -8px;
-  right: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.55rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #2a1606;
-  background: var(--amber);
-  border: 2px solid var(--ink);
-}
 .hb-play {
   position: relative;
   width: min(320px, 86%);
@@ -3904,11 +3871,6 @@ body.on-start #scene {
   color: #1a0d00;
   background: linear-gradient(180deg, #ffc94d, #ff8a3d);
 }
-.hb-side-btn em.beta {
-  color: #04210f;
-  background: #6fe0a0;
-}
-
 /* Portada: vídeos de demostración encima de la imagen fija; aparecen al empezar a reproducirse. */
 .sx-vid {
   position: absolute;

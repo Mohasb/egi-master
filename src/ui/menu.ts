@@ -5,18 +5,20 @@ import { tx, LOCALE, LANG } from '../i18n';
 import { SPECIES } from '../data/species';
 import type { SaveData } from '../save';
 import type { Catch, CatchMethod } from '../sim/fishing';
-import { GAME } from '../config/game';
+import { GAME, versionLabel } from '../config/game';
 import { egiSvg } from './egiArt';
 import { speciesArt, trashArt } from './art';
-import { CAPTAIN, COIN, ICON, PEARL } from './icons';
+import { CAPTAIN, COIN, ICON } from './icons';
 import { installState, promptInstall } from './install';
-import { PEARL_PACKS } from '../data/features';
 import '../styles/menu.css';
 import { TRASH, jigKey, ownedKeys, parseKey, priceFor, repDiscount } from '../data/economy';
 import { MODE_NAME, recipeBookHtml } from './catchCard';
 import type { SpeciesId } from '../data/species';
 import { TRASH_JOKE } from './fx/quips';
 import { burst as fxBurst, centerOf as fxCenter, hideQuip as fxHideQuip } from './fx/epic';
+import { delegateShare, shareChip } from '../share';
+import { catchShareSpec } from '../share/catch';
+import { profile } from '../cloud/account';
 
 const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
@@ -54,6 +56,8 @@ export class Menu {
   private shopColor: Record<string, number> = {};
   /** Abierto desde el menú principal (no hay partida detrás). */
   private fromHome = false;
+  /** Quita los oyentes de compartir del cuaderno anterior. */
+  private unshare?: () => void;
 
   constructor(private a: MenuActions) {
     this.panel.classList.add('gmenu');
@@ -241,11 +245,7 @@ export class Menu {
             })
             .join('')}</div>`,
         )
-        .join('')}
-      <h3>${tx('Tienda de perlas', 'Pearl shop')}<span class="soon-tag">${tx('Próximamente', 'Coming soon')}</span></h3>
-      <p class="legal">${tx('Las <b>perlas</b> serán la moneda especial: ropa para tu pescador, colores de starlite y pases de temporada. Nada que dé ventaja al pescar y sin anuncios que molesten.', '<b>Pearls</b> will be the special currency: clothes for your angler, starlite colours and season passes. Nothing that gives an edge when fishing, and no annoying ads.')}</p>
-      <div class="pearls" aria-hidden="true">${PEARL_PACKS.map((p, i) => `<div class="pearl">${p.tag ? `<em>${tx(p.tag[0], p.tag[1])}</em>` : ''}<span class="pl-ic">${PEARL.repeat(i + 1)}</span><b>${p.n.toLocaleString(LOCALE)}</b><small>${p.price}</small></div>`).join('')}</div>
-      <ul class="pearl-perks"><li>${tx('Pase de temporada con premios cada semana', 'Season pass with weekly rewards')}</li><li>${tx('Sin anuncios para siempre', 'No ads, forever')}</li></ul>`;
+        .join('')}`;
     body.querySelectorAll<HTMLButtonElement>('[data-shopcolor]').forEach((b) =>
       b.addEventListener('click', () => {
         const { jigId, colorIdx } = parseKey(b.dataset.shopcolor!);
@@ -329,14 +329,12 @@ export class Menu {
         })()}
         <div class="opt-row"><span class="opt-ic">${ICON.cloud}${tx('Cuenta y nube', 'Account and cloud')}</span><button class="install-btn" id="btnAccount">${tx('Tu cuenta', 'Your account')}</button></div>
         <p class="opt-help">${tx('Entra con Google o con tu email para guardar la partida en la nube. La misma cuenta vale para Pocopescas.', 'Sign in with Google or your email to save your game in the cloud. The same account works in Pocopescas.')}</p>
-        <label class="sw-row off"><span class="opt-ic">${ICON.bell}${tx('Notificaciones', 'Notifications')}<span class="soon-tag">${tx('Pronto', 'Soon')}</span></span><button class="switch" disabled aria-pressed="false"><i></i></button></label>
-        <p class="opt-help">${tx('Avisos de torneos, retos nuevos y cuando entran los calamares en tu zona.', 'Alerts for tourneys, new challenges and when squid are biting in your area.')}</p>
       </section>
       <section class="opt-card">
         <h3>${tx("Ayuda", "Help")}</h3>
         <button id="btnTut" class="small ghost wide">${tx("Repetir el tutorial", "Replay the tutorial")}</button>
       </section>
-      <p class="legal">${GAME.name} v${GAME.version}</p>`;
+      <p class="legal opt-ver">${GAME.name} ${versionLabel()}</p>`;
 
     body.querySelectorAll<HTMLElement>('[data-seg]').forEach((g) =>
       g.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
@@ -384,11 +382,13 @@ export class Menu {
     body.querySelector('#btnTut')!.addEventListener('click', () => (this.close(), this.a.onRestartTutorial()));
   }
 
-  /** Especies que vendrán (sepia y pulpo): lámina en negro con «Próximamente». */
+  /** Sepia y pulpo aún sin pescar: lámina en negro con la pista de dónde salen (en barco, a fondo). */
   private nextPlates() {
-    const ids: SpeciesId[] = ['sepia', 'octopus'];
+    const got = new Set(this.a.save.catches.map((c) => c.species));
+    const ids = (['sepia', 'octopus'] as SpeciesId[]).filter((id) => !got.has(id));
+    if (!ids.length) return '';
     return `<h3>${tx('Por descubrir', 'Yet to discover')}</h3><div class="plates next">${ids
-      .map((id) => `<div class="plate locked">${speciesArt(id)}<b>${SPECIES[id].common}</b><i>${SPECIES[id].latin}</i><small>${tx('Playa Larga · a fondo', 'Playa Larga · bottom fishing')}</small><span class="soon-tag">${tx('Pronto', 'Soon')}</span></div>`)
+      .map((id) => `<div class="plate locked">${speciesArt(id)}<b>${SPECIES[id].common}</b><i>${SPECIES[id].latin}</i><small>${tx('En barco · pegado al fondo', 'By boat · right on the bottom')}</small></div>`)
       .join('')}</div>`;
   }
 
@@ -419,7 +419,7 @@ export class Menu {
         .map(([id, list]) => {
           const sp = SPECIES[id];
           const top = list.reduce((a, b) => (b.weightG > a.weightG ? b : a));
-          return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · ${tx('récord', 'record')} ${top.weightG} g</small></div>`;
+          return `<div class="plate">${speciesArt(id)}<b>${sp.common}</b><i>${sp.latin}</i><small>${list.length} · ${tx('récord', 'record')} ${top.weightG} g</small>${shareChip('shrec', id, tx('Compartir récord', 'Share record'))}</div>`;
         })
         .join('')}</div>
       ${recipeBookHtml(sv)}
@@ -427,8 +427,22 @@ export class Menu {
       <div class="log">${[...c]
         .reverse()
         .slice(0, 60)
-        .map((x) => `<div><b>${SPECIES[x.species].common}</b> <span class="log-how ${x.method ?? 'costa'}">${HOW[x.method ?? 'costa']}</span>${(x as { mode?: string }).mode === 'realista' ? ` <span class="ck-seal mode">${MODE_NAME.realista} ${tx('×1,5', '×1.5')}</span>` : ''} · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>`)
+        .map((x) => `<div>${shareChip('shlog', String(c.indexOf(x)))}<b>${SPECIES[x.species].common}</b> <span class="log-how ${x.method ?? 'costa'}">${HOW[x.method ?? 'costa']}</span>${(x as { mode?: string }).mode === 'realista' ? ` <span class="ck-seal mode">${MODE_NAME.realista} ${tx('×1,5', '×1.5')}</span>` : ''} · ${x.weightG} g · ${x.x.toFixed(0)} m / ${x.depth.toFixed(1)} m · ${new Date(x.time).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${x.spot ? ` · ${x.spot}` : ''}</div>`)
         .join('')}</div>`;
+    // Compartir una captura del cuaderno o el récord de una especie (tarjeta con imagen).
+    this.unshare?.();
+    this.unshare = delegateShare(body, 'shlog', (k) => {
+      const x = c[Number(k)];
+      return x ? catchShareSpec(x, { record: x === by.get(x.species)?.reduce((a, b) => (b.weightG > a.weightG ? b : a)) && by.get(x.species)!.length > 1, username: profile()?.username }) : null;
+    });
+    const unrec = delegateShare(body, 'shrec', (id) => {
+      const list = by.get(id as SpeciesId);
+      if (!list) return null;
+      const top = list.reduce((a, b) => (b.weightG > a.weightG ? b : a));
+      return catchShareSpec(top, { record: true, username: profile()?.username });
+    });
+    const un1 = this.unshare;
+    this.unshare = () => (un1(), unrec());
   }
 }
 

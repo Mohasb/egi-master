@@ -175,7 +175,6 @@ export function openArcadeGame(id: L.ArcadeId, o: ArcadeOptions) {
     panel.className = 'arc-panel';
     panel.innerHTML = `
       <div class="arc-card">
-        <span class="arc-dev">${tx('En desarrollo', 'In development')}</span>
         <h2>${info.name}</h2>
         <div class="arc-cap"><span class="arc-capface">${CAPTAIN}</span><p><b>${captainName()}</b>${info.how}</p></div>
         <div class="arc-meta"><span>${tx('Récord', 'Best')} <b>${best ? fmt(best) : '—'}</b></span><span>${tx('Hasta', 'Up to')} <b class="arc-coinv">${COIN}${L.MAX_COINS}</b></span></div>

@@ -1,0 +1,441 @@
+/* ================================================ Tripulación (src/crew)
+   Mismo lenguaje que el resto de #feat: contorno #05070d, ámbar, paneles azul noche. */
+
+/* burbuja de no leídos en la pestaña del puerto */
+.hb-crewdot {
+  position: absolute;
+  top: 1px;
+  left: calc(50% + 6px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  font-style: normal;
+  line-height: 14px;
+  text-align: center;
+  color: #fff;
+  background: #ff4d4d;
+  border: 2px solid #05070d;
+  animation: ftPing 1.8s ease-in-out infinite;
+}
+.hb-crewdot.hidden {
+  display: none;
+}
+/* burbuja en las pestañas de la pantalla */
+#feat .ft-tabs button {
+  position: relative;
+}
+.cw-tabdot {
+  position: absolute;
+  z-index: 2;
+  top: -7px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  font-style: normal;
+  line-height: 13px;
+  color: #fff;
+  background: #ff4d4d;
+  border: 2px solid #05070d;
+}
+.cw-tabdot[hidden] {
+  display: none;
+}
+
+.cw {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cw-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cw-busy button {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* aviso corto */
+.cw-toast {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #12301f;
+  background: #8ff0b8;
+  border: 2px solid #05070d;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.cw-toast.bad {
+  color: #fff;
+  background: #c8372d;
+}
+.cw-toast[hidden] {
+  display: none;
+}
+
+/* bandera */
+.cw-flag {
+  display: block;
+}
+.ft-row .cw-flag {
+  flex: none;
+  width: 36px;
+  height: 30px;
+}
+.ft-clanflag:has(.cw-flag) {
+  padding: 5px;
+}
+.ft-clanflag .cw-flag {
+  width: 100%;
+  height: 100%;
+}
+
+/* sin sesión */
+.cw-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+.cw-heroflag {
+  align-self: center;
+  width: 110px;
+  height: 92px;
+  animation: hbBob 3.2s ease-in-out infinite;
+}
+.cw-heroflag svg {
+  width: 100%;
+  height: 100%;
+}
+.cw-feats {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cw-feats li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #eef4f7;
+}
+.cw-feats svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--amber);
+}
+
+.cw-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.cw-empty p {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #cfe0ea;
+}
+
+/* formularios */
+.cw-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9fc1d4;
+}
+.cw input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px; /* sin zoom al enfocar en iPhone */
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fff;
+  background: rgba(5, 7, 13, 0.55);
+  border: 2px solid #05070d;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cw input:focus {
+  border-color: var(--amber);
+}
+.cw input::placeholder {
+  color: #6f8796;
+}
+.cw-row2 {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.cw-row2 .cw-lab {
+  flex: 1;
+  min-width: 0;
+}
+.cw-row2 > .ft-btn {
+  flex: none;
+  height: 42px;
+}
+.cw-search {
+  display: flex;
+  gap: 8px;
+}
+.cw-search .ft-btn {
+  flex: none;
+}
+.cw-create {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cw-flagprev {
+  align-self: center;
+  width: 108px;
+  height: 90px;
+}
+.cw-flagprev svg {
+  width: 100%;
+  height: 100%;
+}
+.cw-sws {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+}
+.cw-sw {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: var(--c) !important;
+  border: 2.5px solid #05070d !important;
+  box-shadow: 0 2px 0 #05070d;
+}
+.cw-sw.on {
+  outline: 3px solid var(--amber);
+  outline-offset: 1px;
+}
+.cw-embs {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 5px;
+}
+.cw-emb {
+  aspect-ratio: 1;
+  padding: 5px !important;
+  border-radius: 10px !important;
+  background: linear-gradient(180deg, #2a5a80, #133049) !important;
+  border: 2px solid #05070d !important;
+}
+.cw-emb svg {
+  width: 100%;
+  height: 100%;
+}
+.cw-emb.on {
+  background: linear-gradient(180deg, #ffd56a, #f0a02a) !important;
+}
+.cw-seg button {
+  flex: 1;
+  padding: 6px !important;
+  border-radius: 9px !important;
+  font-size: 0.76rem !important;
+  font-weight: 900;
+  color: #9fc1d4 !important;
+  background: none !important;
+  border: 0 !important;
+}
+.cw-seg button.on {
+  color: #2a1606 !important;
+  background: var(--amber) !important;
+}
+
+/* invitación */
+.cw-invite {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber), 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.cw-invite p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #cfe0ea;
+}
+.cw-invite p b {
+  color: #ffe08a;
+}
+
+/* mi tripulación */
+.cw-code .cw-codet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.cw-code b {
+  font-size: 1.15rem;
+}
+.cw-role {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-style: normal;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 2px;
+  color: #2a1606;
+  background: var(--amber);
+  border: 1.5px solid #05070d;
+}
+.cw-you {
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 800;
+  color: #ffe08a;
+}
+.cw-live {
+  color: #5dff8a;
+  font-weight: 800;
+}
+.cw-acts {
+  display: flex;
+  gap: 14px;
+  margin-top: 3px;
+}
+.cw-link {
+  padding: 0 !important;
+  font-size: 0.72rem !important;
+  font-weight: 900;
+  color: #7fd1ff !important;
+  background: none !important;
+  border: 0 !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cw-link.red {
+  color: #ff8a7a !important;
+}
+.cw-leave {
+  margin-top: 6px;
+  color: #ffb3a8 !important;
+}
+.ft-btn.cw-red {
+  background: linear-gradient(180deg, #e0574a, #a8261c) !important;
+}
+.cw-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 900;
+  color: #cfe0ea;
+  background: rgba(5, 7, 13, 0.45);
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+}
+.cw-best {
+  color: #ffe2a6 !important;
+}
+.cw-btns {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* chat */
+.cw-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 120px;
+}
+.cw-msg.cont {
+  margin-top: -3px;
+}
+.cw-avsp {
+  flex: none;
+  width: 36px;
+}
+.cw-msg .ft-bub p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cw-send {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+  margin: 0 -4px;
+  padding: 8px 4px 6px;
+  background: linear-gradient(180deg, rgba(5, 9, 15, 0), rgba(5, 9, 15, 0.94) 35%);
+}
+.cw-send .ft-btn {
+  flex: none;
+  width: 46px;
+}
+
+/* confirmación */
+.cw-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(3, 8, 14, 0.7);
+}
+.cw-dialog {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  text-align: center;
+  background: linear-gradient(180deg, #1a3a55, #0e2335);
+  border: 3px solid #05070d;
+  box-shadow: 0 0 0 2px var(--amber), 0 8px 0 rgba(0, 0, 0, 0.5);
+}
+.cw-dialog p {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #eef4f7;
+}
+.cw-dialog p b {
+  color: #ffe08a;
+}
+.cw-dialog .ft-2btn {
+  width: 100%;
+}

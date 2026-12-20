@@ -14,8 +14,6 @@ export interface CoastSpot {
   desc: string;
   /** Puesto donde se pesca (solo cala y punta; el puerto tiene su propia vista con 31 puestos). */
   place?: Place;
-  /** Aún no se puede pescar aquí. */
-  soon?: boolean;
   /** Modalidad de barco. */
   boat?: string;
 }
@@ -49,44 +47,5 @@ export const COAST_SPOTS: CoastSpot[] = [
     my: 74,
     place: punta,
     desc: tx('Punta expuesta con mucho fondo y corriente. Calamares más grandes, pero el viento y las olas mandan.', 'Exposed point with deep water and current. Bigger squid, but wind and waves are in charge.'),
-  },
-  {
-    id: 'playa-larga',
-    name: tx('Playa Larga', 'Long Beach'),
-    kind: 'playa',
-    mx: 8,
-    my: 112,
-    soon: true,
-    desc: tx('Pesca desde la arena, de noche y con el agua en calma.', 'Fishing from the sand, at night with calm water.'),
-  },
-  {
-    id: 'bajo-faro',
-    name: tx('Bajo del Faro', 'Lighthouse Shoal'),
-    kind: 'barco',
-    mx: 56,
-    my: 40,
-    soon: true,
-    boat: tx('Pesca a fondo', 'Bottom fishing'),
-    desc: tx('En barca, fondeado sobre el bajo: a fondo con jibionera pesada, calamar grande y sepia.', 'By boat, anchored over the shoal: bottom fishing with a heavy jig, big squid and cuttlefish.'),
-  },
-  {
-    id: 'ruta-curri',
-    name: tx('Ruta del curri', 'Trolling route'),
-    kind: 'barco',
-    mx: 26,
-    my: 50,
-    soon: true,
-    boat: tx('Al curri', 'Trolling'),
-    desc: tx('En barca, navegando despacio a lo largo de la costa con la jibionera al curri.', 'By boat, sailing slowly along the coast trolling the jig.'),
-  },
-  {
-    id: 'fondeadero',
-    name: tx('Fondeadero de la bahía', 'Bay anchorage'),
-    kind: 'barco',
-    mx: 82,
-    my: 22,
-    soon: true,
-    boat: tx('Con volantín', 'Handline'),
-    desc: tx('En barca de noche, con volantín y luz: como se ha hecho siempre.', 'By boat at night, with a handline and a lamp: the traditional way.'),
   },
 ];

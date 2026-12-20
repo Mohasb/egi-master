@@ -1,22 +1,29 @@
 /**
- * Pantallas de vista previa de lo que viene (Tripulación, Torneos, Retos, Arcade, Mi zona, Perfil,
- * Buzón). Se ven como pantallas del juego terminado, con contenido de ejemplo atenuado y el sello
- * «Próximamente». El perfil sí enseña datos reales (reputación, doblones, capturas).
+ * Pantallas del puerto a pantalla entera (#feat): Tripulación, Torneos, Retos, Arcade, Mi zona,
+ * Perfil y Buzón. Cabecera común (volver, título, doblones) y el cuerpo de cada una.
  */
 import '../styles/features.css';
 import { tx, LOCALE } from '../i18n';
 import { GAME } from '../config/game';
-import { CAPTAIN, COIN, ICON, moonIcon } from './icons';
+import { CAPTAIN, COIN, ICON } from './icons';
 import type { SaveData } from '../save';
 import { SPECIES } from '../data/species';
 import * as D from '../data/features';
-// Retos del día, Logros y Personalizar: versiones iniciales funcionales.
+// Retos del día, Logros y Personalizar.
 import { startTracker } from '../features/tracker';
-import { achievementsHtml, bindDaily, bindProfile, customizeHtml, dailyHtml, devTitle, lookBust } from '../features/view';
-// Mi zona: tiempo real de la costa del jugador (versión inicial).
+// Torneos: semanal online y contra bots (src/tourney).
+import { startTourney } from '../tourney/run';
+import { bindTourney, tourneyHtml, TOURNEY_TABS } from '../tourney/view';
+import { achievementsHtml, bindDaily, bindProfile, customizeHtml, dailyHtml, featTitle, lookBust } from '../features/view';
+// Buzón: cartas del Capitán y regalo de bienvenida.
+import { MAIL, bindMail, giftClaimed, mailHtml } from '../features/mail';
+// Mi zona: tiempo real de la costa del jugador.
 import { mountZone } from '../zone/view';
-// Arcade: minijuegos jugables (versión inicial).
+// Arcade: minijuegos.
 import { openArcadeGame, bestScore, PLAYABLE, type ArcadeId } from '../arcade';
+// Tripulación: clanes, amigos, ranking y chat (Supabase).
+import { mountCrew, type CrewSub } from '../crew/view';
+import { initCrewLive } from '../crew/live';
 
 export type FeatId = 'crew' | 'tourney' | 'daily' | 'arcade' | 'zone' | 'profile' | 'mail';
 type MenuTab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
@@ -31,30 +38,11 @@ export interface FeatOptions {
 const t = (p: D.Bi) => tx(p[0], p[1]);
 const MAIL_KEY = 'egging-game.mail.seen';
 const captainName = () => tx(GAME.mentorName, GAME.mentorName.replace('Capitán', 'Captain'));
-const coinN = (n: number) => `<span class="ft-coin">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
-const SOON_TXT = () => tx('Próximamente', 'Coming soon');
 
 /** El capitán explica qué será la pantalla. */
 const capSay = (html: string) => `<div class="ft-cap"><div class="ft-capface">${CAPTAIN}</div><div class="ft-say"><b>${captainName()}</b><p>${html}</p></div></div>`;
-/** Contenido de ejemplo, atenuado y con el sello encima. */
-const soon = (inner: string, cls = '') =>
-  `<section class="ft-prev ${cls}"><span class="ft-stamp">${SOON_TXT()}<small>${tx('vista previa', 'preview')}</small></span><div class="ft-demo" aria-hidden="true" inert>${inner}</div></section>`;
-const secTitle = (icon: string, label: string, badge = true) => `<h3 class="ft-h3"><span class="ft-h3ic">${icon}</span>${label}${badge ? `<em class="ft-badge">${SOON_TXT()}</em>` : ''}</h3>`;
-const avatar = (name: string, c: string, dot?: string) => `<span class="ft-av" style="--c:${c}">${name.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '').slice(0, 1).toUpperCase()}${dot ? `<i class="ft-dot ${dot}"></i>` : ''}</span>`;
-const flagSvg = (a: string, b: string, c = '#e8eef2') =>
-  `<svg class="ft-flag" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 2v27" stroke="#05070d" stroke-width="2.4" stroke-linecap="round"/><path d="M4 3h31l-5 7 5 7H4z" fill="${a}" stroke="#05070d" stroke-width="2" stroke-linejoin="round"/><path d="M4 8.5h28.5" stroke="${b}" stroke-width="3"/><circle cx="15" cy="10" r="3.4" fill="${c}" stroke="#05070d" stroke-width="1.4"/></svg>`;
 const bar = (p: number) => `<span class="ft-bar"><i style="width:${Math.round(Math.min(1, p) * 100)}%"></i></span>`;
 
-/** Luna: fase real (0 nueva, 0.5 llena) a partir de una luna nueva de referencia. */
-const SYN = 29.530588853;
-const REF_NEW = Date.UTC(2000, 0, 6, 18, 14);
-const moonPhase = (ms: number) => ((((ms - REF_NEW) / 86400000) % SYN) + SYN) % SYN / SYN;
-function nextFullMoon(from = Date.now()): number {
-  const ph = moonPhase(from);
-  const days = ((0.5 - ph + 1) % 1) * SYN;
-  return from + (days < 0.3 ? days + SYN : days) * 86400000;
-}
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const pad = (n: number) => String(n).padStart(2, '0');
 function countdown(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -86,7 +74,6 @@ function miniArt(id: D.MiniGame['id']) {
     ink: `${squid(88, 40, 180)}<path d="M20 22c8-10 22-6 24 4 10-2 14 10 6 16 6 8-4 18-14 12-6 8-20 4-20-6-10-2-10-16 4-26z" fill="#0b0f18" stroke="#05070d" stroke-width="2"/><circle cx="58" cy="20" r="3.5" fill="#0b0f18"/><circle cx="62" cy="54" r="2.6" fill="#0b0f18"/><circle cx="50" cy="12" r="2" fill="#0b0f18"/><path d="M30 34l3 3M38 30l-2 4" stroke="#55606e" stroke-width="2" stroke-linecap="round"/>`,
     runner: `<path d="M0 62h120v8H0z" fill="#c9a46a"/><path d="M8 62l8-16 10 6 6 10z" fill="#6b6f76" stroke="#05070d" stroke-width="2" stroke-linejoin="round"/><path d="M86 62l7-22 8 8 9 14z" fill="#7a7f86" stroke="#05070d" stroke-width="2" stroke-linejoin="round"/><path d="M58 62c-2-10 4-16 0-26M64 62c2-8-2-14 2-22M52 62c0-6-4-10-2-16" stroke="#3fa35a" stroke-width="3" fill="none" stroke-linecap="round"/>${squid(36, 28, 0, 0.9)}<path d="M8 28h10M4 34h12M10 22h6" stroke="#bfe8f5" stroke-width="2" stroke-linecap="round"/>`,
     reflex: `<circle cx="60" cy="35" r="24" fill="#f4ecd2" stroke="#05070d" stroke-width="2.5"/><circle cx="60" cy="35" r="15" fill="#e86a5a" stroke="#05070d" stroke-width="2"/><circle cx="60" cy="35" r="6" fill="#f4ecd2" stroke="#05070d" stroke-width="2"/><path d="M60 35L60 14" stroke="#05070d" stroke-width="3" stroke-linecap="round"/><path d="M60 11a24 24 0 0 1 22 14" stroke="#f2b33d" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M14 20l10 10M106 20l-10 10M14 50l10-10M106 50l-10-10" stroke="#ffe08a" stroke-width="3" stroke-linecap="round"/>`,
-    duel: `<path d="M10 66L46 14M110 66L74 14" stroke="#3a2a22" stroke-width="4" stroke-linecap="round"/><path d="M46 14q4 20 2 36M74 14q-4 20-2 36" stroke="#e8eef2" stroke-width="1.4" fill="none"/><circle cx="48" cy="52" r="3" fill="#5dff8a"/><circle cx="72" cy="52" r="3" fill="#ff5a5a"/><g transform="translate(60 38)"><circle r="13" fill="#f2b33d" stroke="#05070d" stroke-width="2.5"/><text y="5" text-anchor="middle" font-size="13" font-weight="900" fill="#2a1606" font-family="Nunito, system-ui, sans-serif">VS</text></g>`,
     clean: `<path d="M0 60c20-6 40 2 60-2s40-6 60 0v12H0z" fill="#c9a46a"/><g transform="rotate(-25 34 42)"><rect x="26" y="30" width="14" height="26" rx="4" fill="#7fc8a9" stroke="#05070d" stroke-width="2" opacity="0.95"/><rect x="30" y="24" width="6" height="8" fill="#7fc8a9" stroke="#05070d" stroke-width="2"/></g><rect x="66" y="44" width="16" height="14" rx="2" fill="#d4d8dc" stroke="#05070d" stroke-width="2"/><path d="M66 49h16" stroke="#e86a5a" stroke-width="3"/><path d="M90 20l6 30M86 34h14" stroke="#e8eef2" stroke-width="1.2" opacity="0.8"/><path d="M92 16v8" stroke="#05070d" stroke-width="2"/><path d="M88 20q4 8 8 0" stroke="#e8eef2" stroke-width="2" fill="none"/>`,
   };
   return `<svg viewBox="0 0 120 70" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${sea}${body[id]}</svg>`;
@@ -108,6 +95,8 @@ export class Features {
     });
     this.refreshMailDot();
     startTracker(o.save);
+    initCrewLive(o.save);
+    startTourney(o.save);
   }
 
   get isOpen() {
@@ -141,7 +130,7 @@ export class Features {
     this.el.classList.remove('hidden');
     if (id === 'mail') {
       try {
-        localStorage.setItem(MAIL_KEY, String(D.MAIL.length));
+        localStorage.setItem(MAIL_KEY, String(MAIL.length));
       } catch {
         /* sin almacenamiento */
       }
@@ -175,6 +164,21 @@ export class Features {
 
   /** Retos y Perfil: botones de reclamar y colores del pescador (src/features/view.ts). */
   private bindLive(body: HTMLElement) {
+    if (this.cur === 'tourney')
+      return bindTourney(body, this.sub, {
+        save: this.o.save,
+        close: () => this.close(),
+        rerender: () => {
+          const y = body.scrollTop;
+          this.renderBody();
+          body.scrollTop = y;
+        },
+      });
+    if (this.cur === 'mail')
+      return bindMail(body, this.o.save, () => {
+        this.renderBody();
+        this.refreshMailDot();
+      });
     if (this.cur !== 'daily' && this.cur !== 'profile') return;
     const ctx = {
       save: this.o.save,
@@ -204,7 +208,8 @@ export class Features {
     } catch {
       /* sin almacenamiento */
     }
-    document.getElementById('hbMailDot')?.classList.toggle('hidden', seen >= D.MAIL.length);
+    // Punto rojo: cartas sin leer o el regalo de bienvenida sin cobrar.
+    document.getElementById('hbMailDot')?.classList.toggle('hidden', seen >= MAIL.length && giftClaimed(this.o.save));
   }
 
   private def(id: FeatId): { icon: string; title: string; tabs?: [string, string, string][]; body: (sub: string) => string } {
@@ -222,7 +227,7 @@ export class Features {
           body: (s) => this.crew(s),
         };
       case 'tourney':
-        return { icon: ICON.trophy, title: tx('Torneos', 'Tournaments'), body: () => this.tourney() };
+        return { icon: ICON.trophy, title: tx('Torneos', 'Tournaments'), tabs: TOURNEY_TABS(), body: (s) => tourneyHtml(s, this.o.save) };
       case 'daily':
         return { icon: ICON.target, title: tx('Retos del día', 'Daily challenges'), body: () => this.daily() };
       case 'arcade':
@@ -238,91 +243,12 @@ export class Features {
 
   /* ---------------------------------------------------------------- Tripulación */
   private crew(s: string) {
-    const say = capSay(
-      tx(
-        'Pronto podrás formar <b>tripulación</b>: un clan con nombre, bandera y ranking. Saldrás de pesca con tus amigos o con gente de todo el mundo, desde costa o en barco, y competiréis en vivo con marcador y chat.',
-        'Soon you will be able to form a <b>crew</b>: a clan with a name, a flag and a ranking. Go fishing with friends or people from all over the world, from the shore or by boat, and compete live with a scoreboard and chat.',
-      ),
-    );
-    let inner = '';
-    if (s === 'clan') {
-      const c = D.CLAN;
-      inner = `
-        <div class="ft-card ft-clan">
-          <div class="ft-clanflag">${flagSvg(c.flag.a, c.flag.b, c.flag.c)}</div>
-          <div class="ft-clanid"><b>${c.name}</b><small>«${t(c.motto)}»</small>
-            <div class="ft-chips"><span>${tx('Nivel', 'Level')} ${c.level}</span><span>${c.members}/${c.max} ${tx('miembros', 'members')}</span><span>#${c.rank} ${tx('mundial', 'world')}</span></div>
-          </div>
-        </div>
-        <div class="ft-stats3"><div><b>${c.weekKg.toLocaleString(LOCALE)} kg</b><small>${tx('esta semana', 'this week')}</small></div><div><b>128</b><small>${tx('capturas', 'catches')}</small></div><div><b>3</b><small>${tx('torneos ganados', 'tourneys won')}</small></div></div>
-        <div class="ft-card ft-together"><b>${tx('Salir juntos de pesca', 'Go fishing together')}</b>
-          <div class="ft-2btn"><button class="ft-btn">${ICON.anchor}<span>${tx('Desde costa', 'From the shore')}</span></button><button class="ft-btn">${ICON.wave}<span>${tx('En barco', 'By boat')}</span></button></div>
-        </div>
-        <h4 class="ft-h4">${tx('Miembros', 'Members')}</h4>
-        <div class="ft-list">${D.CREW.map((m) => `<div class="ft-row">${avatar(m.name, m.c, m.online ? 'on' : 'off')}<span class="ft-rt"><b>${m.name}</b><small>${t(m.role)}</small></span><span class="ft-rv">${m.kg.toLocaleString(LOCALE)} kg</span></div>`).join('')}</div>
-        <div class="ft-2btn"><button class="ft-btn amber">${tx('Crear clan', 'Create clan')}</button><button class="ft-btn">${tx('Buscar clan', 'Find a clan')}</button></div>`;
-    } else if (s === 'friends') {
-      const lab: Record<D.Friend['state'], string> = { fishing: 'on', boat: 'on', online: 'on', off: 'off' };
-      inner = `
-        <div class="ft-search">${ICON.user}<span>${tx('Buscar por nombre o código', 'Search by name or code')}</span></div>
-        <div class="ft-card ft-code"><small>${tx('Tu código de amigo', 'Your friend code')}</small><b>EGI-4F7K</b><button class="ft-btn">${tx('Compartir', 'Share')}</button></div>
-        <h4 class="ft-h4">${tx('Amigos', 'Friends')} · 4</h4>
-        <div class="ft-list">${D.FRIENDS.map((f) => `<div class="ft-row">${avatar(f.name, f.c, lab[f.state])}<span class="ft-rt"><b>${f.name}</b><small>${t(f.status)}</small></span>${f.state === 'off' ? '' : `<button class="ft-btn sm amber">${tx('Unirse', 'Join')}</button>`}</div>`).join('')}</div>
-        <div class="ft-card ft-world">${ICON.globe}<span><b>${tx('Pescar con gente de todo el mundo', 'Fish with people worldwide')}</b><small>${tx('1.284 pescadores en línea ahora', '1,284 anglers online now')}</small></span><button class="ft-btn sm amber">${tx('Buscar', 'Find')}</button></div>`;
-    } else if (s === 'rank') {
-      inner = `
-        <div class="ft-seg"><span class="on">${tx('Mundial', 'World')}</span><span>${tx('Mi país', 'My country')}</span><span>${tx('Amigos', 'Friends')}</span></div>
-        <div class="ft-list ft-rank">${D.RANKING.map((r, i) => `<div class="ft-row ${r.me ? 'me' : ''}"><span class="ft-pos ${i < 3 ? `p${i + 1}` : ''}">${r.me ? 23 : i + 1}</span>${flagSvg(r.flag[0], r.flag[1])}<span class="ft-rt"><b>${r.name}</b><small>${r.cc}</small></span><span class="ft-rv">${r.kg.toLocaleString(LOCALE)} kg</span></div>`).join('')}</div>
-        <p class="ft-note">${tx('Se reinicia cada lunes. Premio para los 10 primeros clanes.', 'Resets every Monday. Prize for the top 10 clans.')}</p>`;
-    } else {
-      inner = `
-        <div class="ft-chat">${D.CHAT.map((m) => `<div class="ft-msg ${m.me ? 'me' : ''}">${m.me ? '' : avatar(m.who, m.c)}<div class="ft-bub"><b style="color:${m.c}">${m.me ? tx('Tú', 'You') : m.who}</b><p>${t(m.t)}</p><small>${m.time}</small></div></div>`).join('')}</div>
-        <div class="ft-input"><span>${tx('Escribe a tu tripulación...', 'Message your crew...')}</span><button class="ft-btn sm amber" aria-label="${tx('Enviar', 'Send')}">${ICON.send}</button></div>`;
-    }
-    return say + soon(inner);
-  }
-
-  /* ---------------------------------------------------------------- Torneos */
-  private tourney() {
-    const full = nextFullMoon();
-    const fd = new Date(full);
-    const day = (ms: number) => new Date(ms).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric' });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const cal = Array.from({ length: 7 }, (_, i) => {
-      const ms = today.getTime() + i * 86400000;
-      const d = new Date(ms);
-      const isFull = Math.abs(ms + 43200000 - full) < 43200000;
-      const ev = isFull ? 'full' : d.getDay() === 6 ? 'cup' : '';
-      return `<div class="ft-day ${ev} ${i === 0 ? 'today' : ''}"><small>${d.toLocaleDateString(LOCALE, { weekday: 'short' })}</small><b>${d.getDate()}</b><span class="ft-moon">${moonIcon(moonPhase(ms + 43200000))}</span>${ev ? `<i>${ev === 'full' ? tx('Luna', 'Moon') : tx('Copa', 'Cup')}</i>` : ''}</div>`;
-    }).join('');
-    const icon: Record<D.Tourney['ic'], string> = { moon: ICON.clock, trophy: ICON.trophy, bolt: ICON.bolt, flag: ICON.flag };
-    const say = capSay(
-      tx(
-        'Concursos con hora de salida y de llegada: el que más peso saque se lleva el botín en doblones. Con <b>material libre</b> pescas con tu caja; con <b>material igualado</b>, todos con la misma jibionera y solo cuenta la maña.',
-        'Contests with a start and finish time: whoever lands the most weight takes the doubloons. With <b>free tackle</b> you use your own box; with <b>equal tackle</b> everyone gets the same jig and only skill counts.',
-      ),
-    );
-    const inner = `
-      <div class="ft-card ft-hero">
-        <div class="ft-herobg">${moonIcon(0.5)}</div>
-        <small class="ft-kick">${tx('Gran torneo', 'Big tourney')}</small>
-        <b class="ft-herot">${tx('Torneo de Luna Llena', 'Full Moon Tourney')}</b>
-        <span class="ft-herod">${cap(fd.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }))} · 21:00</span>
-        <div class="ft-timer"><small>${tx('Empieza en', 'Starts in')}</small><b data-until="${full}">--:--:--</b></div>
-        <div class="ft-chips"><span>${tx('Material igualado', 'Equal tackle')}</span><span>${tx('Nocturno', 'Night')}</span><span>187/256 ${tx('plazas', 'seats')}</span></div>
-        <div class="ft-podium"><div class="p2"><i>2</i>${coinN(2500)}</div><div class="p1"><i>1</i>${coinN(5000)}</div><div class="p3"><i>3</i>${coinN(1000)}</div></div>
-        <button class="ft-btn amber wide">${tx('Inscribirme', 'Sign up')} · ${tx('gratis', 'free')}</button>
-      </div>
-      <div class="ft-card ft-live"><div class="ft-liveh"><span class="ft-livedot"></span><b>${tx('EN VIVO', 'LIVE')}</b><span>${tx('Relámpago 15 min', '15-min Blitz')}</span><em>06:42</em></div>
-        ${D.LIVE_BOARD.map((p, i) => `<div class="ft-row ${p.name === 'Tú' ? 'me' : ''}"><span class="ft-pos ${i < 3 ? `p${i + 1}` : ''}">${i + 1}</span>${avatar(p.name, p.c)}<span class="ft-rt"><b>${p.name === 'Tú' ? tx('Tú', 'You') : p.name}</b><small>${p.n} ${tx('piezas', 'catches')}</small></span><span class="ft-rv">${p.kg.toLocaleString(LOCALE, { minimumFractionDigits: 2 })} kg</span></div>`).join('')}
-      </div>
-      <h4 class="ft-h4">${ICON.calendar}${tx('Calendario', 'Calendar')}</h4>
-      <div class="ft-cal">${cal}</div>
-      <h4 class="ft-h4">${tx('Próximos torneos', 'Upcoming tourneys')}</h4>
-      <div class="ft-list">${D.TOURNEYS.map((x) => `<div class="ft-row ft-tour"><span class="ft-tic2">${icon[x.ic]}</span><span class="ft-rt"><b>${t(x.name)}</b><small>${t(x.when)} · ${x.tackle === 'libre' ? tx('material libre', 'free tackle') : tx('material igualado', 'equal tackle')} · ${x.seats[0]}/${x.seats[1]}</small></span><span class="ft-rv">${coinN(x.prize)}</span></div>`).join('')}</div>
-      <p class="ft-note">${tx('Próxima luna llena:', 'Next full moon:')} ${day(full)}</p>`;
-    return say + soon(inner);
+    // Tripulación real (src/crew): se monta en cuanto el HTML está en el cuerpo.
+    queueMicrotask(() => {
+      const root = this.el.querySelector<HTMLElement>('#cwRoot');
+      if (root) mountCrew(root, s as CrewSub);
+    });
+    return '<div id="cwRoot"></div>';
   }
 
   /* ---------------------------------------------------------------- Retos */
@@ -344,12 +270,10 @@ export class Features {
         'In <b>Arcade mode</b> the harbour turns into an amusement arcade: short rounds, high scores and doubloons for your box. Let\'s see who can dodge my ink!',
       ),
     );
-    // Los minijuegos hechos se juegan ya (versión en desarrollo); el resto sigue en «Próximamente».
-    const live = (id: string): id is ArcadeId => (PLAYABLE as string[]).includes(id);
-    const card = (g: D.MiniGame, i: number) => {
-      const on = live(g.id);
-      const best = on ? bestScore(g.id as ArcadeId) : 0;
-      return `<div class="ft-game ${i === 0 ? 'big' : ''} ${on ? 'arc-live' : 'arc-soon'}"><div class="ft-gart">${miniArt(g.id)}</div><div class="ft-gtxt"><b>${t(g.name)}</b><small>${t(g.desc)}</small><div class="ft-gfoot"><span>${on ? `${tx('Récord', 'Best')}: ${best ? best.toLocaleString(LOCALE) : '—'}` : SOON_TXT()}</span>${on ? `<button class="ft-btn sm amber" data-arcade="${g.id}">${tx('Jugar', 'Play')}</button>` : `<button class="ft-btn sm" disabled>${tx('Jugar', 'Play')}</button>`}</div></div></div>`;
+    const games = D.MINIGAMES.filter((g) => (PLAYABLE as string[]).includes(g.id));
+    const card = (g: D.MiniGame) => {
+      const best = bestScore(g.id as ArcadeId);
+      return `<div class="ft-game arc-live"><div class="ft-gart">${miniArt(g.id)}</div><div class="ft-gtxt"><b>${t(g.name)}</b><small>${t(g.desc)}</small><div class="ft-gfoot"><span>${tx('Récord', 'Best')}: ${best ? best.toLocaleString(LOCALE) : '—'}</span><button class="ft-btn sm amber" data-arcade="${g.id}">${tx('Jugar', 'Play')}</button></div></div></div>`;
     };
     queueMicrotask(() =>
       this.el.querySelectorAll<HTMLButtonElement>('[data-arcade]').forEach((b) =>
@@ -365,12 +289,12 @@ export class Features {
         ),
       ),
     );
-    return `${say}<section class="ft-prev arc-dev-sec"><span class="ft-stamp">${tx('En desarrollo', 'In development')}<small>${tx('versión inicial', 'early version')}</small></span><div class="ft-games">${D.MINIGAMES.map(card).join('')}</div></section>`;
+    return `${say}<div class="ft-games arc-games">${games.map(card).join('')}</div>`;
   }
 
   /* ---------------------------------------------------------------- Mi zona */
   private zone() {
-    // Vista real (en desarrollo) en src/zone: se monta en cuanto el HTML está en el cuerpo.
+    // Vista en src/zone: se monta en cuanto el HTML está en el cuerpo.
     queueMicrotask(() => {
       const root = this.el.querySelector<HTMLElement>('#znRoot');
       if (root) mountZone(root, this.el.querySelector<HTMLElement>('#ftBody > .ft-cap .ft-say p'));
@@ -404,16 +328,16 @@ export class Features {
       </div>
       <button class="ft-btn wide" data-go-log>${ICON.book}<span>${tx('Abrir el cuaderno', 'Open the logbook')}</span></button>
       </div><div class="ft-col">
-      ${devTitle(ICON.shirt, tx('Personalizar', 'Customise'))}
+      ${featTitle(ICON.shirt, tx('Personalizar', 'Customise'))}
       ${customizeHtml(sv)}
 
-      ${devTitle(ICON.medal, tx('Logros', 'Achievements'))}
+      ${featTitle(ICON.medal, tx('Logros', 'Achievements'))}
       ${achievementsHtml(sv)}
 
-      ${secTitle(ICON.globe, tx('Clasificación', 'Leaderboard'), false)}
+      ${featTitle(ICON.globe, tx('Clasificación', 'Leaderboard'))}
       <div class="ft-card lb" data-lb></div>
 
-      ${secTitle(ICON.cloud, tx('Cuenta en la nube', 'Cloud account'))}
+      ${featTitle(ICON.cloud, tx('Cuenta en la nube', 'Cloud account'))}
       <p class="ft-note left">${tx('Entra con <b>Google</b> o con tu email y tu partida se guardará en la nube: podrás seguir en otro móvil sin perder nada. La misma cuenta vale para <b>Pocopescas</b>.', 'Sign in with <b>Google</b> or your email and your game will be saved in the cloud: carry on from another phone without losing anything. The same account works in <b>Pocopescas</b>.')}</p>
       <button class="ft-btn amber wide" data-account>${ICON.cloud}<span>${tx('Tu cuenta', 'Your account')}</span></button>
       </div>`;
@@ -421,15 +345,13 @@ export class Features {
 
   /* ---------------------------------------------------------------- Buzón */
   private mail() {
-    const ic: Record<D.MailItem['ic'], string> = { gift: ICON.gift, crew: ICON.crew, trophy: ICON.trophy, anchor: ICON.anchor };
     const say = capSay(
       tx(
-        'Aquí te llegarán las <b>novedades del puerto</b>: regalos, torneos que empiezan y lo nuevo de cada versión. Sin spam, palabra de pirata.',
-        'This is where <b>harbour news</b> will arrive: gifts, tourneys starting and what\'s new in each version. No spam, pirate\'s honour.',
+        'Aquí te dejo las <b>novedades del puerto</b>: regalos y lo nuevo de cada versión. Sin spam, palabra de pirata.',
+        'This is where I leave you the <b>harbour news</b>: gifts and what\'s new in each version. No spam, pirate\'s honour.',
       ),
     );
-    const inner = `<div class="ft-list">${D.MAIL.map((m) => `<div class="ft-card ft-mail ${m.gift ? 'gift' : ''}"><span class="ft-tic2">${ic[m.ic]}</span><span class="ft-rt"><b>${t(m.t)}</b><small>${t(m.p)}</small></span><span class="ft-mside"><small>${m.date}</small>${m.gift ? `<button class="ft-btn sm amber">${coinN(m.gift)}</button>` : ''}</span></div>`).join('')}</div>`;
-    return say + soon(inner);
+    return say + mailHtml(this.o.save);
   }
 }
 

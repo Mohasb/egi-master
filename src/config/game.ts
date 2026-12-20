@@ -3,6 +3,12 @@ import raw from '../../game.config.json';
 /** Configuración global. Para renombrar el juego basta con editar game.config.json. */
 export const GAME = raw as { name: string; tagline: string; url: string; mentorName: string; version: string };
 
+declare const __APP_VERSION__: string | undefined;
+/** Versión del juego (package.json, inyectada por Vite). En los tests no hay Vite: la de game.config.json. */
+export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : GAME.version;
+/** Versión corta para enseñar: «v1.0» (sin el parche si es 0). */
+export const versionLabel = (v = APP_VERSION) => `v${v.replace(/\.0$/, '')}`;
+
 /** Clave de guardado independiente del nombre, para no perder partidas al renombrar. */
 export const SAVE_KEY = 'egging-game.save.v1';
 

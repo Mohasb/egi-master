@@ -1,0 +1,176 @@
+/**
+ * Buzón del puerto: cartas del Capitán Tintanegra con las novedades de la versión y el regalo de
+ * bienvenida (doblones, se cobra una sola vez por partida: queda apuntado en save.flags.mailGift).
+ * ui/features.ts pinta el marco de la pantalla y llama a mailHtml/bindMail.
+ */
+import { tx, LOCALE } from '../i18n';
+import { COIN, ICON } from '../ui/icons';
+import { writeSave, type SaveData } from '../save';
+
+type Bi = [string, string];
+export interface MailItem {
+  id: string;
+  ic: 'gift' | 'anchor' | 'boat' | 'bolt' | 'cook' | 'target' | 'crew' | 'trophy' | 'light';
+  t: Bi;
+  p: Bi;
+  /** Doblones de regalo (se cobran una vez). */
+  gift?: number;
+}
+
+/** Regalo de bienvenida de la v1.0. */
+export const WELCOME_GIFT = 300;
+
+const ico = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const IC: Record<MailItem['ic'], string> = {
+  gift: ICON.gift,
+  anchor: ICON.anchor,
+  crew: ICON.crew,
+  trophy: ICON.trophy,
+  bolt: ICON.bolt,
+  boat: ico('<path d="M3 14h18l-2.5 5h-13z"/><path d="M12 14V3.5l6 8h-6"/>'),
+  cook: ico('<path d="M4 12h16v2.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M2.5 12h19M9 8.5c0-1.5 1-1.5 1-3M13 8.5c0-1.5 1-1.5 1-3"/>'),
+  target: ico('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+  light: ico('<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>'),
+};
+
+/** Cartas de la v1.0, de la más nueva a la más vieja. */
+export const MAIL: MailItem[] = [
+  {
+    id: 'v1-gift',
+    ic: 'gift',
+    t: ['Regalo de bienvenida', 'Welcome gift'],
+    p: [
+      'Un cofre de doblones para tu primera caja de jibioneras. No te lo gastes todo en la taberna, que te conozco.',
+      'A chest of doubloons for your first tackle box. Don\'t spend it all at the tavern, I know your sort.',
+    ],
+    gift: WELCOME_GIFT,
+  },
+  {
+    id: 'v1-welcome',
+    ic: 'anchor',
+    t: ['¡Bienvenido a bordo, grumete!', 'Welcome aboard, deckhand!'],
+    p: [
+      'Aquí el Capitán Tintanegra. Treinta años sacando calamares y aún me salpican la gorra de tinta. Te enseñaré todo lo que sé: lanzar, dar tirones, clavar a tiempo y, sobre todo, no enrocar mi mejor jibionera.',
+      'Captain Tintanegra here. Thirty years landing squid and they still splash ink on my cap. I will teach you all I know: casting, jerking, striking on time and, above all, not snagging my best jig.',
+    ],
+  },
+  {
+    id: 'v1-release',
+    ic: 'anchor',
+    t: ['Egi Master 1.0: ¡zarpamos!', 'Egi Master 1.0: we set sail!'],
+    p: [
+      'Se acabaron los ensayos en el muelle. La versión 1.0 está en el agua, con todo lo que te cuento en estas cartas. Que la luna te sea propicia.',
+      'No more rehearsals on the quay. Version 1.0 is in the water, with everything I tell you in these letters. May the moon be kind to you.',
+    ],
+  },
+  {
+    id: 'v1-boat',
+    ic: 'boat',
+    t: ['El llaüt ya navega', 'The llaüt is afloat'],
+    p: [
+      'Mi viejo llaüt, recién calafateado. Sal a la bahía a fondo, a lance o al curri. Ojo con los rivales: hay patrones que no respetan ni a su madre, y un choque se paga en reputación.',
+      'My old llaüt, freshly caulked. Head into the bay for bottom fishing, casting or trolling. Watch out for rivals: some skippers respect nobody, and a crash costs you reputation.',
+    ],
+  },
+  {
+    id: 'v1-storms',
+    ic: 'bolt',
+    t: ['Imprevistos y tormentas', 'Mishaps and storms'],
+    p: [
+      'El mar no avisa: motores que tosen, cabos liados y tormentas que se echan encima. Cuando el cielo se ponga negro, vuelve a puerto. Los héroes muertos no pescan.',
+      'The sea gives no warning: coughing engines, tangled ropes and storms rolling in. When the sky turns black, head for port. Dead heroes catch nothing.',
+    ],
+  },
+  {
+    id: 'v1-move',
+    ic: 'light',
+    t: ['Muévete y enciende el foco', 'Move and switch on the lamp'],
+    p: [
+      'Si los calamares se quedan mirando desde lejos, no te quedes quieto: pescando desde el barco puedes avanzar o retroceder. Y de noche enciende el foco: todo calamar a la vista acaba viniendo debajo del casco.',
+      'If the squid just stare from afar, don\'t stand still: fishing from the boat you can move forwards or backwards. And at night switch on the lamp: every squid in sight ends up coming under the hull.',
+    ],
+  },
+  {
+    id: 'v1-cook',
+    ic: 'cook',
+    t: ['La cocina del Capitán', 'The Captain\'s galley'],
+    p: [
+      'Desde la ficha de captura puedes cocinar: rabas, a la plancha, en su tinta... Cada plato te llena la barriga y te da ventaja un rato. El plato del día paga el doble.',
+      'From the catch card you can cook: fried rings, grilled, in its own ink... Each dish fills your belly and gives you an edge for a while. The dish of the day pays double.',
+    ],
+  },
+  {
+    id: 'v1-multi',
+    ic: 'target',
+    t: ['Dobletes y tripletes', 'Doubles and triples'],
+    p: [
+      'En el barco, con el montaje de varias jibioneras, pueden entrar dos o tres calamares a la vez. Si te pasa, invita a la ronda. Si no, invita igual.',
+      'On the boat, with a multi-jig rig, two or three squid can bite at once. If it happens, buy a round. If not, buy one anyway.',
+    ],
+  },
+  {
+    id: 'v1-crew',
+    ic: 'crew',
+    t: ['Llega la Tripulación', 'The Crew has arrived'],
+    p: [
+      'Forma un clan con nombre y bandera, añade a tus amigos y charla con ellos por el chat. Una tripulación unida saca más tinta que diez lobos solitarios.',
+      'Form a clan with a name and a flag, add your friends and talk to them in the chat. A united crew draws more ink than ten lone wolves.',
+    ],
+  },
+  {
+    id: 'v1-tourney',
+    ic: 'trophy',
+    t: ['Torneos semanales', 'Weekly tourneys'],
+    p: [
+      'Cada semana, torneo online: el que más peso saque se lleva la gloria. Y si no hay nadie despierto, compite contra mis bots, que pescan como grumetes con resaca.',
+      'Every week, an online tourney: whoever lands the most weight takes the glory. And if nobody is awake, compete against my bots, who fish like hungover deckhands.',
+    ],
+  },
+];
+
+const t = (p: Bi) => tx(p[0], p[1]);
+const coinN = (n: number) => `<span class="ft-coin">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
+const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+
+export const giftClaimed = (s: SaveData) => !!s.flags?.mailGift;
+
+/** Cobra el regalo de bienvenida (una sola vez). Devuelve los doblones cobrados. */
+export function claimMailGift(s: SaveData): number {
+  if (giftClaimed(s)) return 0;
+  (s.flags ??= {}).mailGift = true;
+  s.doblones += WELCOME_GIFT;
+  return WELCOME_GIFT;
+}
+
+export function mailHtml(s: SaveData): string {
+  return `<div class="ft-list">${MAIL.map((m) => {
+    const side = m.gift
+      ? giftClaimed(s)
+        ? `<span class="ft-paid">${CHECK}<small>${tx('Cobrado', 'Claimed')}</small></span>`
+        : `<button class="ft-btn sm amber ft-claim" data-mail-gift>${tx('Cobrar', 'Claim')}${coinN(m.gift)}</button>`
+      : '';
+    return `<div class="ft-card ft-mail ${m.gift && !giftClaimed(s) ? 'gift' : ''}"><span class="ft-tic2">${IC[m.ic]}</span><span class="ft-rt"><b>${t(m.t)}</b><small>${t(m.p)}</small></span>${side ? `<span class="ft-mside">${side}</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+/** Botón de cobrar: guarda, actualiza los doblones de la cabecera y avisa al puerto. */
+export function bindMail(root: HTMLElement, s: SaveData, rerender: () => void) {
+  root.querySelector<HTMLButtonElement>('[data-mail-gift]')?.addEventListener('click', (e) => {
+    const n = claimMailGift(s);
+    if (!n) return;
+    writeSave(s);
+    const hc = root.closest('#feat')?.querySelector('.ft-coins b');
+    if (hc) hc.textContent = s.doblones.toLocaleString(LOCALE);
+    document.dispatchEvent(new Event('menu-closed'));
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    rerender();
+    const pop = document.createElement('div');
+    pop.className = 'ft-pop';
+    pop.innerHTML = `${COIN}<b>+${n.toLocaleString(LOCALE)}</b>`;
+    pop.style.left = `${r.left + r.width / 2}px`;
+    pop.style.top = `${r.top}px`;
+    document.body.appendChild(pop);
+    setTimeout(() => pop.remove(), 1300);
+  });
+}

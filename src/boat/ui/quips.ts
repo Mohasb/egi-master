@@ -78,6 +78,32 @@ const POOLS = {
   night: [
     ['Ya es de noche. Si tienes foco, enciéndelo y verás qué fiesta.', 'Night has fallen. If you have a lamp, light it and watch the party.'],
   ],
+  /** Foco encendido y algún banco viene. */
+  lampOn: [
+    ['¡Arrr! Ni las polillas en la verbena del puerto. Tú baja el montaje y deja que vengan solos.', 'Arrr! Not even moths at the harbour fiesta. Drop the rig and let them come to you.'],
+    ['Mira la sonda, grumete: van a venir como si hubiéramos abierto una churrería.', 'Watch the sonar, deckhand: they will come as if we had opened a doughnut stand.'],
+    ['Luz encendida. Ahora quietecito: si mueves mucho el barco, se espantan.', 'Lamp on. Now keep still: move the boat too much and they will scatter.'],
+  ],
+  /** Foco encendido de día: casi no hace nada. */
+  lampDay: [
+    ['¿Un foco a pleno sol? Es como encender una vela en un incendio. Algo hará, pero espera a que oscurezca.', 'A lamp in broad daylight? Like lighting a candle in a bonfire. It helps a bit, but wait for dark.'],
+    ['De día el calamar ve la luz igual que tú ves las estrellas a mediodía. Pero bueno, alguno vendrá.', 'By day squid see the lamp like you see stars at noon. Still, a few might come.'],
+  ],
+  /** Foco encendido sin ningún banco a la vista. */
+  lampNone: [
+    ['Le estás dando luz a las sardinas, grumete. Aquí no hay calamar ni para un bocadillo.', 'You are lighting up the sardines, deckhand. No squid here, not even for a sandwich.'],
+    ['Precioso. Muy romántico. Cero calamares. Acércate a las manchas doradas antes de encender.', 'Lovely. Very romantic. Zero squid. Get closer to the golden patches before lighting up.'],
+  ],
+  /** El banco ha llegado debajo del barco. */
+  lampArrived: [
+    ['¡Ya los tienes debajo! Han venido a la luz como yo a la paella de los domingos.', 'They are right under you! Came to the light like I go to Sunday paella.'],
+    ['¡La sonda se ha puesto dorada! Baja el montaje antes de que se arrepientan.', 'The sonar has gone gold! Drop the rig before they change their minds.'],
+  ],
+  /** Te has movido mucho con el foco encendido. */
+  lampSpooked: [
+    ['¡Los has espantado! Con la luz encendida, el barco quieto como una estatua.', 'You scared them off! With the lamp on, keep the boat still as a statue.'],
+    ['Han visto el barco moverse y han huido. Yo también huiría, con lo que conduces.', 'They saw the boat move and fled. I would too, the way you drive.'],
+  ],
   crash: [
     ['¡Que esto no son los autos de choque, grumete!', 'This is not the bumper cars, deckhand!'],
     ['Eso ha sonado caro. Mañana lo sabrá todo el puerto.', 'That sounded expensive. By tomorrow the whole harbour will know.'],

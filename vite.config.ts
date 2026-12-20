@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import game from './game.config.json' with { type: 'json' };
 import tips from './src/data/tips.json' with { type: 'json' };
+import pkg from './package.json' with { type: 'json' };
 
 // El nombre del juego vive SOLO en game.config.json: aquí se inyecta en el HTML y en el manifiesto PWA.
 const manifest = JSON.stringify(
@@ -58,6 +59,8 @@ const latin1Js = (): Plugin => ({
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [...(mode === 'movil' ? [basicSsl()] : []), gameName(), latin1Js()],
+  // Versión visible del juego (Ajustes y puerto): la de package.json.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   server: { host: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
 }));

@@ -40,6 +40,10 @@ export class FishView {
   private viewX = 16;
   private viewD = 12;
   private motes: { x: number; y: number; s: number }[] = [];
+  /** Foco encendido (0..1): cono de luz bajo el barco, también de día. */
+  lamp = 0;
+  /** Banco viniendo a la luz: 0 = aún lejos, 1 = debajo del barco (-1 = no hay). */
+  pull = -1;
 
   constructor() {
     this.el = document.createElement('canvas');
@@ -175,6 +179,26 @@ export class FishView {
       lg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = lg;
       ctx.fillRect(0, surf, W, H - surf);
+      ctx.restore();
+    }
+    // Foco de calamarero: un cono de luz verdosa que baja desde el costado.
+    if (this.lamp > 0.01) {
+      const k = this.lamp * (0.85 + 0.15 * Math.sin(this.t * 3.1));
+      const cx = hx + 26 * dpr;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cg = ctx.createLinearGradient(0, surf, 0, H);
+      cg.addColorStop(0, `rgba(255,240,170,${(0.34 * k).toFixed(3)})`);
+      cg.addColorStop(0.6, `rgba(120,255,210,${(0.12 * k).toFixed(3)})`);
+      cg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(cx - 12 * dpr, surf);
+      ctx.lineTo(cx + 12 * dpr, surf);
+      ctx.lineTo(cx + W * 0.42, H);
+      ctx.lineTo(Math.max(0, cx - W * 0.2), H);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
     ctx.save();
@@ -330,6 +354,7 @@ export class FishView {
     const f = this.frame(s.spot, Math.max(14, s.jig.x + 6), dt, night);
     const { dpr, surf, bob, X, Y } = f;
     const ctx = this.ctx;
+    if (this.pull >= 0 && this.pull < 0.97) this.incoming(s, f);
     // Caña y sedal.
     const tipPx = X(s.tip.x);
     const tipPy = Y(s.tip.y) + bob;
@@ -410,6 +435,18 @@ export class FishView {
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.textAlign = 'left';
     ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m`, jx + 10 * dpr, jy + 4 * dpr);
+  }
+
+  /** El banco que viene a la luz: siluetas que se acercan desde lo lejos hacia el barco. */
+  private incoming(s: FishingSession, f: Frame) {
+    const far = this.viewX * (0.3 + 0.75 * (1 - this.pull));
+    const a = 0.22 + 0.35 * this.pull;
+    for (let i = 0; i < 6; i++) {
+      const x = far + (i % 3) * 1.4 + Math.sin(this.t * 0.9 + i * 2.1) * 0.5;
+      const d = s.spot.depth(Math.max(0, x));
+      const y = d * (0.3 + 0.12 * (i % 3) + 0.06 * Math.sin(this.t * 0.7 + i));
+      this.squid(f.X(x), f.Y(y), 90 + 40 * (i % 3), -1, 0.2, f.dpr, a);
+    }
   }
 
   private squids(s: FishingSession, f: Frame, skipHooked = false) {

@@ -261,6 +261,18 @@
   border: 2px solid rgba(0, 0, 0, 0.35);
   border-radius: 12px;
 }
+.gmenu .legal.opt-ver {
+  margin: 4px 0 0;
+  padding: 0;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.55;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
 .gmenu .legal b {
   color: #fff;
 }
@@ -700,7 +712,7 @@
 
 /* ---- cuaderno */
 .gmenu .stats {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   margin: 10px 0 4px;
 }
 .gmenu .stat {

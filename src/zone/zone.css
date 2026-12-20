@@ -1,4 +1,4 @@
-/* Mi zona (versión inicial): tiempo real y el índice de calamar. Prefijo zn-. */
+/* Mi zona: tiempo real y el índice de calamar. Prefijo zn-. */
 .zn {
   display: flex;
   flex-direction: column;
@@ -11,23 +11,6 @@
   font-weight: 800;
   color: #9fc1d4;
   line-height: 1.25;
-}
-.zn-dev {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.zn-pill {
-  flex: none;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.62rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #2a1606;
-  background: #7fd1ff;
-  border: 2px solid var(--ink);
 }
 .zn-place {
   display: flex;
@@ -465,25 +448,6 @@
 }
 .zn-how b {
   color: #fff;
-}
-.zn-soon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  font-size: 0.78rem;
-  font-weight: 900;
-  color: #ffe08a;
-  background: rgba(242, 179, 61, 0.12);
-  border: 2px dashed rgba(242, 179, 61, 0.55);
-}
-.zn-soon svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
 }
 .zn-credit {
   margin: 0;

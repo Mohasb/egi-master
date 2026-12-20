@@ -1,5 +1,5 @@
 /**
- * Pantallas funcionales (versión inicial, «En desarrollo»): Retos del día, Logros y Personalizar.
+ * Pantallas funcionales: Retos del día, Logros y Personalizar.
  * ui/features.ts pinta el marco (cabecera, capitán) y llama a estas funciones para el contenido.
  */
 import { tx, LOCALE } from '../i18n';
@@ -10,7 +10,10 @@ import { ensureDay, nextMidnight } from './state';
 import { ensureDish } from './cooking';
 import { RECIPE, recipeArt } from '../data/recipes';
 import { STREAK_DAYS, STREAK_REWARD, CHEST_REWARD, chestReward, claimChest, claimTask, dailyTasks, taskComplete, taskDone, type DailyTask } from './daily';
-import { claimAchievement, syncAchievements, type Emblem, type Tier } from './achievements';
+import { ACHIEVEMENTS, claimAchievement, syncAchievements, type Emblem, type Tier } from './achievements';
+import { delegateShare, shareChip } from '../share';
+import { achievementShareSpec } from '../share/more';
+import { profile } from '../cloud/account';
 
 export interface ViewCtx {
   save: SaveData;
@@ -23,10 +26,8 @@ const coinN = (n: number) => `<span class="ft-coin">${COIN}<b>${n.toLocaleString
 const bar = (p: number) => `<span class="ft-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, p)) * 100)}%"></i></span>`;
 const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 
-/** Etiqueta discreta de versión inicial. */
-export const devTag = () => `<em class="ft-dev" title="${tx('Versión inicial: puede cambiar', 'Early version: may change')}">${tx('En desarrollo', 'In development')}</em>`;
-/** Título de sección con la etiqueta «En desarrollo». */
-export const devTitle = (icon: string, label: string, extra = '') => `<h3 class="ft-h3"><span class="ft-h3ic">${icon}</span>${label}${extra}${devTag()}</h3>`;
+/** Título de sección con icono. */
+export const featTitle = (icon: string, label: string, extra = '') => `<h3 class="ft-h3"><span class="ft-h3ic">${icon}</span>${label}${extra}</h3>`;
 
 /** Tras cobrar: guarda, actualiza los doblones de la cabecera y avisa al puerto. */
 function paid(ctx: ViewCtx, root: HTMLElement, n: number, from?: HTMLElement) {
@@ -90,7 +91,7 @@ export function dailyHtml(save: SaveData, now = new Date()): string {
       ? `<button class="ft-btn sm amber ft-claim" data-chest>${tx('Abrir', 'Open')}${coinN(nextChest)}</button>`
       : `<span class="ft-rv">${coinN(nextChest)}</span>`;
   return `
-    <div class="ft-renew">${ICON.clock}<span>${tx('Se renuevan en', 'New ones in')}</span><b data-until="${nextMidnight(now)}">--:--:--</b>${devTag()}</div>
+    <div class="ft-renew">${ICON.clock}<span>${tx('Se renuevan en', 'New ones in')}</span><b data-until="${nextMidnight(now)}">--:--:--</b></div>
     <div class="ft-list">${rows}</div>
     ${(() => {
       // Plato del día (WP3): lo pide el Capitán; se cocina desde la ficha de captura y paga el doble de la lonja.
@@ -166,7 +167,7 @@ export function achievementsHtml(save: SaveData): string {
         : g
           ? `<button class="ft-btn sm amber ft-claim" data-ach="${a.id}">${coinN(a.reward)}</button>`
           : `<span class="ft-achp">${bar(v / a.goal)}<small>${v.toLocaleString(LOCALE)}/${a.goal.toLocaleString(LOCALE)}${a.id === 'kilo' ? ' g' : ''}</small></span>`;
-      return `<div class="ft-medal ${g ? 'got' : 'locked'} ${claimed ? 'claimed' : ''} ${g && !claimed ? 'ready' : ''}"><span class="ft-msvg">${medalSvg(a.tier, a.emblem, !g)}</span><b>${t(a.t)}</b><small>${t(a.d)}</small>${foot}</div>`;
+      return `<div class="ft-medal ${g ? 'got' : 'locked'} ${claimed ? 'claimed' : ''} ${g && !claimed ? 'ready' : ''}"><span class="ft-msvg">${medalSvg(a.tier, a.emblem, !g)}</span><b>${t(a.t)}</b><small>${t(a.d)}</small>${foot}${g ? shareChip('shach', a.id, tx('Compartir', 'Share'), false) : ''}</div>`;
     })
     .join('');
   return `<p class="ft-achsum"><b>${got}/${list.length}</b> ${tx('conseguidos', 'unlocked')}</p><div class="ft-medals ft-achs">${cards}</div>`;
@@ -222,6 +223,15 @@ export function customizeHtml(save: SaveData): string {
 
 export function bindProfile(root: HTMLElement, ctx: ViewCtx, onLook?: (l: AnglerLook) => void) {
   root.querySelectorAll<HTMLButtonElement>('[data-ach]').forEach((b) => b.addEventListener('click', () => paid(ctx, root, claimAchievement(ctx.save, b.dataset.ach!), b)));
+  // Compartir un logro conseguido (tarjeta con la medalla).
+  root.querySelectorAll<HTMLButtonElement>('[data-shach]').forEach((b) =>
+    delegateShare(b, 'shach', (id) => {
+      const a = ACHIEVEMENTS.find((x) => x.id === id);
+      if (!a) return null;
+      const { list } = syncAchievements(ctx.save);
+      return achievementShareSpec({ title: t(a.t), desc: t(a.d), tier: a.tier, art: medalSvg(a.tier, a.emblem, false), username: profile()?.username, got: list.filter((x) => x.got).length, total: list.length });
+    }),
+  );
   const prev = root.querySelector('#ftLookPrev');
   const refresh = () => {
     if (prev) prev.innerHTML = lookSvg(ctx.save.look);

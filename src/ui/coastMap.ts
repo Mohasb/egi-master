@@ -23,7 +23,7 @@ const KIND_ICON: Record<CoastKind, string> = {
 };
 
 /**
- * Mapa de la costa: el puerto, una cala, una punta rocosa y (próximamente) la playa y las zonas de barco.
+ * Mapa de la costa: el puerto, una cala y una punta rocosa. (El barco sale desde el puerto: «En barco».)
  */
 export class CoastMap {
   private root = document.getElementById('coastMap')!;
@@ -35,7 +35,6 @@ export class CoastMap {
 
   constructor() {
     document.getElementById('cmGo')!.addEventListener('click', () => {
-      if (this.sel.soon) return;
       const cb = this.onPick;
       this.close();
       cb?.(this.sel);
@@ -75,11 +74,10 @@ export class CoastMap {
     const coast = 'M0 104 C4 108 9 106 12 100 C13 95 13 91 15 89 C18 92 22 93 25 89 C27 92 27 97 31 99 C36 101 42 100 46 97 L47 96 L57 96 C62 98 67 96 71 92 C75 88 79 82 82 77 C83 74 85 71 87 71 C89 74 90 79 93 84 C95 87 98 89 100 90 L100 140 L0 140 Z';
     const spots = COAST_SPOTS.map((s) => {
       const here = s.id === current;
-      return `<g class="cm-spot ${s.kind} ${s.soon ? 'soon' : ''} ${here ? 'here' : ''}" data-id="${s.id}" transform="translate(${s.mx} ${s.my})">
+      return `<g class="cm-spot ${s.kind} ${here ? 'here' : ''}" data-id="${s.id}" transform="translate(${s.mx} ${s.my})">
         <circle class="cm-hit" r="8" />
         <circle class="cm-dot" r="4.6" />
         <g class="cm-ic">${KIND_ICON[s.kind]}</g>
-        ${s.soon ? `<g class="cm-soon" transform="translate(0 -7.4)"><rect x="-6.6" y="-2" width="13.2" height="3.6" rx="1.8" /><text y="0.8">${tx('PRONTO', 'SOON')}</text></g>` : ''}
         <text class="cm-name" y="8.8"${s.mx < 18 ? ' x="-4.6" style="text-anchor:start"' : s.mx > 80 ? ' x="4.6" style="text-anchor:end"' : ''}>${s.name}</text>
       </g>`;
     }).join('');
@@ -88,13 +86,12 @@ export class CoastMap {
         <linearGradient id="cmSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a3552"/><stop offset="1" stop-color="#1f7d8f"/></linearGradient>
         <linearGradient id="cmLand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9b48a"/><stop offset="0.12" stop-color="#7f8a5a"/><stop offset="1" stop-color="#4c5a38"/></linearGradient>
       </defs>
-      <rect width="100" height="140" fill="url(#cmSea)" />
-      ${[20, 38, 56, 74].map((y, i) => `<path class="cm-wave" d="M${6 + i * 9} ${y} q3 -1.6 6 0 t6 0" />`).join('')}
-      <path class="cm-route" d="M14 70 C26 52 40 40 62 34 C70 30 76 24 80 18" />
+      <rect y="-160" width="100" height="300" fill="url(#cmSea)" />
+      ${[52, 60, 68].map((y, i) => `<path class="cm-wave" d="M${6 + i * 9} ${y} q3 -1.6 6 0 t6 0" />`).join('')}
       <path d="${coast}" fill="url(#cmLand)" stroke="#e6d6ad" stroke-width="0.6" />
       <path class="cm-pier" d="M47 96 L46 86 L51 84" /><path class="cm-pier" d="M57 96 L58 84 L54 83" />
       <circle cx="51" cy="84" r="0.9" fill="#3ac86e" /><circle cx="54" cy="83" r="0.9" fill="#eb463c" />
-      <g class="cm-compass" transform="translate(90 10)"><circle r="5" /><path d="M0 -4 L1.4 0 L0 -1 L-1.4 0 Z" /><text y="-5.8">N</text></g>
+      <g class="cm-compass" transform="translate(90 54)"><circle r="5" /><path d="M0 -4 L1.4 0 L0 -1 L-1.4 0 Z" /><text y="-5.8">N</text></g>
       ${spots}`;
     this.svg.querySelectorAll<SVGGElement>('.cm-spot').forEach((g) =>
       g.addEventListener('click', () => this.select(COAST_SPOTS.find((s) => s.id === g.dataset.id)!)),
@@ -120,10 +117,9 @@ export class CoastMap {
       }
       hints = [tx(`Mejor puesto ahora: ${best.name}`, `Best spot right now: ${best.name}`)];
     }
-    if (s.soon) hints = [s.kind === 'barco' ? tx('Próximamente: pesca en barco', 'Coming soon: boat fishing') : tx('Próximamente', 'Coming soon')];
     document.getElementById('cmHints')!.innerHTML = hints.map((h) => `<li>${h}</li>`).join('');
     const go = document.getElementById('cmGo') as HTMLButtonElement;
-    go.disabled = !!s.soon;
-    go.textContent = s.soon ? tx('Próximamente', 'Coming soon') : s.kind === 'puerto' ? tx('Elegir puesto', 'Choose a spot') : tx('Pescar aquí', 'Fish here');
+    go.disabled = false;
+    go.textContent = s.kind === 'puerto' ? tx('Elegir puesto', 'Choose a spot') : tx('Pescar aquí', 'Fish here');
   }
 }

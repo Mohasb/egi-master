@@ -8,6 +8,10 @@ import { tx, LOCALE } from '../i18n';
 import { CAPTAIN, COIN } from '../ui/icons';
 import { GAME } from '../config/game';
 import { UPGRADES, missionText, upgradePrice, type BoatSave, type UpgradeId } from './progress';
+import { shareButton } from '../share';
+import { tripShareSpec } from '../share/more';
+import { speciesArt } from '../ui/art';
+import { profile } from '../cloud/account';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string) => {
   const e = document.createElement(tag);
@@ -215,7 +219,12 @@ export class BoatExtras {
       <ul>${lines.map((l, i) => `<li style="--i:${i}"><span>${l.label}</span>${coins(l.coins)}</li>`).join('')}</ul>
       <p class="bm-total">${tx('Total', 'Total')} <span class="bm-coin">${COIN}<b data-count>0</b></span></p>
       <ol class="bm-score bm-podium">${sc.map((s, i) => `<li class="${s.me ? 'me' : ''}" style="--k:${((s.n / top) * 100).toFixed(0)}%;--i:${i}"><em>${i + 1}</em><span>${s.name}</span><i></i><b>${s.n}</b></li>`).join('')}</ol>
+      <div class="bm-share"></div>
       <button class="bm-btn bm-cta" data-close>${tx('Otra salida', 'New outing')}</button></div>`;
+    // Compartir la salida (tarjeta con imagen para WhatsApp).
+    m.querySelector('.bm-share')?.appendChild(
+      shareButton(() => tripShareSpec({ count: me, bestG: st.biggest, coins: total, rank: me > 0 ? st.rank : undefined, of: score.length, title: st.title, username: profile()?.username, art: speciesArt('loligo') }), { delay: 1500 }),
+    );
     // El total cuenta hacia arriba cuando ya han salido las líneas.
     const cnt = m.querySelector<HTMLElement>('[data-count]')!;
     const t0 = performance.now() + 250 + lines.length * 180;

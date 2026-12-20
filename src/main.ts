@@ -144,43 +144,16 @@ function greeting() {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-/** Ventana de «Próximamente» del capitán: lo que viene (multijugador, torneos, retos, barco). */
-type SoonKind = 'tripulacion' | 'torneo' | 'retos' | 'barco';
+/** Aviso del capitán si el barco no puede zarpar (no se pudo crear su escena 3D en este dispositivo). */
+type SoonKind = 'barco';
 const SOON: Record<SoonKind, { t: [string, string]; p: [string, string]; li: [string, string][] }> = {
-  tripulacion: {
-    t: ['Tripulación: pesca online', 'Crew: online fishing'],
-    p: ['Pronto podrás formar tripulación y salir a pescar con gente de todo el mundo o con tus amigos:', 'Soon you will be able to form a crew and fish with people from all over the world or with your friends:'],
-    li: [
-      ['<b>Tu clan</b>: tripulación con nombre, bandera y ranking.', '<b>Your clan</b>: a crew with a name, a flag and a ranking.'],
-      ['<b>De pesca juntos</b>, desde costa o en barco, en la misma escena.', '<b>Fishing together</b>, from the shore or by boat, in the same scene.'],
-      ['<b>Competiciones en vivo</b> con marcador en tiempo real.', '<b>Live competitions</b> with a real-time scoreboard.'],
-      ['<b>Chat</b> para picar a los rivales y avisar de dónde entran.', '<b>Chat</b> to tease rivals and share where they are biting.'],
-    ],
-  },
-  torneo: {
-    t: ['Torneos', 'Tournaments'],
-    p: ['Concursos con hora de salida y de llegada. El que más peso saque, se lleva el botín.', 'Contests with a start and end time. Whoever lands the most weight takes the loot.'],
-    li: [
-      ['<b>Torneo de luna llena</b>: de noche y con premio gordo.', '<b>Full moon tourney</b>: at night, with a big prize.'],
-      ['<b>Material libre o igualado</b>: tu caja o la misma para todos.', '<b>Free or equal tackle</b>: your box or the same for everyone.'],
-    ],
-  },
-  retos: {
-    t: ['Retos del día', 'Daily challenges'],
-    p: ['Cada día, tres encargos del capitán con doblones de recompensa.', 'Every day, three jobs from the captain with doubloons as a reward.'],
-    li: [
-      ['Saca 3 calamares con jibionera naranja.', 'Land 3 squid with an orange jig.'],
-      ['Suelta una pieza pequeña.', 'Release a small one.'],
-      ['Pesca en la punta rocosa al anochecer.', 'Fish the rocky point at dusk.'],
-    ],
-  },
   barco: {
-    t: ['Pesca en barco', 'Boat fishing'],
-    p: ['Pronto podrás salir en barca y pescar de tres formas:', 'Soon you will be able to go out by boat and fish in three ways:'],
+    t: ['El llaüt no arranca', 'The llaüt won\'t start'],
+    p: ['Este móvil no ha podido preparar la escena del barco. Prueba esto y vuelve a intentarlo:', 'This phone could not set up the boat scene. Try this and have another go:'],
     li: [
-      ['A <b>fondo</b>: fondeado sobre un bajo, con jibionera pesada.', '<b>Bottom fishing</b>: anchored over a shoal, with a heavy jig.'],
-      ['Con <b>volantín</b>: de noche, con luz y la línea en la mano.', '<b>Handline</b>: at night, with a lamp and the line in your hand.'],
-      ['Al <b>curri</b>: navegando despacio a lo largo de la costa.', '<b>Trolling</b>: sailing slowly along the coast.'],
+      ['Cierra otras apps y pestañas abiertas.', 'Close other apps and open tabs.'],
+      ['En <b>Ajustes</b>, pon los gráficos en calidad <b>baja</b>.', 'In <b>Settings</b>, set graphics quality to <b>low</b>.'],
+      ['Mientras tanto, desde costa se pesca igual de bien.', 'Meanwhile, fishing from the shore works just as well.'],
     ],
   },
 };
@@ -191,8 +164,8 @@ function openSoon(kind: SoonKind) {
   $('soonTitle').textContent = t(d.t);
   $('soonText').textContent = t(d.p);
   $('soonList').innerHTML = d.li.map((x) => `<li>${t(x)}</li>`).join('');
-  $('soonArt').innerHTML = kind === 'barco' ? BOAT_ART : '';
-  $('soonArt').hidden = kind !== 'barco';
+  $('soonArt').innerHTML = BOAT_ART;
+  $('soonArt').hidden = false;
   $('soonPop').classList.remove('hidden');
 }
 
@@ -586,6 +559,6 @@ async function boot() {
   // Cuenta (común con Pocopescas): si hay sesión o se vuelve de Google, se recupera y se sincroniza.
   void import('./cloud/view').then((m) => m.bootCloud((html, action) => notice(html, action, action ? 30000 : 9000)));
 }
-// Pantallas de vista previa (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
+// Pantallas del puerto (tripulación, torneos, retos, arcade, Mi zona, perfil, buzón).
 initFeatures({ save, stats: () => game?.stats ?? null, openMenu: (tab) => game?.openMenu(tab, true) });
 void boot();

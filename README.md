@@ -20,14 +20,27 @@ npm run build        # versión de producción en dist/
 
 Añadiendo `?debug` a la URL tienes el juego en la consola como `window.game`.
 
-## Qué hay en la fase 1 (prototipo)
+## Qué incluye la v1.0
+
+- **Pesca desde costa**: el Puerto de las Farolas (31 puestos), la Cala de la Posidonia y la Punta de las Rocas, con egging completo, pelea, Kraken, basura del fondo, fondo por experiencia y condiciones reales (viento, corriente, luna, temporada).
+- **Pesca en barco** con el llaüt: a fondo, a lance y al curri; moverse hacia delante o hacia atrás mientras se pesca y foco que atrae a los calamares a la vista bajo el casco; dobletes y tripletes con el montaje de varias jibioneras; sepia y pulpo; rivales, choques, imprevistos y tormentas; astillero y encargos del puerto.
+- **Cocina del Capitán**: recetas desde la ficha de captura, efecto «barriga llena» y plato del día.
+- **Tripulación**: clanes, amigos y chat (grupo cerrado de jugadores).
+- **Torneos** semanales online y contra bots.
+- **Retos del día** con cofre y racha, **Logros**, **Personalizar** el pescador y **Perfil** con clasificación.
+- **Arcade**: cuatro minijuegos (esquivar la tinta, carrera de calamares, clavada de reflejos y limpiar el puerto) con récords y doblones.
+- **Mi zona**: el tiempo real de tu costa (Open-Meteo) con el índice de calamar y las mejores horas.
+- **Buzón** con las cartas del Capitán Tintanegra y regalo de bienvenida.
+- **Cuenta en la nube** (común con Pocopescas), español e inglés, vertical y apaisado, instalable como app.
+
+## Detalle de la pesca desde costa
 
 - Puerto (dársena con farolas), ciclo día/noche real según la fecha: sol, luna con su fase, estrellas, nubes de bolas suaves que van con el viento, faros con destello y halo, un barco de pesca que entra a puerto, amarra y vuelve a salir, barcas meciéndose, lisas que saltan y vecinos que pescan de verdad (lanzan, dejan caer, recogen a tirones, clavan, sacan el calamar y a ratos se sientan).
-- **Portada y menú principal**: la portada es también la pantalla de carga. Título arriba, la pesca desde costa en directo en la mitad de arriba y la barca navegando en la de abajo (en apaisado, izquierda y derecha), separadas por una línea; cada mitad aparece cuando su escena está lista y «¡A Pescar!» se activa al terminar. La primera vez pregunta cómo jugar (con movimiento o táctil, mano y modo) y luego lleva al **menú principal**: pescar desde costa, pescar en barco (prototipo, con la barca navegando en la tarjeta), caja, tienda, cuaderno y ajustes. Desde el menú de la partida se vuelve al menú principal.
-- **Pesca en barco (prototipo)**: no se elige un sitio. Se abre un trozo de costa (pueblo, puerto, faro, calas y rocas) visto desde arriba y se mueve la barca con un joystick (WASD en PC). La **sonda** dibuja el fondo y las manchas de calamar; hay mapa con la posición. Parado sobre al menos 3 m de agua aparece «Fondear y pescar» y se pesca con la misma simulación que en costa, en una vista lateral.
+- **Portada y menú principal**: la portada es también la pantalla de carga. Título arriba, la pesca desde costa en directo en la mitad de arriba y la barca navegando en la de abajo (en apaisado, izquierda y derecha), separadas por una línea; cada mitad aparece cuando su escena está lista y «¡A Pescar!» se activa al terminar. La primera vez pregunta cómo jugar (con movimiento o táctil, mano y modo) y luego lleva al **menú principal**: pescar desde costa, pescar en barco, caja, tienda, cuaderno y ajustes. Desde el menú de la partida se vuelve al menú principal.
+- **Pesca en barco**: se abre un trozo de costa (pueblo, puerto, faro, calas y rocas) y se lleva el llaüt con un joystick (WASD en PC). La **sonda** dibuja el fondo y las manchas de calamar; hay mapa con la posición.
 - **Gráficos renovados**: cielo reflejado en los materiales, sombras, postproceso (antialias, tono ACES y, en calidad alta, bloom, nitidez, viñeta y color), texturas PBR generadas por código, mar con reflejos, brillo y espuma en la orilla, farolas de cuello de cisne, faros detallados y cascos de barco modelados. El pescador tiene cuerpo, cara y ropa de formas suaves; la caña lleva anillas, porta-carrete y un carrete detallado, y hay caja-asiento «TINTANEGRA», cubo, bandeja y móvil nuevos, además de calamar y jibioneras rehechos.
 - **Rendimiento** (sin bajar gráficos): rocas, piedras, matorral y posidonia como *thin instances* (una llamada de dibujo por grupo); piezas fijas del puerto, nubes y barcas unidas por material; sombras recortadas por cascada y sin piezas diminutas; los vecinos que no se ven no recalculan su cuerpo; piezas pequeñas de los pescadores lejanos no se dibujan; el reflejo del cielo solo se recaptura cuando cambia; texturas procedurales calculadas en *web workers*; resolución dinámica si un móvil no llega a ~45 fps. Medido en una GPU integrada a resolución de iPhone: de ~15 a ~32 fps pescando y de ~18 a ~13 s de carga (≈8 s con la caché de shaders).
-- **Mapa de la costa**: el Puerto de las Farolas (con sus 31 puestos), la **Cala de la Posidonia** (resguardada, praderas de posidonia) y la **Punta de las Rocas** (expuesta, mucho fondo y calamares más grandes), cada una con su escenario. Próximamente: Playa Larga y tres zonas de barco.
+- **Mapa de la costa**: el Puerto de las Farolas (con sus 31 puestos), la **Cala de la Posidonia** (resguardada, praderas de posidonia) y la **Punta de las Rocas** (expuesta, mucho fondo y calamares más grandes), cada una con su escenario.
 - **Agua transparente**: de día se ven el fondo, las piedras grandes a lo lejos, las praderas de posidonia y bancos de peces que pasan por delante. Cuando la jibionera ya está cerca se ve el starlite brillando bajo el agua.
 - **Cabos de fondeo**: las boyas del puerto tienen su cabo hasta el fondo; si la jibionera pasa por ahí, se lía (también se ven en el visor).
 - **Corrientes** que cambian de fuerza y sentido a lo largo del día: arrastran la jibionera, se ven vetas y una línea de espuma en el agua y las gaviotas la siguen y se lanzan a por el pasto. El visor indica hacia dónde tira.
@@ -82,10 +95,8 @@ El juego es de uso interno en el grupo. Para publicarlo sin marcas reales: `USE_
 
 Velocidades de hundimiento, pesos y «atracción» de cada jibionera, tallas y normativa (`src/data/`), y la frecuencia de picadas (`src/sim/squid.ts`). Son aproximaciones.
 
-## Siguientes fases
+## Más adelante
 
-2. Más sitios de costa (Playa Larga) y que el mentor avise si hay sitios mejores. Sepia (solo fondo) y pulpo. Personalización del pescador. Supabase (cuenta y guardado en la nube).
-3. Barco (sobre el prototipo): costa definitiva, plotter con marcas, deriva por viento/corriente (ronsar), curry, a fondo parado, caña o volantín.
-4. Competiciones (material libre / igualado), modo arcade a una mano, «Mi zona» con meteo real (Open-Meteo).
-5. App con Capacitor (vibración nativa en iPhone, compras, anuncios no invasivos).
-6. **Multijugador online («Tripulación»)**: pescar con gente de todo el mundo o con amigos, clanes (tripulación con nombre, bandera y ranking), salir juntos de pesca desde costa o en barco, competiciones en vivo con marcador en tiempo real y chat. En el puerto ya hay pestaña «Tripulación» bloqueada y accesos «Torneo» y «Retos» con «Próximamente». Por decidir: backend en tiempo real (p. ej. Supabase Realtime o un servidor WebSocket propio) y moderación del chat.
+- Más sitios de costa (Playa Larga) y que el mentor avise si hay sitios mejores.
+- App con Capacitor (vibración nativa en iPhone).
+- Pescar juntos en la misma escena (desde costa o en barco) con marcador en tiempo real.

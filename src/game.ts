@@ -237,6 +237,13 @@ export class Game {
     this.hud.setCoins(this.save.doblones);
     syncBuffChip(this.save.buff);
     this.refreshConditions();
+    // Premios que llegan de fuera de la partida (torneos, src/tourney): cobro con aviso y monedas.
+    window.addEventListener('egi-earn', (e) => {
+      const d = (e as CustomEvent<{ n: number; why: string; done?: boolean }>).detail;
+      if (!d || d.done) return;
+      d.done = true;
+      this.earn(d.n, d.why);
+    });
   }
 
   /** WP3: lo último que escribió el efecto de cocina en sizeMul/spotBonus (para no acumularlo). */
@@ -653,6 +660,12 @@ export class Game {
   private catchFlow(c: Catch, done: () => void) {
     c.method ??= 'costa';
     c.mode ??= this.save.settings.mode;
+    // Sitio y jibionera (para el cuaderno y la tarjeta de compartir). En barco no hay puesto de costa.
+    if (c.method === 'costa') {
+      c.spot ??= this.spotPlace.name;
+      const tk = this.session.tackle;
+      c.jig ??= `${brandName(tk.jig.brand)} ${tk.jig.model} ${tk.jig.size.toFixed(1)} · ${tk.color.name}`;
+    }
     showCatchCard(c, {
       offer: catchOffer(this.save, c),
       cookbook: this.save.cookbook ?? {},

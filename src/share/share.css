@@ -1,0 +1,205 @@
+/* Compartir: botón y hoja propia (escritorio o si el móvil no deja compartir la imagen). */
+.sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 201, 93, 0.55);
+  background: rgba(244, 201, 93, 0.14);
+  color: #f4c95d;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sh-btn:active {
+  transform: scale(0.96);
+}
+.sh-btn.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.sh-ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: currentColor;
+}
+.sh-btn.sm {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+}
+.sh-btn.icon-only span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.ck-share-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.sh-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: rgba(3, 10, 16, 0.72);
+  backdrop-filter: blur(3px);
+}
+.sh-box {
+  position: relative;
+  width: min(380px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 18px;
+  background: #0f2534;
+  border: 1px solid rgba(244, 201, 93, 0.35);
+  color: #eaf4f8;
+  text-align: center;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+.sh-h {
+  display: block;
+  font-size: 1.1rem;
+  margin-bottom: 10px;
+}
+.sh-x {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  line-height: 1;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: none;
+  color: #cfe2ec;
+  font-size: 1.6rem;
+  cursor: pointer;
+}
+.sh-img {
+  display: block;
+  width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.sh-acts {
+  display: grid;
+  gap: 8px;
+}
+.sh-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #eaf4f8;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sh-go.gold {
+  background: #f4c95d;
+  color: #2b1a04;
+  border-color: #f4c95d;
+}
+.sh-go.wa {
+  background: #1f8f4e;
+  border-color: #1f8f4e;
+  color: #fff;
+}
+.sh-tip {
+  display: block;
+  margin-top: 10px;
+  opacity: 0.7;
+  font-size: 0.75rem;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .sh-box {
+    width: min(620px, 100%);
+    display: grid;
+    grid-template-columns: 0.8fr 1fr;
+    gap: 12px;
+    align-items: center;
+    text-align: left;
+  }
+  .sh-h,
+  .sh-acts,
+  .sh-tip {
+    grid-column: 2;
+  }
+  .sh-img {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    max-height: calc(100vh - 60px);
+    margin: 0;
+  }
+  .ck-share-row {
+    margin-top: 4px;
+  }
+}
+
+/* Cuaderno: chip en cada lámina (fondo claro) y en cada línea del registro. */
+.plate {
+  position: relative;
+}
+.plate .sh-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  background: rgba(58, 44, 30, 0.12);
+  border-color: rgba(58, 44, 30, 0.35);
+  color: #6b4a1e;
+}
+.log .sh-btn {
+  float: right;
+  width: 30px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  margin: -3px 0 0 8px;
+}
+/* Logros: botón pequeño bajo la medalla conseguida. */
+.ft-medal .sh-btn {
+  margin-top: 5px;
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 0.62rem;
+  gap: 4px;
+}
+.ft-medal .sh-btn .sh-ic {
+  width: 12px;
+  height: 12px;
+}
+/* Resumen del barco al volver a puerto. */
+.bm-share {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 6px;
+}

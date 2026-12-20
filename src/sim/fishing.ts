@@ -43,6 +43,10 @@ export interface Catch {
   mode?: GameMode;
   /** Cómo se pescó: desde costa, en barco a fondo (montaje), en barco lanzando la caña o al curry. */
   method?: CatchMethod;
+  /** Sitio donde se pescó (nombre ya traducido, para el cuaderno y la tarjeta de compartir). */
+  spot?: string;
+  /** Jibionera con la que se pescó (marca, modelo, tamaño y color). */
+  jig?: string;
 }
 
 export type CatchMethod = 'costa' | 'fondo' | 'lance' | 'curry' | 'nasa';

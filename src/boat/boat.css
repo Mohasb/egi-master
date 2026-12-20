@@ -2000,3 +2000,84 @@ body.fighting .bm-say {
     grid-row: 4;
   }
 }
+
+/* ================================================ fondeado: moverse al ralentí (Avante / Atrás) */
+.bm-nudge {
+  position: absolute;
+  right: calc(14px + var(--sr));
+  /* Encima del cielo del visor submarino (arriba a la derecha), sin tapar el barco ni el aparejo. */
+  top: calc(58px + var(--st) + min(24vh, 190px) + 8px + 4px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 16px;
+  background: var(--bm-panel, rgba(10, 24, 36, 0.85));
+  transition: opacity 0.25s;
+}
+.bm-nudge-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9fc3d6;
+  pointer-events: none;
+}
+.bm-nudge-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 92px;
+  min-height: 44px;
+  padding: 6px 12px 6px 8px;
+  font-size: 15px;
+  font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.bm-nudge-btn svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.bm-nudge-btn.bm-press,
+.bm-nudge-btn.bm-on {
+  background: #ffd56b;
+  color: #3a2508;
+  box-shadow: 0 0 0 2px #ffd56b, 0 0 14px rgba(255, 213, 107, 0.6);
+}
+.bm-nudge.bm-dim {
+  opacity: 0.35;
+  pointer-events: none;
+}
+body.fighting .bm-nudge {
+  opacity: 0;
+  pointer-events: none;
+}
+.bm-curry .bm-nudge {
+  display: none;
+}
+@media (orientation: portrait) {
+  .bm-nudge {
+    top: calc(var(--bm-son-top) + var(--bm-son-h) + 8px + 4px);
+  }
+  .bm-kit.bm-anchored .bm-nudge {
+    top: calc(max(calc(var(--st) + 120px), 40vh) + 4px);
+  }
+}
+/* Apaisado: arriba, entre la hora y el mapa (sin tapar el visor, la sonda ni el carrete). */
+@media (orientation: landscape) {
+  .bm-nudge {
+    top: calc(var(--st) + 8px);
+    right: calc(118px + var(--sr));
+    padding: 4px;
+  }
+  .bm-nudge-lbl {
+    display: none;
+  }
+  .bm-nudge-btn {
+    min-width: 0;
+  }
+}

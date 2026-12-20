@@ -168,22 +168,6 @@
   color: #fff;
   text-shadow: 0 3px 0 #05070d;
 }
-.arc-dev {
-  position: absolute;
-  top: -14px;
-  left: 50%;
-  transform: translateX(-50%) rotate(-2deg);
-  padding: 4px 16px;
-  font-size: 0.68rem;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: #2a1606;
-  background: linear-gradient(180deg, #ffd77a, #f2b33d 55%, #d48d22);
-  border: 2.5px solid #05070d;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%, 8px 50%);
-}
 .arc-cap {
   display: flex;
   align-items: flex-start;
@@ -414,25 +398,12 @@
 }
 
 /* ---- tarjetas de la pantalla Arcade (features.ts) */
-.arc-dev-sec .ft-stamp {
-  margin-bottom: -8px;
-}
-.arc-dev-sec .ft-games {
-  padding-top: 2px;
+/* Los cuatro minijuegos: 2x2 también en apaisado (3 columnas dejarían uno suelto). */
+@media (orientation: landscape) {
+  .ft-games.arc-games {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .ft-game.arc-live {
   box-shadow: 0 0 0 2px rgba(242, 179, 61, 0.35), 0 3px 0 rgba(0, 0, 0, 0.45);
-}
-.ft-game.arc-soon {
-  opacity: 0.5;
-  filter: grayscale(0.6);
-}
-.ft-game.arc-soon .ft-gfoot > span {
-  color: #ffe08a;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.ft-game.arc-soon button[disabled] {
-  opacity: 0.6;
-  pointer-events: none;
 }

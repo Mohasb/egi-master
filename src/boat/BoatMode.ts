@@ -21,6 +21,8 @@ import { Rng, clamp, smoothstep as smooth } from '../sim/rng';
 import { tx } from '../i18n';
 import { BoatFx } from './ui/fx';
 import { quip, radioLine, outingTitle, type QuipKind, type RadioKind } from './ui/quips';
+import { LampPull, lampDark } from './lampPull';
+import { nudgeSpeed, dragJig, NUDGE_MIN_DEPTH, NUDGE_TAP_S } from './nudge';
 
 /** Zona del indicador del carrete en la pelea: soltar (en cero) o recoger. */
 const CUE_LETGO = { lo: 0, hi: 0.05 };
@@ -28,6 +30,8 @@ const CUE_REEL = { lo: 0.3, hi: 1.4 };
 /** Velocidades del curry que se pueden elegir (nudos). */
 const CURRY_KN = [1.6, 2.0, 2.3, 2.7, 3.1, 3.5];
 const KN = 1.944;
+/** Tope del calamar que cuenta bajo el barco (con varios bancos arrimados por el foco no se dispara). */
+const INFL_MAX = 1.8;
 /** Lo que cuesta cada salida de un imprevisto (doblones). */
 const COST_TOW = 120;
 const COST_DIVER = 60;
@@ -117,7 +121,17 @@ export class BoatMode {
   /** Foco encendido: segundos que quedan y multiplicador de picadas. */
   private lampT = 0;
   private lampMul = 1;
-  private lampUsed = false;
+  /** El foco arrima los bancos que hay a la vista hasta debajo del barco (con enfriamiento). */
+  private lampPull!: LampPull;
+  private heatT = 0;
+  /** Moverse pescando: dirección pedida (1 avante, -1 atrás), si se mantiene pulsado y lo mínimo de un toque. */
+  private nudgeDir: -1 | 0 | 1 = 0;
+  private nudgeHeld = false;
+  private nudgeMinT = 0;
+  /** Metros movidos desde que se paró el barco (para el aviso de «fondeado otra vez») y en el último paso. */
+  private nudgeRun = 0;
+  private stepMoved = 0;
+  private nudgeSaid = false;
   /** Minijuego o modal abierto: no se conduce ni se evalúan acciones. */
   private busy = false;
   /** Hélice enredada en un trasmallo: el motor no tira. */
@@ -154,6 +168,7 @@ export class BoatMode {
     this.attract = opts.attract;
     this.bs = new BoatScene(canvas, opts.quality, opts.attract);
     this.schools = makeSchools(5);
+    this.lampPull = new LampPull(this.schools);
     const z0 = coastZ(HARBOUR.x) + 70;
     this.pose = { x: HARBOUR.x - 6, z: z0, heading: 0, speed: 0, roll: 0 };
     if (opts.attract) this.placeOnRoute();
@@ -242,6 +257,8 @@ export class BoatMode {
     this.bs.setStorm(0);
     this.hud?.root.classList.remove('bm-rain');
     this.lampT = 0;
+    this.lampPull.reset(this.schools);
+    this.paintHeat();
     this.bumps = 0;
     this.snag = null;
     this.stuck = false;
@@ -478,8 +495,9 @@ export class BoatMode {
       if (i >= 0) return x.setAction(`pot${i}`, tx('Virar la nasa', 'Haul the pot'), () => this.haulPot(i), true);
     }
     const s = this.session;
-    if (this.mode === 'anchor' && s && s.phase === 'idle' && !this.lampUsed && this.duskK() > 0.45) {
-      if (this.save.up.luz >= 1) return x.setAction('lamp', tx('Encender el foco', 'Light the lamp'), () => this.lamp(), true);
+    if (this.mode === 'anchor' && s && (s.phase === 'idle' || (s.phase === 'fishing' && !s.grabbed)) && this.lampPull.ready && !this.nudgeHeld && this.nudgeMinT <= 0) {
+      const big = this.save.up.luz >= 1;
+      return x.setAction(big ? 'lamp' : 'torch', big ? tx('Encender el foco', 'Light the lamp') : tx('Encender la linterna', 'Light the torch'), () => this.lamp(), this.duskK() > 0.45);
     }
     x.setAction(null);
   }
@@ -522,20 +540,81 @@ export class BoatMode {
     });
   }
 
-  /** Foco de calamarero: minijuego; según la nota, más picadas un par de minutos. */
+  /**
+   * Foco de calamarero: los bancos que hay a la vista se van arrimando hasta quedarse debajo del barco
+   * (de noche mucho más que de día). Con el foco del astillero hay minijuego: según la nota, se arriman
+   * antes y pican más. Con la linterna de proa, sin minijuego y solo un banco.
+   */
   private lamp() {
-    if (this.busy || !this.layer) return;
-    this.busy = true;
-    this.lampUsed = true;
+    if (this.busy || !this.layer || this.mode !== 'anchor' || !this.lampPull.ready) return;
     this.extras?.setAction(null);
+    const lv = this.save.up.luz;
+    const go = (sc: number) => {
+      const p = this.pose;
+      const dark = lampDark(this.duskK());
+      const n = this.lampPull.light(this.schools, p.x, p.z, { level: lv, power: sc, dark });
+      this.lampMul = 1 + 0.8 * sc * dark;
+      this.lampT = this.lampPull.on;
+      if (this.session && n > 0) this.session.arcadeSpawn = true;
+      this.inflT = 0;
+      this.kit?.audio.creak();
+      this.kit?.vibrate([20, 30, 20]);
+      const day = dark < 0.5;
+      const title = lv >= 1 ? tx('¡FOCO ENCENDIDO!', 'LAMP ON!') : tx('¡LINTERNA ENCENDIDA!', 'TORCH ON!');
+      const sub =
+        n <= 0
+          ? tx('No hay ningún banco a la vista. Muévete hacia las manchas doradas', 'No school in sight. Move towards the golden patches')
+          : n === 1
+            ? tx('Un banco ha visto la luz y viene hacia el barco', 'A school has seen the light and is coming to the boat')
+            : tx(`${n} bancos han visto la luz y vienen hacia el barco`, `${n} schools have seen the light and are coming to the boat`);
+      this.fx?.bannerIt(title, { sub, small: true, secs: 2.8, tone: n > 0 ? 'gold' : 'blue' });
+      this.quipCd = 0;
+      setTimeout(() => !this.fighting() && this.capt(n <= 0 ? 'lampNone' : day ? 'lampDay' : 'lampOn', { force: true, secs: 5 }), 2900);
+      this.paintHeat();
+    };
+    // La linterna de proa (sin foco del astillero) luce poco: sin minijuego y con nota baja.
+    if (lv < 1) return go(0.35);
+    this.busy = true;
     playLamp(this.layer, this.rng, (p) => this.kit?.vibrate(p)).then((sc) => {
       this.busy = false;
-      this.lampMul = 1 + 0.8 * sc;
-      this.lampT = 120;
-      if (this.session) this.session.arcadeSpawn = true;
-      this.inflT = 0;
-      this.hud?.toast(sc > 0.6 ? tx('¡El banco ha subido a la luz! Baja el montaje', 'The school rose to the light! Drop the rig') : tx('Algo ha subido a la luz', 'Some squid came up to the light'), 2.6);
+      if (this.mode === 'anchor') go(sc);
     });
+  }
+
+  /** Sucesos del foco: el banco llega, se espanta, se apaga o ya se puede volver a encender. */
+  private lampStep(dt: number) {
+    const p = this.pose;
+    const L = this.lampPull;
+    for (const e of L.step(dt, this.schools, p.x, p.z, this.stepMoved)) {
+      if (e.type === 'arrived') {
+        this.kit?.audio.tap();
+        this.kit?.vibrate([15, 40, 15]);
+        this.hud?.sonarAlert(tx('¡BAJO EL BARCO!', 'UNDER THE BOAT!'));
+        if (!this.fighting()) this.fx?.bannerIt(tx('¡CALAMAR BAJO EL BARCO!', 'SQUID UNDER THE BOAT!'), { sub: quip('lampArrived'), tone: 'green', small: true, secs: 3 });
+      } else if (e.type === 'spooked') {
+        this.lampT = 0;
+        this.kit?.audio.lost();
+        if (!this.fighting()) this.fx?.bannerIt(tx('¡ESPANTADOS!', 'SPOOKED!'), { sub: quip('lampSpooked'), tone: 'red', small: true, secs: 3 });
+      } else if (e.type === 'off') {
+        this.lampT = 0;
+        if (this.mode === 'anchor') this.hud?.toast(tx(`El foco se ha calentado: déjalo enfriar un poco y los bancos vuelven a su sitio`, `The lamp has overheated: let it cool down; the schools drift back home`), 3.5);
+      } else if (e.type === 'ready') {
+        if (this.mode === 'anchor' && this.session?.phase !== 'fight') this.hud?.toast(tx('El foco ya se ha enfriado: puedes volver a encenderlo', 'The lamp has cooled down: you can light it again'), 2.6);
+      }
+    }
+    if (L.on > 0) this.lampT = L.on;
+    this.bs.setLamp(this.mode !== 'sail' || L.on > 0, L.on > 0 ? 1 : 0);
+    const fv = this.hud?.fishView;
+    if (fv) {
+      fv.lamp += ((L.on > 0 ? 1 : 0) - fv.lamp) * Math.min(1, dt * 1.5);
+      fv.pull = L.on > 0 && L.pulled.size ? L.progress(this.schools, p.x, p.z) : -1;
+    }
+    // El mapa sigue a los bancos mientras se mueven.
+    this.heatT -= dt;
+    if (this.heatT <= 0 && (L.on > 0 || L.cool > 0)) {
+      this.heatT = 0.5;
+      this.paintHeat();
+    }
   }
 
   // ----- imprevistos
@@ -709,7 +788,7 @@ export class BoatMode {
         if (this.schoolAt(p.x, p.z).infl > this.sonarThr()) next(tx('¡La sonda marca calamar! Suelta el mando para parar y pulsa Fondear', 'Squid on the sonar! Let go to stop and tap Anchor'));
         return;
       case 3:
-        if (this.mode === 'anchor') next(tx('Baja el montaje de 3 jibioneras al fondo (o mantén Lanzar caña). Da tirones y, cuando toque, toca para clavar', 'Drop the 3-jig rig to the bottom (or hold Cast). Jerk it and tap to strike on a bite'), 14);
+        if (this.mode === 'anchor') next(tx('Baja el montaje de 3 jibioneras al fondo (o mantén Lanzar caña). Da tirones y, cuando toque, toca para clavar. Si el calamar queda un poco más allá, acércate con Avante y Atrás; al anochecer, enciende la luz y vendrá él', 'Drop the 3-jig rig to the bottom (or hold Cast). Jerk it and tap to strike on a bite. If the squid is a bit further, move with Ahead and Astern; at dusk, light the lamp and it will come to you'), 16);
         return;
       case 4:
         if (this.tutT > 14 || this.outingN > 0) {
@@ -770,6 +849,9 @@ export class BoatMode {
     if (on) {
       this.liftAnchor();
       this.stopCurry();
+      this.lampPull.reset(this.schools);
+      this.lampT = 0;
+      this.bs.setLamp(false);
       this.hud?.setVisible(false);
       this.extras?.hideSay();
       this.extras?.toggleGoals(false);
@@ -804,6 +886,7 @@ export class BoatMode {
     h.onAnchor = () => this.dropAnchor();
     h.onLift = () => this.liftAnchor();
     h.onCast = () => this.cast();
+    h.onNudge = (dir, down) => this.nudge(dir, down);
     h.onThrow = (pw) => this.throwCast(pw);
     h.onJerk = () => this.doJerk(0.7);
     h.onKeep = () => {
@@ -900,7 +983,6 @@ export class BoatMode {
       // Un minuto de juego cada 4 s: de las 19:00 a la noche cerrada en unos 10 minutos.
       this.clockMin = Math.min(23.5 * 60, this.clockMin + dt / 4);
       this.bs.setDusk(this.duskK());
-      this.bs.setLamp(this.mode !== 'sail');
       this.hud?.setClock(this.clockMin);
     }
     // Gaviotas sobre los bancos fuertes más cercanos (la pista del mar).
@@ -924,10 +1006,14 @@ export class BoatMode {
       this.drive(dt, CURRY_KN[this.curryKn] / KN);
       this.curryStep(dt);
     } else {
-      p.speed *= Math.exp(-2 * dt);
+      this.nudgeStep(dt);
       this.fishStep(dt);
     }
+    const x0 = p.x;
+    const z0 = p.z;
     this.integrate(dt);
+    this.stepMoved = Math.hypot(p.x - x0, p.z - z0);
+    if (this.mode === 'anchor') this.afterNudge(this.stepMoved, p.speed);
     if (!this.attract && this.hud) this.hudStep(dt);
   }
 
@@ -948,7 +1034,7 @@ export class BoatMode {
     stepRivals(this.rivals, this.schools, dt, this.rng, this.duskK(), taken);
     this.bs.setRivals(this.rivals);
     this.stormStep(dt);
-    if (this.lampT > 0) this.lampT -= dt;
+    this.lampStep(dt);
     this.netGrace = Math.max(0, this.netGrace - dt);
     // La hélice (popa) pasando por encima de un trasmallo con poco fondo.
     if (!this.stuck && !this.busy && this.netGrace <= 0 && (this.mode === 'sail' || this.mode === 'curry')) {
@@ -964,7 +1050,7 @@ export class BoatMode {
     this.engT -= dt;
     if (this.engT <= 0) {
       this.engT = 0.1;
-      const on = (this.mode === 'sail' || this.mode === 'curry') && !this.stuck;
+      const on = ((this.mode === 'sail' || this.mode === 'curry') && !this.stuck) || (this.mode === 'anchor' && Math.abs(p.speed) > 0.05);
       this.kit?.audio.engine(on ? 0.12 + 0.88 * Math.min(1, Math.abs(p.speed) / this.maxSpeed()) : 0);
     }
     this.actT -= dt;
@@ -1055,7 +1141,8 @@ export class BoatMode {
     }
     p.x = clamp(nx, MAP.x0 + 25, MAP.x1 - 25);
     p.z = clamp(nz, MAP.z0 + 25, MAP.z1 - 25);
-    if (p.speed < 0) p.speed = Math.min(0, p.speed + 1.5 * dt);
+    // Marcha atrás (tras un golpe) se frena sola; fondeado, la manda el ralentí.
+    if (p.speed < 0 && this.mode !== 'anchor') p.speed = Math.min(0, p.speed + 1.5 * dt);
     if (!this.attract) this.collide(dt);
   }
 
@@ -1234,8 +1321,10 @@ export class BoatMode {
     const sz = Math.cos(side);
     const ax = p.x;
     const az = p.z;
-    const depth = (x: number) => Math.max(1.2, depthAt(ax + sx * x, az + sz * x));
-    const bottom = (x: number): BottomType => bottomAt(ax + sx * x, az + sz * x);
+    // El perfil sigue al barco (al moverse fondeado con el ralentí, el fondo de la vista cambia).
+    const at = this.anchorAt;
+    const depth = (x: number) => Math.max(1.2, depthAt(at.x + sx * x, at.z + sz * x));
+    const bottom = (x: number): BottomType => bottomAt(at.x + sx * x, at.z + sz * x);
     const spot: Spot = {
       id: 'barco-proto',
       name: tx('Barco', 'Boat'),
@@ -1259,8 +1348,7 @@ export class BoatMode {
     this.night = cond.night > 0.5;
     const s = new FishingSession(spot, defaultTackle(), cond, this.rng);
     // Cuantos más calamares haya bajo el barco (según la sonda), más picadas.
-    let infl = 0;
-    for (const sc of this.schools) infl += sc.strength * Math.exp(-((Math.hypot(sc.x - ax, sc.z - az) / sc.r) ** 2));
+    let infl = Math.min(INFL_MAX, this.schoolAt(ax, az).infl);
     if (occupied(this.rivals, ax, az)) infl *= 0.6;
     s.spotBonus = (0.35 + 1.4 * infl) * this.biteMul();
     // Mismo modo que en costa (Arcade o Lobo de Mar). El calamar «regalado» de Arcade, solo si hay calamar debajo.
@@ -1273,8 +1361,10 @@ export class BoatMode {
     s.rigJigs = 3;
     s.sinkMul = 2.6;
     s.benthic = 0.12;
-    this.lampUsed = false;
-    this.lampT = 0;
+    this.nudgeDir = 0;
+    this.nudgeHeld = false;
+    this.nudgeMinT = 0;
+    this.nudgeRun = 0;
     // Ceremonia del ancla: cadena, chapuzón y un par de vibraciones.
     this.kit?.audio.creak();
     setTimeout(() => this.kit?.audio.splash(), 350);
@@ -1304,6 +1394,10 @@ export class BoatMode {
     this.session?.reset();
     this.session = null;
     this.mode = 'sail';
+    this.nudgeDir = 0;
+    this.nudgeHeld = false;
+    this.nudgeMinT = 0;
+    this.nudgeRun = 0;
     this.releaseKit();
     this.hud?.setMode('sail');
   }
@@ -1358,7 +1452,86 @@ export class BoatMode {
     // El calamar del banco ronda también el barco (y su luz): cuenta lo que hay debajo y donde cae el jig.
     const here = this.schoolAt(a.x, a.z).infl;
     const there = this.schoolAt(a.x + Math.sin(a.side) * x, a.z + Math.cos(a.side) * x).infl;
-    return Math.max(here * 0.85, there);
+    return Math.min(INFL_MAX, Math.max(here * 0.85, there));
+  }
+
+  // ----- moverse pescando (ralentí con el ancla a la pendura)
+
+  /** Botones Avante / Atrás: pulsar (y mantener) mueve; un toque corto mueve unos metros. */
+  private nudge(dir: -1 | 1, down: boolean) {
+    if (this.mode !== 'anchor') return;
+    if (down) {
+      this.nudgeDir = dir;
+      this.nudgeHeld = true;
+      this.nudgeMinT = NUDGE_TAP_S;
+      if (!this.nudgeSaid) {
+        this.nudgeSaid = true;
+        this.hud?.toast(tx('Motor al ralentí y ancla a la pendura: se vuelve a fondear sola al parar', 'Engine idling, anchor aweigh: it drops again by itself when you stop'), 3);
+      }
+    } else if (dir === this.nudgeDir) this.nudgeHeld = false;
+  }
+
+  /** Por qué no se puede mover ahora (o null si se puede). */
+  private nudgeBlock(dir: number): string | null {
+    const s = this.session;
+    if (!s) return '';
+    if (s.phase === 'fight' || s.phase === 'landing' || s.phase === 'result' || s.grabbed) return tx('Ahora no: ¡tienes un calamar!', 'Not now: you have a squid on!');
+    if (s.snag) return tx('Primero suelta el enganche', 'Free the snag first');
+    if (s.phase === 'casting') return '';
+    if (dir === 0) return null;
+    const p = this.pose;
+    const f = dir >= 0 ? 4 : -3.5;
+    if (depthAt(p.x + Math.sin(p.heading) * f, p.z + Math.cos(p.heading) * f) < NUDGE_MIN_DEPTH) return tx('Muy poco fondo por ahí', 'Too shallow that way');
+    return null;
+  }
+
+  private nudgeStep(dt: number) {
+    const p = this.pose;
+    this.nudgeMinT = Math.max(0, this.nudgeMinT - dt);
+    let dir: -1 | 0 | 1 = this.nudgeHeld || this.nudgeMinT > 0 ? this.nudgeDir : 0;
+    // En PC: W / S (o flechas) también mueven el barco fondeado.
+    const key = this.hud?.keyStick();
+    if (!dir && key && Math.abs(key.y) > 0.5) {
+      dir = key.y > 0 ? 1 : -1;
+      this.nudgeDir = dir;
+    }
+    if (dir && !this.busy) {
+      const why = this.nudgeBlock(dir);
+      if (why !== null) {
+        if (why) this.hud?.toast(why, 1.8);
+        dir = 0;
+        this.nudgeDir = 0;
+        this.nudgeHeld = false;
+        this.nudgeMinT = 0;
+      }
+    }
+    if (this.busy) dir = 0;
+    p.speed = nudgeSpeed(p.speed, dir, dt);
+    this.hud?.nudgeState(!this.busy && this.nudgeBlock(0) === null, p.speed > 0.05 ? 1 : p.speed < -0.05 ? -1 : 0);
+  }
+
+  /** Tras moverse: el ancla y el perfil siguen al barco, el aparejo se arrastra y, al parar, se fondea otra vez. */
+  private afterNudge(moved: number, speed: number) {
+    const p = this.pose;
+    this.anchorAt.x = p.x;
+    this.anchorAt.z = p.z;
+    const s = this.session;
+    if (moved > 1e-4 && Math.abs(speed) > 0.01) {
+      this.nudgeRun += moved;
+      if (s && s.phase === 'fishing' && !s.grabbed && !s.snag) {
+        const j = dragJig(s.jig, { tipX: s.tip.x, depth: s.spot.depth(s.jig.x), rod: s.rigJigs === 1 }, moved);
+        s.jig.x = j.x;
+        s.jig.y = j.y;
+      }
+      this.inflT = Math.min(this.inflT, 0.2);
+    } else if (speed === 0 && this.nudgeRun > 0.8) {
+      // Parado: el ancla vuelve a agarrar.
+      const m = this.nudgeRun;
+      this.nudgeRun = 0;
+      this.kit?.audio.creak();
+      this.kit?.vibrate(18);
+      this.hud?.toast(tx(`Fondeado otra vez (${m.toFixed(0)} m más allá)`, `Anchored again (${m.toFixed(0)} m further)`), 1.8);
+    }
   }
 
   private cast() {
@@ -1550,7 +1723,7 @@ export class BoatMode {
       // Un rival fondeado en el mismo banco se lleva parte del calamar.
       if (occupied(this.rivals, this.anchorAt.x, this.anchorAt.z)) infl *= 0.6;
       s.spotBonus = (0.35 + 1.4 * infl) * this.biteMul();
-      s.arcadeSpawn = infl > 0.3 || this.lampT > 0;
+      s.arcadeSpawn = infl > 0.3 || (this.lampT > 0 && this.lampPull.pulled.size > 0);
       // De noche, en un banco muy fuerte, puede subir el Kraken.
       s.bossChance = this.duskK() > 0.6 && infl > 1 ? 0.05 : 0;
       this.lastInfl = infl;

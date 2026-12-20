@@ -1,5 +1,5 @@
 /**
- * Vista «Mi zona» (versión inicial, en desarrollo): el tiempo real de la costa del jugador para
+ * Vista «Mi zona»: el tiempo real de la costa del jugador para
  * salir a por calamar. Ubicación solo cuando el jugador pulsa el botón; si no, busca su localidad.
  * Datos de Open-Meteo (CC BY 4.0). Se monta dentro del cuerpo de la pantalla de Features.
  */
@@ -191,7 +191,6 @@ export class ZoneView {
 
   private render() {
     const s = this.state;
-    const dev = `<div class="zn-dev"><span class="zn-pill">${tx('En desarrollo', 'In development')}</span><small>${tx('Versión inicial con el tiempo real de tu costa.', 'First version with the real weather on your coast.')}</small></div>`;
     const placeRow =
       this.place && s.k !== 'pick'
         ? `<div class="zn-place">${ICON.pin}<span class="ft-rt"><b>${this.placeName()}</b><small>${fmt(this.place.lat, 2)}, ${fmt(this.place.lon, 2)}</small></span><button class="ft-btn sm" data-act="change">${tx('Cambiar', 'Change')}</button></div>`
@@ -201,9 +200,8 @@ export class ZoneView {
     else if (s.k === 'loading') main = this.skeleton();
     else if (s.k === 'error') main = this.errorHtml(s.err);
     else main = this.dataHtml(s.w, s.stale);
-    const foot = `<p class="zn-soon">${ICON.clock}<span>${tx('Próximamente: pescar en el juego con el tiempo de tu zona.', 'Coming soon: fish in the game with your local weather.')}</span></p>
-      <p class="zn-credit">${tx('Datos meteorológicos', 'Weather data')}: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). ${tx('El índice de calamar es una guía orientativa.', 'The squid index is only a rough guide.')}</p>`;
-    this.root.innerHTML = dev + placeRow + main + foot;
+    const foot = `<p class="zn-credit">${tx('Datos meteorológicos', 'Weather data')}: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). ${tx('El índice de calamar es una guía orientativa.', 'The squid index is only a rough guide.')}</p>`;
+    this.root.innerHTML = placeRow + main + foot;
     this.root.setAttribute('aria-busy', String(s.k === 'loading'));
     this.updateSay();
     if (s.k === 'data') {
@@ -378,17 +376,4 @@ export class ZoneView {
 /** Monta la vista en `root`; `say` es el párrafo del bocadillo del capitán. */
 export function mountZone(root: HTMLElement, say: HTMLElement | null) {
   return new ZoneView(root, say);
-}
-
-// El acceso lateral «Mi zona» ya no es «Pronto»: pasa a «Beta».
-if (typeof document !== 'undefined') {
-  const b = document.querySelector<HTMLElement>('[data-feat="zone"]');
-  if (b) {
-    b.classList.remove('soon');
-    const em = b.querySelector('em');
-    if (em) {
-      em.textContent = 'Beta';
-      em.dataset.en = 'Beta';
-    }
-  }
 }

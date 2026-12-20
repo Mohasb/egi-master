@@ -348,6 +348,7 @@ export class BoatScene {
   private dusk = -1;
   private lampOn = false;
   private lampK = 0;
+  private lampBoost = 0;
   private lampLight!: PointLight;
   private gull!: Mesh;
   private gullMat!: ShaderMaterial;
@@ -1178,8 +1179,10 @@ export class BoatScene {
   }
 
   /** Lámpara de pesca encendida (se nota de verdad al caer la tarde y de noche). */
-  setLamp(on: boolean) {
+  /** Luz del barco (fondeado) y, con el foco encendido, `boost` 0..1: brilla más y se ve también de día. */
+  setLamp(on: boolean, boost = 0) {
     this.lampOn = on;
+    this.lampBoost = boost;
   }
 
   /**
@@ -1325,7 +1328,8 @@ export class BoatScene {
         m.rotation.z = Math.sin(t * 0.9 + i) * 0.025;
       });
     // Lámpara: luz en el agua y en la cubierta, más fuerte cuanto más oscuro.
-    this.lampK += ((this.lampOn ? 1 : 0) * smoothstep(0.35, 0.9, this.dusk) - this.lampK) * Math.min(1, dt * 2);
+    const lampT = this.lampOn ? Math.min(1.6, smoothstep(0.35, 0.9, this.dusk) * (1 + 0.6 * this.lampBoost) + 0.35 * this.lampBoost) : 0;
+    this.lampK += (lampT - this.lampK) * Math.min(1, dt * 2);
     this.water.setVector3('lampPos', this.boat.lamp.getAbsolutePosition());
     this.water.setFloat('lampI', this.lampK);
     this.lampLight.intensity = this.lampK * 1.6;

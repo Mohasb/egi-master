@@ -49,6 +49,8 @@ export class BoatHud {
   onThrow: ((power: number) => void) | null = null;
   onJerk: (() => void) | null = null;
   onLift: (() => void) | null = null;
+  /** Fondeado: Avante (1) / Atrás (-1) con el motor al ralentí; `down` = pulsado o soltado. */
+  onNudge: ((dir: -1 | 1, down: boolean) => void) | null = null;
   onKeep: (() => void) | null = null;
   onCurry: (() => void) | null = null;
   onCurryStop: (() => void) | null = null;
@@ -73,6 +75,9 @@ export class BoatHud {
   private castBtn: HTMLButtonElement;
   private throwBtn: HTMLButtonElement;
   private jerkBtn: HTMLButtonElement;
+  private nudgeEl: HTMLDivElement;
+  private nudgeBtns: HTMLButtonElement[] = [];
+  private nudgeKey = '';
   private reelEl: HTMLDivElement;
   private reelFill: HTMLDivElement;
   private reelZone: HTMLDivElement;
@@ -258,6 +263,37 @@ export class BoatHud {
     this.jerkBtn.addEventListener('pointerdown', () => this.onJerk?.());
     const lift = el('button', 'bm-btn', bar, tx('Levar ancla', 'Lift anchor'));
     lift.addEventListener('click', () => this.onLift?.());
+
+    // Moverse pescando: Avante / Atrás al ralentí (mantener mueve; un toque, unos metros).
+    this.nudgeEl = el('div', 'bm-nudge', this.fish);
+    const mkNudge = (dir: -1 | 1, label: string, path: string) => {
+      const b = el('button', 'bm-btn bm-nudge-btn', this.nudgeEl);
+      b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg><span></span>`;
+      b.querySelector('span')!.textContent = label;
+      b.title = tx('Mantén para mover el barco despacio', 'Hold to move the boat slowly');
+      let pid = -1;
+      b.addEventListener('pointerdown', (e) => {
+        if (b.disabled) return;
+        e.preventDefault();
+        pid = e.pointerId;
+        b.setPointerCapture?.(pid);
+        b.classList.add('bm-press');
+        this.onNudge?.(dir, true);
+      });
+      const up = (e: PointerEvent) => {
+        if (e.pointerId !== pid) return;
+        pid = -1;
+        b.classList.remove('bm-press');
+        this.onNudge?.(dir, false);
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      this.nudgeBtns.push(b);
+    };
+    el('div', 'bm-nudge-lbl', this.nudgeEl, tx('Motor', 'Engine'));
+    mkNudge(1, tx('Avante', 'Ahead'), 'M6 15l6-6 6 6');
+    mkNudge(-1, tx('Atrás', 'Astern'), 'M6 9l6 6 6-6');
 
     this.reelEl = el('div', 'bm-panel bm-reel', this.fish);
     this.reelZone = el('div', 'bm-reel-zone bm-hidden', this.reelEl);
@@ -533,6 +569,16 @@ export class BoatHud {
       this.reelZone.style.height = `${Math.max(4, ((hi - lo) / H) * 100)}%`;
       this.reelZone.style.top = 'auto';
     } else this.reelZone.classList.add('bm-hidden');
+  }
+
+  /** Botones de moverse fondeado: si se pueden usar y hacia dónde va el barco ahora (para iluminarlos). */
+  nudgeState(enabled: boolean, moving: -1 | 0 | 1) {
+    const key = `${enabled}|${moving}`;
+    if (key === this.nudgeKey) return;
+    this.nudgeKey = key;
+    this.nudgeEl.classList.toggle('bm-dim', !enabled);
+    this.nudgeBtns[0].classList.toggle('bm-on', moving === 1);
+    this.nudgeBtns[1].classList.toggle('bm-on', moving === -1);
   }
 
   toast(text: string, secs = 1.6) {

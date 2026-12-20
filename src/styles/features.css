@@ -1637,25 +1637,7 @@
   margin-top: 8px;
 }
 
-/* ---- versiones iniciales funcionales (Retos del día, Logros, Personalizar) */
-.ft-dev {
-  flex: none;
-  margin-left: auto;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-style: normal;
-  font-size: 0.55rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #9fc1d4;
-  background: rgba(5, 7, 13, 0.35);
-  border: 1px dashed rgba(159, 193, 212, 0.55);
-  white-space: nowrap;
-}
-.ft-renew .ft-dev {
-  margin-left: 6px;
-}
+/* ---- Retos del día, Logros, Personalizar */
 .ft-task .ft-rt,
 .ft-chest .ft-rt {
   gap: 3px;

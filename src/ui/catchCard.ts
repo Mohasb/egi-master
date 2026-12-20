@@ -14,6 +14,9 @@ import { CookGame, CUT_MARKS, HEAT_ZONE, BURN_AT, chefTip, type CookGrade } from
 import * as fx from './fx/epic';
 import { line, sizeClass, cardQuip } from './fx/quips';
 import '../styles/cook.css';
+import { shareButton } from '../share';
+import { catchShareSpec } from '../share/catch';
+import { profile } from '../cloud/account';
 
 const coinB = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
@@ -86,7 +89,7 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
       <span><b>${c.mantleCm.toFixed(1)} cm</b>${tx('manto', 'mantle')}</span>
       <span><b>${c.x.toFixed(0)} m</b>${tx('distancia', 'distance')}</span>
       <span><b>${c.depth.toFixed(1)} m</b>${tx('profundidad', 'depth')}</span>
-    </div></div><div class="ck-right">
+    </div><div class="ck-share-row"></div></div><div class="ck-right">
     <p class="legal ${off.small ? 'warn' : ''}">${illegal ? tx('<b>Por debajo de la talla legal:</b> solo se puede soltar. ', '<b>Below the legal size:</b> it can only be released. ') : off.small ? tx('<b>Es muy pequeño:</b> solo se puede soltar. ', '<b>It is very small:</b> it can only be released. ') : ''}${sp.legal.note}</p>
     ${multi ? `<div class="ck-recipes" role="radiogroup" aria-label="${tx('Receta', 'Recipe')}">${off.recipes.map((r) => `<button data-rcp="${r.id}" class="${r.id === recipe?.id ? 'on' : ''}">${r.name}</button>`).join('')}</div>` : ''}
     <div class="ck-fates">
@@ -97,6 +100,10 @@ export function showCatchCard(c: CatchX, o: CatchCardOpts) {
     ${help ? `<p class="legal deal-help">${tx('Soltar sube tu reputación. La lonja paga doblones. En la cocina del Capitán completas el recetario y te llevas un efecto para las siguientes capturas.', "Releasing raises your reputation. The market pays doubloons. In the Captain's kitchen you fill the recipe book and get a boost for your next catches.")}</p>` : `<div class="ck-say"><span class="ck-say-av">${CAPTAIN}</span><p>${record && !c.boss ? line('record') : cardQuip(cls.id)}</p></div>`}</div>`;
   modal.classList.remove('hidden');
   fx.hideQuip(); // en la ficha ya habla el Capitán
+  // Compartir la captura (imagen con datos para WhatsApp): sirve en costa y en barco.
+  panel.querySelector('.ck-share-row')?.appendChild(
+    shareButton(() => catchShareSpec(c, { record, small: off.small, username: profile()?.username }), { delay: 900 }),
+  );
   // Entrada: la ficha sube con un pequeño rebote; con récord o pieza gorda, confeti y fanfarria.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) panel.animate([{ transform: 'translateY(40px) scale(.94)', opacity: 0 }, { transform: 'translateY(-4px) scale(1.01)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'ease-out' });
   const art = panel.querySelector<HTMLElement>('.ck-artwrap')!;
