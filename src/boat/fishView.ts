@@ -44,6 +44,8 @@ export class FishView {
   lamp = 0;
   /** Banco viniendo a la luz: 0 = aún lejos, 1 = debajo del barco (-1 = no hay). */
   pull = -1;
+  /** Color de la luz del foco (tienda, 0..1): tiñe el cono bajo el agua. */
+  lampColor: readonly [number, number, number] = [1, 0.94, 0.67];
 
   constructor() {
     this.el = document.createElement('canvas');
@@ -188,8 +190,10 @@ export class FishView {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const cg = ctx.createLinearGradient(0, surf, 0, H);
-      cg.addColorStop(0, `rgba(255,240,170,${(0.34 * k).toFixed(3)})`);
-      cg.addColorStop(0.6, `rgba(120,255,210,${(0.12 * k).toFixed(3)})`);
+      const [lr, lg, lb] = this.lampColor.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255));
+      // Arriba casi blanco (la bombilla), abajo del color de la luz.
+      cg.addColorStop(0, `rgba(${Math.round(lr * 0.6 + 102)},${Math.round(lg * 0.6 + 102)},${Math.round(lb * 0.6 + 102)},${(0.36 * k).toFixed(3)})`);
+      cg.addColorStop(0.55, `rgba(${lr},${lg},${lb},${(0.16 * k).toFixed(3)})`);
       cg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = cg;
       ctx.beginPath();
@@ -393,8 +397,12 @@ export class FishView {
       }
       ctx.font = `600 ${12 * dpr}px system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.textAlign = 'left';
-      ctx.fillText(`${Math.max(0, s.jig.y).toFixed(1)} m · ${Math.max(0, s.jig.x).toFixed(0)} m`, jx + 10 * dpr, jy - 8 * dpr);
+      const lbl = `${Math.max(0, s.jig.y).toFixed(1)} m · ${Math.max(0, s.jig.x).toFixed(0)} m`;
+      const lw = ctx.measureText(lbl).width;
+      // Pegado al borde derecho, la etiqueta pasa al otro lado de la potera para no cortarse.
+      const right = jx + 10 * dpr + lw > ctx.canvas.width - 4 * dpr;
+      ctx.textAlign = right ? 'right' : 'left';
+      ctx.fillText(lbl, right ? jx - 10 * dpr : jx + 10 * dpr, jy - 8 * dpr);
       return;
     }
     ctx.fillStyle = '#7d8790';

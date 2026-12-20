@@ -91,6 +91,11 @@ export const JIGS: Jig[] = [
   { id: 'duel-ezq-magnet-tg-30', brand: 'Duel', model: 'EZ-Q Magnet Tungsten', size: 3.0, weightG: 17, type: 'deep', secPerMeter: 2.4, rattle: false, attraction: 1.0, cast: 1.08, hooks: 0.92, tier: 'estandar',
     colors: [C('naranja', 'keimura', 'Naranja/Keimura')] },
 
+  { id: 'yamashita-egi-q-live-35', brand: 'Yamashita', model: 'Egi-Q Live', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.0, rattle: false, attraction: 1.06, cast: 1.03, hooks: 0.94, tier: 'estandar',
+    colors: [C('verde', 'keimura', 'Verde/Keimura'), C('azul', 'fosforescente', 'Azul/Fosfo')] },
+  { id: 'duel-ezq-cast-rattle-30', brand: 'Duel', model: 'EZ-Q Cast Rattle', size: 3.0, weightG: 16, type: 'normal', secPerMeter: 3.2, rattle: true, attraction: 1.05, cast: 1.06, hooks: 0.93, tier: 'estandar',
+    colors: [C('rosa', 'fosforescente', 'Rosa/Fosfo'), C('marron', 'plata', 'Marrón/Plata')] },
+
   // ---- Premium (pescan más y llegan más lejos) ----
   { id: 'yamashita-egioh-k-35', brand: 'Yamashita', model: 'Egi-Oh K', size: 3.5, weightG: 20, type: 'normal', secPerMeter: 3.0, rattle: false, attraction: 1.18, cast: 1.1, hooks: 0.97, tier: 'premium',
     colors: [C('naranja', 'keimura', 'Naranja/Keimura'), C('marron', 'dorado', 'Marrón/Dorado'), C('rosa', 'marmol', 'Rosa/Mármol')] },
@@ -110,6 +115,11 @@ export const JIGS: Jig[] = [
     colors: [C('naranja', 'plata', 'Naranja/Flash'), C('verde', 'dorado', 'Verde/Flash dorado')] },
   { id: 'shimano-sephia-clinch-jb-35', brand: 'Shimano', model: 'Sephia Clinch Jet Boost', size: 3.5, weightG: 21, type: 'normal', secPerMeter: 2.8, rattle: false, attraction: 1.16, cast: 1.15, hooks: 0.97, tier: 'premium',
     colors: [C('rosa', 'keimura', 'Rosa/Keimura')] },
+
+  { id: 'daiwa-emeraldas-rattle-35', brand: 'Daiwa', model: 'Emeraldas Rattle Type S', size: 3.5, weightG: 21, type: 'normal', secPerMeter: 3.0, rattle: true, attraction: 1.2, cast: 1.12, hooks: 0.97, tier: 'premium',
+    colors: [C('morado', 'keimura', 'Morado/Keimura'), C('rojo', 'fosforescente', 'Rojo/Fosfo')] },
+  { id: 'yamashita-egioh-k-deep-35', brand: 'Yamashita', model: 'Egi-Oh K Deep', size: 3.5, weightG: 24, type: 'deep', secPerMeter: 2.0, rattle: false, attraction: 1.16, cast: 1.12, hooks: 0.97, tier: 'premium',
+    colors: [C('naranja', 'marmol', 'Naranja/Mármol')] },
 
   // ---- Tip run (barco, fases siguientes) ----
   { id: 'yamashita-egioh-tr-35', brand: 'Yamashita', model: 'Egi-Oh TR', size: 3.5, weightG: 30, type: 'tiprun', secPerMeter: 1.5, rattle: false, attraction: 1.15, cast: 1.0, hooks: 0.97, tier: 'premium',
@@ -131,12 +141,20 @@ export interface MainLine {
   breakKg: number;
   cast: number;
   multicolor: boolean;
+  /** Precio en la tienda (doblones). Sin precio: de serie, ya la tienes. */
+  price?: number;
+  /** Frase de la tienda. */
+  desc?: string;
 }
 
 export const LINES: MainLine[] = [
   { id: 'pe06', name: tx('Trenzado PE 0.6 multicolor', 'PE 0.6 multicolour braid'), pe: 0.6, breakKg: 5.4, cast: 1.05, multicolor: true },
   { id: 'pe08', name: tx('Trenzado PE 0.8 multicolor', 'PE 0.8 multicolour braid'), pe: 0.8, breakKg: 7.0, cast: 1.0, multicolor: true },
   { id: 'pe10', name: tx('Trenzado PE 1.0 verde', 'PE 1.0 green braid'), pe: 1.0, breakKg: 8.6, cast: 0.95, multicolor: false },
+  { id: 'pe06x8', name: tx('Trenzado PE 0.6 X8 de competición', 'PE 0.6 X8 tournament braid'), pe: 0.6, breakKg: 6.4, cast: 1.1, multicolor: true, price: 450,
+    desc: tx('Ocho hilos, finísimo y fuerte: la jibionera vuela más lejos sin perder resistencia.', 'Eight strands, very thin and strong: the jig flies further without losing strength.') },
+  { id: 'pe12', name: tx('Trenzado PE 1.2 antienganches', 'PE 1.2 snag-proof braid'), pe: 1.2, breakKg: 10.4, cast: 0.9, multicolor: false, price: 300,
+    desc: tx('Gordo como un cabo de amarre: lanza menos, pero las piedras ya no te roban tantas jibioneras.', 'Thick as a mooring line: casts shorter, but rocks steal fewer jigs.') },
 ];
 
 export interface Leader {
@@ -146,6 +164,9 @@ export interface Leader {
   breakKg: number;
   /** Penalización por visibilidad (1 = invisible). */
   stealth: number;
+  /** Precio en la tienda (doblones). Sin precio: de serie, ya lo tienes. */
+  price?: number;
+  desc?: string;
 }
 
 export const LEADERS: Leader[] = [
@@ -153,6 +174,10 @@ export const LEADERS: Leader[] = [
   { id: 'fc25', name: tx('Fluorocarbono #2.5 (0.26 mm)', 'Fluorocarbon #2.5 (0.26 mm)'), material: 'fluorocarbono', breakKg: 4.5, stealth: 0.98 },
   { id: 'fc30', name: tx('Fluorocarbono #3 (0.285 mm)', 'Fluorocarbon #3 (0.285 mm)'), material: 'fluorocarbono', breakKg: 5.4, stealth: 0.95 },
   { id: 'ny25', name: tx('Nailon #2.5 (0.26 mm)', 'Nylon #2.5 (0.26 mm)'), material: 'nailon', breakKg: 4.2, stealth: 0.9 },
+  { id: 'fc22p', name: tx('Fluorocarbono invisible #2.2 (0.25 mm)', 'Invisible fluorocarbon #2.2 (0.25 mm)'), material: 'fluorocarbono', breakKg: 4.6, stealth: 1.0, price: 380,
+    desc: tx('Ni el calamar más listo lo ve, y aguanta como uno del #2.5. El Capitán lo llama «hilo fantasma».', 'Even the smartest squid cannot see it, and it holds like a #2.5. The Captain calls it "ghost line".') },
+  { id: 'fc35', name: tx('Fluorocarbono #3.5 (0.31 mm)', 'Fluorocarbon #3.5 (0.31 mm)'), material: 'fluorocarbono', breakKg: 6.4, stealth: 0.92, price: 220,
+    desc: tx('Para pescar entre piedras y algas: resiste mucho, aunque se ve un poco más.', 'For fishing among rocks and weed: very strong, though a bit more visible.') },
 ];
 
 export type StarliteColor = 'verde' | 'amarillo' | 'rojo' | 'azul';

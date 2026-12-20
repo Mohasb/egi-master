@@ -10,12 +10,12 @@ import type { SpeciesId } from '../data/species';
 /** URL pública del juego (la de game.config.json, con barra final). */
 export const GAME_URL = GAME.url.endsWith('/') ? GAME.url : GAME.url + '/';
 
-export type InviteKind = 'torneo' | 'tripulacion';
+export type InviteKind = 'torneo' | 'tripulacion' | 'salida';
 export interface Invite {
   kind: InviteKind;
   code: string;
 }
-const INVITE_KINDS: InviteKind[] = ['torneo', 'tripulacion'];
+const INVITE_KINDS: InviteKind[] = ['torneo', 'tripulacion', 'salida'];
 /** Códigos válidos en un enlace: letras, números, guion y guion bajo (máx. 64). */
 const CODE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -127,7 +127,9 @@ export function inviteText(kind: InviteKind, code: string, text?: string): strin
   const def =
     kind === 'torneo'
       ? tx(`Te reto al torneo de ${GAME.name}. Entra y a ver quién saca el calamar más gordo:`, `I challenge you to the ${GAME.name} tournament. Join and let us see who lands the biggest squid:`)
-      : tx(`Únete a mi tripulación en ${GAME.name}. Código ${code}:`, `Join my crew in ${GAME.name}. Code ${code}:`);
+      : kind === 'salida'
+        ? tx(`Sal a pescar calamar en barco conmigo en ${GAME.name}. Código ${code}:`, `Come squid fishing by boat with me in ${GAME.name}. Code ${code}:`)
+        : tx(`Únete a mi tripulación en ${GAME.name}. Código ${code}:`, `Join my crew in ${GAME.name}. Code ${code}:`);
   return `${text ?? def} ${url}`;
 }
 

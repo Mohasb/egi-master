@@ -74,6 +74,8 @@ export interface BoatSave {
   /** Récords de salida. */
   bestOuting: number;
   outings: number;
+  /** Tienda del barco: cascos, luces y decoraciones compradas y puestas (opcional; ver loadout.ts). */
+  shop?: import('./loadout').BoatShop;
 }
 
 export function freshBoat(): BoatSave {

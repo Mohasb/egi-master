@@ -18,6 +18,18 @@
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
+/* Sin zoom (ver src/noZoom.ts): la página entera ya es touch-action: none, pero cada lista con
+   desplazamiento vuelve a empezar de cero; así dentro de ellas se desliza pero no se amplía con
+   pellizco ni doble toque. Las reglas propias de cada elemento (lienzos, joystick…) mandan sobre esta. */
+:where(*) {
+  touch-action: pan-x pan-y;
+}
+/* iOS amplía la página al enfocar un campo con letra de menos de 16 px. */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em) !important;
+}
 
 html,
 body {
@@ -2521,7 +2533,7 @@ body.with-brake {
   }
 }
 
-/* ---- barco en vivo (portada, tarjeta del menú y prototipo a pantalla completa) ---- */
+/* ---- barco en vivo (pantalla completa) ---- */
 #boatCanvas {
   position: absolute;
   inset: 0;
@@ -2540,222 +2552,12 @@ body.with-brake {
   display: none;
 }
 
-/* ================================================ portada (es también la pantalla de carga)
-   Título arriba; pesca desde costa en la mitad de arriba (la escena en vivo); pesca en barco
-   en la de abajo (el barco en vivo); «¡A Pescar!» abajo del todo. En apaisado, izquierda y derecha. */
-body.on-start #scene {
-  height: 50%;
-}
-#start {
-  display: grid;
-  grid-template-rows: 1fr 1fr;
-  grid-template-columns: 1fr;
-  align-items: stretch;
-  justify-items: stretch;
-  justify-content: stretch;
-  align-content: stretch;
-  padding: 0;
-  background: none;
-  overflow: hidden;
-}
-.sx-half {
-  position: relative;
-  overflow: hidden;
-  pointer-events: none;
-}
-.sx-ph {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  overflow: hidden;
-  color: #e6f1f6;
-  font-weight: 800;
-  font-size: 0.9rem;
-  letter-spacing: 0.04em;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
-  transition: opacity 0.9s ease;
-}
-.sx-shore .sx-ph {
-  background: #0c2736;
-}
-.sx-boat .sx-ph {
-  background: #156078;
-}
-/* Imagen fija de cada demostración mientras carga la de verdad. */
-.sx-poster {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-#start.shore-ready .sx-shore .sx-ph,
-#start.boat-ready .sx-boat .sx-ph {
-  opacity: 0;
-}
-/* Línea que separa las dos formas de pescar. */
-.sx-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 3px;
-  margin-top: -1.5px;
-  z-index: 3;
-  background: linear-gradient(90deg, transparent, #ffd9a0 12%, #ffd9a0 88%, transparent);
-  box-shadow: 0 0 12px rgba(255, 190, 120, 0.85);
-  pointer-events: none;
-}
-.sx-tag {
-  position: absolute;
-  z-index: 2;
-  left: calc(14px + var(--safe-l));
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(8, 20, 30, 0.7);
-  border: 1px solid rgba(255, 217, 160, 0.6);
-}
-.sx-tag small {
-  font-size: 0.6rem;
-  letter-spacing: 0.1em;
-  color: var(--gold-soft);
-  margin-left: 4px;
-}
-.sx-shore .sx-tag {
-  bottom: 14px;
-}
-.sx-boat .sx-tag {
-  top: 14px;
-}
-.sx-title img,
 .ls-title img {
   display: block;
   height: auto;
   margin: 0 auto;
   filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
-}
-.sx-title img {
-  width: min(230px, 58vw, 25vh);
-  animation: logoIn 0.8s cubic-bezier(0.2, 1.4, 0.4, 1) both;
-}
-.ls-title img {
   width: min(300px, 76vw, 36vh);
-}
-@keyframes logoIn {
-  from { opacity: 0; transform: scale(0.7) translateY(-10px); }
-}
-.sx-title {
-  position: absolute;
-  z-index: 4;
-  left: 0;
-  right: 0;
-  top: calc(1.5vh + var(--safe-t));
-  margin: 0;
-  font-size: clamp(2.8rem, 13vw, 5.5rem);
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  color: #fff;
-  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.25), 0 0 36px rgba(255, 138, 61, 0.5);
-  pointer-events: none;
-}
-/* Franja de abajo con el botón: deja ver la demostración del barco. */
-.sx-actions {
-  position: absolute;
-  z-index: 4;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  justify-content: center;
-  padding: 10px 16px calc(10px + var(--safe-b));
-  background: linear-gradient(180deg, rgba(5, 12, 20, 0), rgba(5, 12, 20, 0.75) 45%);
-}
-.go-btn {
-  position: relative;
-  overflow: hidden;
-  width: min(280px, 74%);
-  font-size: 1.35rem !important;
-  font-weight: 900;
-  padding: 0.45em !important;
-  border-radius: 18px !important;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  color: #fff !important;
-  text-shadow: 0 3px 0 rgba(90, 40, 0, 0.8), 0 0 2px #5a2800;
-  background: linear-gradient(180deg, #ffd56a 0%, #ffad33 45%, #f07c1a 100%) !important;
-  border: 3px solid #05070d !important;
-  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.55), inset 0 -6px 0 rgba(150, 60, 0, 0.45), 0 6px 0 #05070d, 0 0 34px rgba(255, 160, 60, 0.55) !important;
-  animation: goPulse 1.8s ease-in-out infinite;
-}
-.go-btn::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40%;
-  left: -60%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-  transform: skewX(-20deg);
-  animation: hbShine 3.2s ease-in-out infinite;
-}
-.go-btn:active {
-  transform: scale(0.94);
-}
-@keyframes goPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.04); }
-}
-@media (orientation: landscape) {
-  body.on-start #scene {
-    width: 50%;
-    height: 100%;
-  }
-  #start {
-    grid-template-rows: 1fr;
-    grid-template-columns: 1fr 1fr;
-  }
-  .sx-line {
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    right: auto;
-    width: 3px;
-    height: auto;
-    margin: 0 0 0 -1.5px;
-    background: linear-gradient(180deg, transparent, #ffd9a0 12%, #ffd9a0 88%, transparent);
-  }
-  .sx-shore .sx-tag,
-  .sx-boat .sx-tag {
-    top: calc(14px + var(--safe-t));
-    bottom: auto;
-  }
-  .sx-boat .sx-tag {
-    left: auto;
-    right: calc(14px + var(--safe-r));
-  }
-  .sx-title {
-    top: calc(1vh + var(--safe-t));
-  }
-  .sx-title img {
-    width: min(160px, 22vw, 40vh);
-  }
-  .ls-title img {
-    width: min(200px, 30vw, 44vh);
-  }
-  .go-btn {
-    width: min(240px, 30%);
-    font-size: 1.1rem !important;
-    padding: 0.45em !important;
-  }
 }
 
 /* ================================================ carga intermedia (solo si se entra antes de tiempo) */
@@ -2937,8 +2739,8 @@ body.on-start #scene {
 }
 #home {
   display: grid;
-  grid-template-rows: auto auto 1fr auto auto;
-  grid-template-columns: 1fr;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;
   align-items: stretch;
   gap: 0;
@@ -2974,8 +2776,13 @@ body.on-start #scene {
   transition-duration: 0.06s;
 }
 
+/* Todo el puerto va en una sola columna; los laterales se superponen a las filas del medio. */
+#home > * {
+  grid-column: 1;
+}
 /* ---- barra superior */
 .hb-top {
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3089,6 +2896,7 @@ body.on-start #scene {
 
 /* ---- logo */
 .hb-brand {
+  grid-row: 2;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -3107,7 +2915,7 @@ body.on-start #scene {
 }
 .hb-logo img {
   display: block;
-  width: min(170px, 44vw, 19vh);
+  width: min(170px, 44vw, max(76px, calc(var(--avail) * 0.3 - 100px)));
   height: auto;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
 }
@@ -3127,19 +2935,31 @@ body.on-start #scene {
 }
 
 /* ---- laterales */
+/* En vertical van en la franja libre entre el logo y las tarjetas (fila 3 de la rejilla), con botones
+   que encogen en pantallas bajas para no pisar las tarjetas. */
+#home {
+  /* Alto útil (sin la muesca ni la barra de inicio): todas las medidas del puerto salen de aquí. */
+  --avail: calc(100dvh - var(--safe-t) - var(--safe-b));
+  --sic: clamp(34px, calc(var(--avail) * 0.064), 52px);
+}
 .hb-side {
-  position: absolute;
+  position: relative;
   z-index: 2;
-  top: calc(200px + var(--safe-t));
+  grid-row: 3;
+  grid-column: 1;
+  align-self: start;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: clamp(4px, calc(var(--avail) * 0.012), 12px);
+  margin-top: clamp(0px, calc(var(--avail) * 0.015), 16px);
 }
 .hb-left {
-  left: calc(10px + var(--safe-l));
+  justify-self: start;
+  margin-left: calc(10px + var(--safe-l));
 }
 .hb-right {
-  right: calc(10px + var(--safe-r));
+  justify-self: end;
+  margin-right: calc(10px + var(--safe-r));
 }
 .hb-side-btn {
   position: relative;
@@ -3162,10 +2982,10 @@ body.on-start #scene {
 .hb-sic {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  padding: 11px;
+  width: var(--sic);
+  height: var(--sic);
+  border-radius: calc(var(--sic) * 0.3);
+  padding: calc(var(--sic) * 0.21);
   background: linear-gradient(180deg, #1e4a6a, #0c2234);
   border: 2px solid var(--ink);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), inset 0 -3px 0 rgba(0, 0, 0, 0.3), 0 4px 0 rgba(0, 0, 0, 0.45);
@@ -3210,7 +3030,9 @@ body.on-start #scene {
 .hb-say {
   position: absolute;
   z-index: 3;
-  top: calc(200px + var(--safe-t));
+  /* A la altura del capitán: la fila 3 de la rejilla es la franja de los laterales. */
+  grid-row: 3;
+  top: clamp(0px, calc(var(--avail) * 0.015), 16px);
   right: calc(80px + var(--safe-r));
   width: min(240px, 60vw);
   padding: 10px 12px;
@@ -3243,20 +3065,24 @@ body.on-start #scene {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 0 calc(12px + var(--safe-r)) 12px calc(12px + var(--safe-l));
+  gap: clamp(6px, calc(var(--avail) * 0.03 - 12px), 12px);
+  padding: 0 calc(12px + var(--safe-r)) clamp(6px, calc(var(--avail) * 0.03 - 12px), 12px) calc(12px + var(--safe-l));
 }
+/* Tarjetas de forma de pesca con su vídeo en bucle. El barco es la principal: va primera, más ancha
+   y con el sello «Recomendado». La altura del vídeo sigue a la de la pantalla para que nada se corte. */
 .hb-modes {
+  --art-h: clamp(60px, calc(var(--avail) * 0.22 - 70px), 150px);
   width: 100%;
-  max-width: 520px;
+  max-width: 540px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 10px;
 }
 .hb-mode {
   position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   padding: 0 !important;
   overflow: visible;
   border-radius: 16px !important;
@@ -3275,31 +3101,68 @@ body.on-start #scene {
 .hb-art {
   position: relative;
   display: block;
-  height: 92px;
+  height: var(--art-h);
   border-radius: 14px 14px 0 0;
   overflow: hidden;
   background: #156078;
 }
 .hb-art img,
-.hb-art svg {
+.hb-art svg,
+.hb-vid {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 62%;
+  object-position: 50% 55%;
   display: block;
+}
+/* El vídeo aparece encima de la imagen fija en cuanto empieza a reproducirse. */
+.hb-vid {
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+.hb-vid.on {
+  opacity: 1;
+}
+.hb-badge {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #2a1606;
+  background: linear-gradient(180deg, #ffd77a, var(--amber) 60%, #d48d22);
+  border: 2px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
 }
 .hb-mtxt {
   display: block;
+  min-width: 0;
   padding: 6px 10px 8px;
 }
-.hb-mtxt b {
+.hb-mtxt b,
+.hb-mtxt small {
   display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hb-mtxt b {
   font-size: 0.95rem;
   font-weight: 900;
   color: #fff;
 }
+.hb-main .hb-mtxt b {
+  font-size: 1.08rem;
+}
 .hb-mtxt small {
-  display: block;
   font-size: 0.68rem;
   font-weight: 700;
   color: #9fc1d4;
@@ -3309,7 +3172,7 @@ body.on-start #scene {
   width: min(320px, 86%);
   padding: 0.5em 0.6em 0.55em !important;
   border-radius: 18px !important;
-  font-size: 1.6rem !important;
+  font-size: clamp(1.2rem, calc(var(--avail) * 0.032), 1.6rem) !important;
   font-weight: 900;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -3345,7 +3208,7 @@ body.on-start #scene {
 .hb-tabs {
   grid-row: 5;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: end;
   padding: 0 calc(4px + var(--safe-r)) calc(4px + var(--safe-b)) calc(4px + var(--safe-l));
   background: linear-gradient(180deg, #13314a, #081521);
@@ -3363,11 +3226,17 @@ body.on-start #scene {
   border: 0 !important;
   box-shadow: none !important;
   border-radius: 0 !important;
-  font-size: 0.62rem !important;
+  font-size: clamp(0.5rem, 2.5vw, 0.62rem) !important;
   font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: #9fc1d4 !important;
+}
+.hb-tab > span:not(.hb-tic) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .hb-tic {
   display: block;
@@ -3433,19 +3302,34 @@ body.on-start #scene {
 
 /* ---- apaisado: logo y accesos arriba, formas de pesca a la izquierda del botón */
 @media (orientation: landscape) {
-  .hb-brand { position: absolute; left: 50%; top: calc(6px + var(--safe-t)); transform: translateX(-50%); }
+  .hb-brand { grid-row: auto; position: absolute; left: 50%; top: calc(6px + var(--safe-t)); transform: translateX(-50%); }
   .hb-logo { font-size: clamp(1.8rem, 9vh, 2.6rem); }
   .hb-logo img { width: min(120px, 16vw, 30vh); }
   .hb-profile { flex: 0 1 auto; }
-  .hb-coins { margin-left: auto; }
+  #home .hb-coins { margin-left: auto; }
   .hb-lock { position: static; order: 3; }
-  .hb-side { top: calc(70px + var(--safe-t)); gap: 8px; }
-  .hb-sic { width: 44px; height: 44px; padding: 9px; }
-  .hb-say { top: calc(70px + var(--safe-t)); right: calc(74px + var(--safe-r)); }
-  .hb-bottom { flex-direction: row; justify-content: center; align-items: flex-end; padding-bottom: 8px; }
-  .hb-modes { width: min(420px, 50vw); }
-  .hb-art { height: 70px; }
-  .hb-play { width: min(260px, 30vw); font-size: 1.35rem !important; }
+  /* Los laterales bajan desde la barra de arriba hasta la de pestañas; las tarjetas y el botón van en
+     medio, sin pisarlos. */
+  #home { --sic: clamp(34px, calc(var(--avail) * 0.095), 44px); }
+  .hb-side { grid-row: 2 / 5; margin-top: 4px; gap: clamp(2px, 1.4dvh, 8px); }
+  .hb-say { grid-row: auto; top: calc(70px + var(--safe-t)); right: calc(74px + var(--safe-r)); }
+  /* Tarjetas a la izquierda; ¡A Pescar! (y lo que vaya debajo, como «Salir con amigos») a la derecha. */
+  .hb-bottom {
+    grid-row: 4;
+    display: grid;
+    grid-template-columns: minmax(0, 460px) auto;
+    grid-template-rows: 1fr auto;
+    grid-auto-rows: auto;
+    justify-content: center;
+    align-items: end;
+    column-gap: 12px;
+    row-gap: 6px;
+    padding: 0 calc(78px + var(--safe-r)) 8px calc(78px + var(--safe-l));
+  }
+  .hb-modes { --art-h: clamp(56px, calc(var(--avail) * 0.36 - 40px), 110px); grid-column: 1; grid-row: 1 / span 9; width: 100%; max-width: none; }
+  .hb-bottom > :not(.hb-modes) { grid-column: 2; justify-self: center; }
+  .hb-mtxt b { white-space: normal; line-height: 1.15; }
+  .hb-play { grid-row: 1; align-self: end; width: min(240px, 28vw); font-size: clamp(1.05rem, 5.4dvh, 1.35rem) !important; }
   .hb-tab { flex-direction: row; justify-content: center; gap: 6px; padding: 6px 0 !important; }
   .hb-tic { width: 22px; height: 22px; }
   .hb-tab.on .hb-tic { width: 40px; height: 40px; margin-top: -12px; padding: 7px; }
@@ -3814,15 +3698,6 @@ body.on-start #scene {
   }
 }
 
-/* Imagen fija de la barca en la portada (móvil): un leve vaivén para que no parezca parada. */
-.sx-boat .sx-poster {
-  animation: sxSway 9s ease-in-out infinite alternate;
-}
-@keyframes sxSway {
-  from { transform: scale(1.04) translate(-1%, 0.5%); }
-  to { transform: scale(1.1) translate(1%, -0.8%); }
-}
-
 /* Aviso del capitán (gráficos ligeros, etc.). */
 #gfxNote {
   position: fixed;
@@ -3871,40 +3746,6 @@ body.on-start #scene {
   color: #1a0d00;
   background: linear-gradient(180deg, #ffc94d, #ff8a3d);
 }
-/* Portada: vídeos de demostración encima de la imagen fija; aparecen al empezar a reproducirse. */
-.sx-vid {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity 0.6s ease;
-  pointer-events: none;
-}
-.sx-vid.on {
-  opacity: 1;
-}
-.sx-view {
-  position: absolute;
-  z-index: 2;
-  right: calc(14px + var(--safe-r, 0px));
-  bottom: 14px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 0.66rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #ffe3b0;
-  background: rgba(8, 20, 30, 0.7);
-  border: 1px solid rgba(255, 217, 160, 0.45);
-}
-.sx-view:empty {
-  display: none;
-}
-
 /* ================================================ barco fondeado: carrete y pelea de la costa encima */
 body.boat-kit #hud {
   z-index: 57;

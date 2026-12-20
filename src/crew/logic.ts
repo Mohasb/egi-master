@@ -192,6 +192,8 @@ export interface FishingPresence {
   p?: string;
   /** desde cuándo (ms) */
   t: number;
+  /** código de la salida con amigos en la que está (si la hay; ver src/boat/mp) */
+  o?: string;
 }
 
 /** ¿Qué está haciendo el jugador según las pantallas visibles? */
@@ -214,6 +216,7 @@ export function fishingNow(state: Record<string, unknown[]>, known: Set<string>,
       if (p.w !== 'costa' && p.w !== 'barco') continue;
       const prev = out.get(p.u);
       const item: FishingPresence = { u: p.u, n: String(p.n ?? '').slice(0, 24) || 'pescador', w: p.w, p: p.p ? String(p.p).slice(0, 40) : undefined, t: Number(p.t) || 0 };
+      if (typeof p.o === 'string' && /^[A-Z0-9]{5}$/.test(p.o)) item.o = p.o;
       if (!prev || item.t > prev.t) out.set(p.u, item);
     }
   }

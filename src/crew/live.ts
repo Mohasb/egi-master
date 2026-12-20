@@ -279,6 +279,12 @@ async function openPresence() {
     const sb = await supabase();
     const ch = sb.channel('egi-fishing', { config: { presence: { key: me.id } } });
     ch.on('presence', { event: 'sync' }, () => updateFishing());
+    ch.on('broadcast', { event: 'inv' }, (e: { payload?: { to?: unknown; from?: unknown; n?: unknown; code?: unknown } }) => {
+      const p = e.payload;
+      if (!p || p.to !== S.me?.id || typeof p.from !== 'string' || typeof p.code !== 'string' || !known().has(p.from)) return;
+      const inv = { from: p.from, n: String(p.n ?? '').replace(/[<>&"'`]/g, '').slice(0, 20), code: p.code.slice(0, 8) };
+      outingInviteFns.forEach((fn) => fn(inv));
+    });
     ch.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         presJoined = true;
@@ -303,7 +309,7 @@ function placeName(): string | undefined {
 async function trackNow() {
   if (!pres || !presJoined || !S.me) return;
   try {
-    if (where) await pres.track({ u: S.me.id, n: S.me.username, w: where, p: placeName(), t: since });
+    if (where) await pres.track({ u: S.me.id, n: S.me.username, w: where, p: placeName(), t: since, ...(outingTag && where === 'barco' ? { o: outingTag } : {}) });
     else await pres.untrack();
   } catch {
     /* sin conexión: se vuelve a intentar al cambiar de actividad */
@@ -321,12 +327,32 @@ function known(): Set<string> {
 function updateFishing() {
   const state = pres ? (pres.presenceState() as Record<string, unknown[]>) : {};
   const next = fishingNow(state, known(), S.me?.id ?? null);
-  const sig = (l: FishingPresence[]) => l.map((f) => `${f.u}:${f.w}:${f.p ?? ''}`).join('|');
+  const sig = (l: FishingPresence[]) => l.map((f) => `${f.u}:${f.w}:${f.p ?? ''}:${f.o ?? ''}`).join('|');
   if (sig(next) === sig(S.fishing)) return;
   S.fishing = next;
   emit('fishing');
 }
 export const isFishing = (uid: string) => S.fishing.find((f) => f.u === uid) ?? null;
+
+/* ------------------------------------------------------------------ salida con amigos (src/boat/mp) */
+let outingTag: string | null = null;
+const outingInviteFns = new Set<(i: { from: string; n: string; code: string }) => void>();
+/** Código de la salida con amigos en la que estoy (se ve en «Pescando ahora» para que se unan). */
+export function setOutingTag(code: string | null) {
+  if (code === outingTag) return;
+  outingTag = code;
+  void trackNow();
+}
+/** Invita a un amigo conectado a mi salida (le sale un aviso en el juego). Devuelve si se ha podido mandar. */
+export function inviteToOuting(uid: string, code: string): boolean {
+  if (!pres || !presJoined || !S.me) return false;
+  pres.send({ type: 'broadcast', event: 'inv', payload: { to: uid, from: S.me.id, n: S.me.username, code } }).catch(() => undefined);
+  return true;
+}
+export function onOutingInvite(fn: (i: { from: string; n: string; code: string }) => void): () => void {
+  outingInviteFns.add(fn);
+  return () => outingInviteFns.delete(fn);
+}
 
 /** Mira qué pantallas se ven para saber si el jugador está pescando (costa o barco). */
 function watchActivity() {

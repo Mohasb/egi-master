@@ -83,18 +83,19 @@ export class LampPull {
 
   /**
    * Enciende la luz. `level` = nivel del foco (0..2), `power` = nota del minijuego (0..1, sin minijuego 0,5),
-   * `dark` = lampDark(hora). Devuelve cuántos bancos se van a arrimar (o -1 si aún no se puede).
+   * `dark` = lampDark(hora). `range` y `pull` = multiplicadores del color del foco (tienda, ver loadout.ts):
+   * alcance y ritmo con que arrima (1 = luz blanca). Devuelve cuántos bancos se van a arrimar (o -1 si aún no se puede).
    */
-  light(schools: readonly PullSchool[], bx: number, bz: number, o: { level: number; power: number; dark: number }): number {
+  light(schools: readonly PullSchool[], bx: number, bz: number, o: { level: number; power: number; dark: number; range?: number; pull?: number }): number {
     if (!this.ready) return -1;
     const lv = Math.max(0, Math.min(2, Math.round(o.level)));
-    const range = LAMP_RANGE[lv] * (0.3 + 0.7 * o.dark);
+    const range = LAMP_RANGE[lv] * (0.3 + 0.7 * o.dark) * Math.max(0.3, o.range ?? 1);
     this.on = LAMP_ON_S;
     this.moved = 0;
     this.arrived = false;
     this.pulled.clear();
     // Se arriman en unos 6-25 s según la hora y la nota (el 90 % del camino).
-    this.k = (0.03 + 0.12 * o.dark) * (0.7 + 0.6 * Math.max(0, Math.min(1, o.power)));
+    this.k = (0.03 + 0.12 * o.dark) * (0.7 + 0.6 * Math.max(0, Math.min(1, o.power))) * Math.max(0.3, o.pull ?? 1);
     const near = schools
       .map((s, i) => ({ i, d: Math.hypot(s.x - bx, s.z - bz) }))
       .filter((e) => e.d < range)
@@ -102,6 +103,19 @@ export class LampPull {
       .slice(0, LAMP_MAX_SCHOOLS[lv]);
     for (const e of near) this.pulled.add(e.i);
     return near.length;
+  }
+
+  /** Mueve el sitio de un banco (deriva con la hora): si no está en la luz, vuelve despacio hacia allí. */
+  setHome(i: number, x: number, z: number) {
+    const h = this.homes[i];
+    if (!h) return;
+    h.x = x;
+    h.z = z;
+  }
+
+  /** Sitio de un banco (adonde vuelve cuando no lo arrima la luz). */
+  home(i: number): { x: number; z: number } | undefined {
+    return this.homes[i];
   }
 
   /** Nueva salida: todos los bancos a su sitio y el foco frío. */

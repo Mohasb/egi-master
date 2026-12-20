@@ -86,7 +86,8 @@ export class Critters {
   private gullT = 0;
   private stopT = 0;
   private gullCd = 0;
-  private roof: Vector3;
+  /** Dónde se posa la gaviota (techo del barco; cambia con el casco). */
+  roof: Vector3;
 
   constructor(
     scene: Scene,

@@ -61,6 +61,8 @@ export interface SaveData {
   records?: Records;
   /** Avisos de una sola vez (invitación del Capitán a Lobo de Mar) y regalo del buzón ya cobrado. */
   flags?: { proInvite?: boolean; mailGift?: boolean };
+  /** Líneas y bajos comprados en la tienda (src/data/gear.ts); lo de serie no hace falta apuntarlo. */
+  gear?: string[];
   /** Barco: mejoras del astillero, encargos del puerto y tutorial (src/boat/progress.ts). */
   boat?: BoatSave;
   /** Cuándo se guardó por última vez (ms). Sirve para decidir entre la partida local y la de la nube. */

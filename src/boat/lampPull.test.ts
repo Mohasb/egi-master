@@ -106,3 +106,33 @@ describe('moverse pescando (ralentí)', () => {
     expect(dragJig({ x: 2.2, y: 3 }, { tipX: 0.6, depth: 12, rod: true }, 50).x).toBeGreaterThanOrEqual(2.1);
   });
 });
+
+describe('color del foco (tienda)', () => {
+  it('más alcance arrima bancos más lejanos y más «pull» los arrima antes', () => {
+    const far = () => [{ x: 0, z: 100, r: 12, strength: 1 }];
+    const base = new LampPull(far());
+    expect(base.light(far(), 0, 0, { level: 0, power: 0.5, dark: 1 })).toBe(0);
+    const green = new LampPull(far());
+    expect(green.light(far(), 0, 0, { level: 0, power: 0.5, dark: 1, range: 1.6 })).toBe(1);
+    const near = () => [{ x: 0, z: 50, r: 12, strength: 1 }];
+    const a = new LampPull(near());
+    const b = new LampPull(near());
+    const sa = near();
+    const sb = near();
+    a.light(sa, 0, 0, { level: 1, power: 0.5, dark: 1 });
+    b.light(sb, 0, 0, { level: 1, power: 0.5, dark: 1, pull: 1.5 });
+    for (let t = 0; t < 5; t += 0.1) {
+      a.step(0.1, sa, 0, 0);
+      b.step(0.1, sb, 0, 0);
+    }
+    expect(Math.hypot(sb[0].x, sb[0].z)).toBeLessThan(Math.hypot(sa[0].x, sa[0].z));
+  });
+
+  it('la deriva mueve el sitio al que vuelve el banco', () => {
+    const sc = [{ x: 0, z: 0, r: 12, strength: 1 }];
+    const L = new LampPull(sc);
+    L.setHome(0, 20, 0);
+    for (let t = 0; t < 120; t += 0.5) L.step(0.5, sc, 500, 500);
+    expect(sc[0].x).toBeGreaterThan(18);
+  });
+});

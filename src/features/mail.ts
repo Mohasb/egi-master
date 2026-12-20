@@ -37,6 +37,15 @@ const IC: Record<MailItem['ic'], string> = {
 /** Cartas de la v1.0, de la más nueva a la más vieja. */
 export const MAIL: MailItem[] = [
   {
+    id: 'v11-update',
+    ic: 'boat',
+    t: ['¡Novedades a bordo! (v1.1)', 'News on board! (v1.1)'],
+    p: [
+      'Grumete, he puesto el barco patas arriba. <b>El barco va primero</b> en el puerto. Ya puedes <b>salir con amigos</b>, cada uno en su barco por el mismo mar o subido al barco de otro. La pantalla de pesca en barco está ordenada, con botones de verdad. Los bancos se ven como un halo en el agua, aunque la sonda manda. Puedes moverte pescando con el propio mando del barco y <b>adelantar la hora</b>. En la tienda hay barcos nuevos, mejoras, decoraciones y <b>focos de colores</b>; el verde es el rey. Y se acabó el zoom loco en el móvil.',
+      'Deckhand, I have turned the boat upside down. <b>The boat comes first</b> in the harbour. You can now <b>go out with friends</b>, each in your own boat on the same sea or aboard someone else\'s. The boat fishing screen is tidy, with proper buttons. Schools show as a glow on the water, but the sonar has the last word. You can move while fishing with the boat\'s own control and <b>skip time ahead</b>. The shop has new boats, upgrades, decorations and <b>coloured lamps</b>; green is king. And no more crazy zoom on the phone.',
+    ],
+  },
+  {
     id: 'v1-gift',
     ic: 'gift',
     t: ['Regalo de bienvenida', 'Welcome gift'],
@@ -87,8 +96,8 @@ export const MAIL: MailItem[] = [
     ic: 'light',
     t: ['Muévete y enciende el foco', 'Move and switch on the lamp'],
     p: [
-      'Si los calamares se quedan mirando desde lejos, no te quedes quieto: pescando desde el barco puedes avanzar o retroceder. Y de noche enciende el foco: todo calamar a la vista acaba viniendo debajo del casco.',
-      'If the squid just stare from afar, don\'t stand still: fishing from the boat you can move forwards or backwards. And at night switch on the lamp: every squid in sight ends up coming under the hull.',
+      'Si los calamares se quedan mirando desde lejos, no te quedes quieto: pescando desde el barco puedes moverte con el mando del barco. Y de noche enciende el foco: todo calamar a la vista acaba viniendo debajo del casco.',
+      'If the squid just stare from afar, don\'t stand still: fishing from the boat you can move with the boat\'s own control. And at night switch on the lamp: every squid in sight ends up coming under the hull.',
     ],
   },
   {

@@ -39,3 +39,34 @@ export function dragJig(
   if (nearBottom) y = Math.max(o.depth - 1.2, y - m * (o.rod ? 0.25 : 0.35));
   return { x, y: Math.max(0, y) };
 }
+
+/** Giro al ralentí (rad/s): parado casi no gira; andando, algo más. */
+export const IDLE_TURN = 0.6;
+/** Ángulo (rad) a partir del cual el mando apunta «hacia atrás»: marcha atrás en vez de dar la vuelta. */
+export const IDLE_ASTERN = 2.3;
+
+/**
+ * Moverse pescando con el propio control del barco (el mismo joystick que al navegar, norte arriba): el motor
+ * va al ralentí, así que gira despacio y anda a lo sumo NUDGE_V. Si el mando apunta hacia atrás, marcha atrás
+ * (sin girar). Soltar el mando para el barco (y luego se vuelve a fondear solo).
+ */
+export function idleSteer(heading: number, speed: number, sx: number, sy: number, dt: number): { heading: number; speed: number; dir: -1 | 0 | 1 } {
+  const m = Math.min(1, Math.hypot(sx, sy));
+  if (m < 0.15) return { heading, speed: nudgeSpeed(speed, 0, dt), dir: 0 };
+  let diff = Math.atan2(sx, sy) - heading;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  if (Math.abs(diff) > IDLE_ASTERN) {
+    const target = -NUDGE_V * 0.75 * m;
+    return { heading, speed: approach(speed, target, NUDGE_ACC * dt), dir: -1 };
+  }
+  const rate = IDLE_TURN * (0.45 + 0.55 * Math.min(1, Math.abs(speed) / NUDGE_V));
+  const turn = Math.max(-rate * dt, Math.min(rate * dt, diff));
+  // Hacia un lado: primero gira y luego anda (no se arrastra de costado).
+  const target = NUDGE_V * m * Math.max(0, Math.cos(diff));
+  return { heading: heading + turn, speed: approach(speed, target, NUDGE_ACC * dt), dir: 1 };
+}
+
+function approach(cur: number, target: number, a: number): number {
+  if (Math.abs(target - cur) <= a) return target;
+  return cur + Math.sign(target - cur) * a;
+}

@@ -356,6 +356,23 @@ export function shareInvite(o: InviteOpts): Promise<ShareResult> {
 export function inviteSpec(o: InviteOpts): ShareSpec {
   const url = inviteUrl(o.kind, o.code);
   const torneo = o.kind === 'torneo';
+  if (o.kind === 'salida')
+    return {
+      theme: 'sea',
+      ribbon: tx('Salida en barco', 'Boat trip'),
+      art: SHIP,
+      rays: true,
+      kicker: tx('Sal a pescar conmigo', 'Come fishing with me'),
+      title: o.title,
+      big: o.code,
+      subtitle: tx('Código de la salida', 'Outing code'),
+      stats: o.stats,
+      quote: o.quote ?? tx('Mismo mar, mismos bancos. El que menos saque, paga las cervezas.', 'Same sea, same schools. Whoever lands the least buys the beers.'),
+      cta: tx('Toca el enlace y zarpa', 'Tap the link and set sail'),
+      url,
+      text: inviteText(o.kind, o.code, o.text),
+      filename: 'egi-master-salida.jpg',
+    };
   return {
     theme: torneo ? 'gold' : 'sea',
     ribbon: torneo ? tx('Torneo', 'Tournament') : tx('Tripulación', 'Crew'),

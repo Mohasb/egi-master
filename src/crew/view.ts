@@ -9,6 +9,7 @@ import { GAME } from '../config/game';
 import { CAPTAIN, ICON } from '../ui/icons';
 import { SPECIES, type SpeciesId } from '../data/species';
 import * as api from './api';
+import { joinOuting, inviteFriend } from '../boat/mp';
 import { S, onCrew, refreshCrew, refreshFriends, refreshRank, loadMessages, send, setChatVisible, isFishing, repaintBadges, pendingInvite, clearInvite, shareCrew, type CrewEvent } from './live';
 import { crewFlag, emblemIcon } from './flag';
 import {
@@ -59,6 +60,11 @@ const whereTxt = (f: FishingPresence) =>
 const speciesName = (id: string | null) => (id && SPECIES[id as SpeciesId] ? SPECIES[id as SpeciesId].common : tx('Calamar', 'Squid'));
 const num = (n: number) => n.toLocaleString(LOCALE);
 const pts = (n: number) => `${num(n)} ${tx('pts', 'pts')}`;
+/** Botón de la salida en barco con amigos: unirse a la suya (si está en una) o invitarle a la mía. */
+const mpBtn = (uid: string, name: string, code?: string) =>
+  code
+    ? `<button class="cw-link" data-act="mp-join" data-code="${esc(code)}">${tx('Unirse a su salida', 'Join their trip')}</button>`
+    : `<button class="cw-link" data-act="mp-invite" data-uid="${esc(uid)}" data-name="${esc(name)}">${tx('Invitar a mi barco', 'Invite to my boat')}</button>`;
 const retryCard = (k: CrewErr) => `<div class="ft-card cw-empty"><p>${errText(k)}</p><button class="ft-btn amber" data-act="retry">${tx('Reintentar', 'Retry')}</button></div>`;
 
 function msgTime(iso: string): string {
@@ -359,7 +365,7 @@ class CrewView {
             .map((f) => {
               const fz = isFishing(f.user_id);
               const best = f.best_weight ? `${tx('Destacada', 'Highlight')}: ${speciesName(f.best_species)} ${fmtKg(f.best_weight)}${f.best_time ? ` · ${ago(Date.parse(f.best_time))}` : ''}` : tx('Aún sin capturas en la nube', 'No catches in the cloud yet');
-              return `<div class="ft-row cw-fr">${avatar(f.username, fz ? 'on' : 'off')}<span class="ft-rt"><b>${esc(f.username)}</b><small>${fz ? `<span class="cw-live">${whereTxt(fz)}</span>` : `${tx('Rep.', 'Rep.')} ${f.rep ?? '—'}${f.crew_name ? ` · ${esc(f.crew_name)}` : ''}`}</small><small class="cw-best">${best}</small></span><button class="cw-link red" data-act="unfriend" data-uid="${esc(f.user_id)}" data-name="${esc(f.username)}">${tx('Quitar', 'Remove')}</button></div>`;
+              return `<div class="ft-row cw-fr">${avatar(f.username, fz ? 'on' : 'off')}<span class="ft-rt"><b>${esc(f.username)}</b><small>${fz ? `<span class="cw-live">${whereTxt(fz)}</span>` : `${tx('Rep.', 'Rep.')} ${f.rep ?? '—'}${f.crew_name ? ` · ${esc(f.crew_name)}` : ''}`}</small><small class="cw-best">${best}</small><span class="cw-acts">${mpBtn(f.user_id, f.username, fz?.o)}</span></span><button class="cw-link red" data-act="unfriend" data-uid="${esc(f.user_id)}" data-name="${esc(f.username)}">${tx('Quitar', 'Remove')}</button></div>`;
             })
             .join('')}</div>`
         : `<p class="ft-note">${tx('Aún no tienes amigos en el puerto. Pide su nombre de usuario a tus compañeros de pesca.', 'No friends in the harbour yet. Ask your fishing mates for their username.')}</p>`
@@ -376,7 +382,7 @@ class CrewView {
     if (!S.fishing.length) return `<p class="ft-note">${tx('Ningún amigo ni compañero pescando ahora mismo. Buena ocasión para sacarles ventaja.', 'No friends or crewmates fishing right now. Good time to get ahead of them.')}</p>`;
     const crewIds = new Set((S.crew?.members ?? []).map((m) => m.user_id));
     return S.fishing
-      .map((f) => `<div class="ft-row cw-fishrow">${avatar(f.n, 'on')}<span class="ft-rt"><b>${esc(f.n)}</b><small><span class="cw-live">${whereTxt(f)}</span></small></span><span class="cw-tag">${crewIds.has(f.u) ? tx('Tripulación', 'Crew') : tx('Amigo', 'Friend')}</span></div>`)
+      .map((f) => `<div class="ft-row cw-fishrow">${avatar(f.n, 'on')}<span class="ft-rt"><b>${esc(f.n)}</b><small><span class="cw-live">${whereTxt(f)}</span></small></span>${f.o ? mpBtn(f.u, f.n, f.o) : `<span class="cw-tag">${crewIds.has(f.u) ? tx('Tripulación', 'Crew') : tx('Amigo', 'Friend')}</span>`}</div>`)
       .join('');
   }
 
@@ -538,6 +544,11 @@ class CrewView {
     const uid = b.dataset.uid ?? '';
     const name = esc(b.dataset.name ?? '');
     switch (act) {
+      case 'mp-join':
+      case 'mp-invite':
+        // Salida con amigos en barco (src/boat/mp).
+        void (act === 'mp-join' ? joinOuting(b.dataset.code ?? '') : inviteFriend(uid, b.dataset.name ?? ''));
+        return;
       case 'login':
         void import('../cloud/view').then((m) => m.openAccount());
         return;

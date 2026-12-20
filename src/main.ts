@@ -15,8 +15,11 @@ import { applyTesterPerks, setLiveSave } from './tester';
 import { safeReload } from './gfxRecovery';
 import { compactGeometry } from './memory';
 import { autoQuality, slowNetwork, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
+import { blockZoom } from './noZoom';
+import { initOuting } from './boat/mp';
 
 translateDom();
+blockZoom();
 
 document.title = GAME.name;
 
@@ -50,11 +53,13 @@ let game: Game | null = null;
 
 
 const $ = (id: string) => document.getElementById(id)!;
-const SCREENS = ['start', 'loadScreen', 'setup', 'home'];
+const SCREENS = ['loadScreen', 'setup', 'home'];
 function showScreen(id: string | null) {
-  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
-  // Fuera de la portada, la escena del puerto vuelve a ocupar toda la pantalla.
-  if (id !== 'start') demos.stop();
+  for (const s of SCREENS) {
+    // La entrada se despide con un fundido (loadScreen.leave): se deja visible encima hasta que acaba.
+    if (s === 'loadScreen' && $(s).classList.contains('ls-out')) continue;
+    $(s).classList.toggle('hidden', s !== id);
+  }
 }
 
 let motionAsked = false;
@@ -84,7 +89,22 @@ async function startFishing() {
 }
 
 /** Menú principal (el «puerto»): reputación y doblones arriba, elegir costa o barco y ¡A Pescar! */
-let homeMode: 'costa' | 'barco' = 'costa';
+// El barco es la forma de pesca principal: viene elegida salvo que el jugador saliera la última vez
+// desde costa (se recuerda en este móvil al tocar ¡A Pescar!).
+const HOME_MODE_KEY = 'egging-game.homeMode';
+let homeMode: 'costa' | 'barco' = 'barco';
+try {
+  if (localStorage.getItem(HOME_MODE_KEY) === 'costa') homeMode = 'costa';
+} catch {
+  /* sin almacenamiento */
+}
+function rememberHomeMode() {
+  try {
+    localStorage.setItem(HOME_MODE_KEY, homeMode);
+  } catch {
+    /* sin almacenamiento */
+  }
+}
 function showHome(first = false) {
   refreshHomeStats();
   showScreen('home');
@@ -95,7 +115,7 @@ function showHome(first = false) {
   boatTo('home');
   captainSay(
     first
-      ? tx('¡Arrr, grumete! ¿Cómo quieres pescar? Elige <b>Costa</b> o <b>Barco</b> y dale a ¡A Pescar!: te enseño sobre la marcha.', 'Arrr, deckhand! How do you want to fish? Pick <b>Shore</b> or <b>Boat</b> and hit Fish!: I will teach you as we go.')
+      ? tx('¡Arrr, grumete! Te he dejado el <b>Barco</b> listo, que es donde más tinta se saca. Si prefieres <b>Costa</b>, tócala. Dale a ¡A Pescar!: te enseño sobre la marcha.', 'Arrr, deckhand! I have the <b>Boat</b> ready for you: that is where the ink flows. Prefer the <b>Shore</b>? Tap it. Hit Fish!: I will teach you as we go.')
       : greeting(),
     first ? 9000 : 5200,
     900,
@@ -199,7 +219,7 @@ function showSetup() {
   showScreen('setup');
 }
 
-/** Tras «¡A Pescar!»: bienvenida la primera vez, tutorial si falta, o el menú principal. */
+/** Al acabar de cargar: bienvenida la primera vez y, si no, el puerto (con el capitán si falta el tutorial). */
 function enterGame() {
   if (!save.onboarded) showSetup();
   else showHome(!save.tutorialDone && !save.boat?.intro);
@@ -256,12 +276,11 @@ const loadScreen = {
     $('lsPct').textContent = '100%';
     $('lsStep').textContent = tx('¡Listo! Zarpamos…', 'Ready! Setting sail…');
   },
-  /** Funde la entrada con la portada (los vídeos de demostración y ¡A Pescar!). */
+  /** Funde la entrada con lo siguiente: la bienvenida la primera vez y, si no, el puerto. */
   leave() {
     const ls = $('loadScreen');
-    $('start').classList.remove('hidden');
-    demos.start();
     ls.classList.add('ls-out');
+    enterGame();
     setTimeout(() => {
       ls.classList.add('hidden');
       ls.classList.remove('ls-out');
@@ -272,63 +291,56 @@ const loadScreen = {
 };
 
 /**
- * Portada: vídeos cortos de demostración en lugar de escenas 3D en vivo (desde costa en 3ª y 1ª
- * persona, alternando, y en barco). Se piden solo cuando el juego ya está cargado; con conexión lenta
- * o ahorro de datos se quedan las imágenes fijas.
+ * Vídeos de las tarjetas del puerto (barco y costa en 3ª persona). Se piden solo cuando el puerto se
+ * ve, se pausan si algo lo tapa o la pestaña se oculta y se sueltan del todo al salir a pescar (en
+ * iPhone cada vídeo decodificado ocupa memoria). Con conexión lenta o ahorro de datos se quedan las
+ * imágenes fijas.
  */
-const demos = {
-  on: false,
-  shoreIdx: 0,
-  start() {
-    if (this.on) return;
-    this.on = true;
-    if (slowNetwork()) return;
-    const shore = [...document.querySelectorAll<HTMLVideoElement>('.sx-shore .sx-vid')];
-    const boatV = document.querySelector<HTMLVideoElement>('.sx-boat .sx-vid')!;
-    const view = $('sxView');
-    const label = (i: number) => (view.textContent = i === 0 ? tx('3ª persona', '3rd person') : tx('1ª persona', '1st person'));
-    const load = (v: HTMLVideoElement) => {
-      if (!v.getAttribute('src')) {
-        v.src = v.dataset.src!;
-        v.preload = 'auto';
-        // Fundido: el vídeo que empieza a sonar se muestra y su pareja (si la hay) se apaga.
-        v.onplaying = () => {
-          v.parentElement!.querySelectorAll('.sx-vid').forEach((x) => x.classList.toggle('on', x === v));
-        };
-      }
-    };
-    const playShore = (i: number) => {
-      this.shoreIdx = i;
-      const v = shore[i];
-      load(v);
-      load(shore[1 - i]);
-      v.currentTime = 0;
-      void v.play().catch(() => undefined);
-      label(i);
-    };
-    shore.forEach((v, i) =>
-      (v.onended = () => {
-        if (this.on) playShore(1 - i);
-      }),
-    );
-    playShore(this.shoreIdx);
-    load(boatV);
-    void boatV.play().catch(() => undefined);
-  },
-  stop() {
-    if (!this.on) return;
-    this.on = false;
-    // Fuera de la portada los vídeos no se ven: se sueltan del todo (en iPhone cada vídeo
-    // decodificado ocupa memoria). Si se vuelve a la portada, se piden otra vez.
-    document.querySelectorAll<HTMLVideoElement>('.sx-vid').forEach((v) => {
-      v.pause();
-      v.onended = null;
-      v.onplaying = null;
-      v.removeAttribute('src');
-      v.load();
-    });
+const homeVids = {
+  list: [...document.querySelectorAll<HTMLVideoElement>('#home .hb-vid')],
+  sync() {
+    const home = $('home');
+    const shown = !home.classList.contains('hidden');
+    const play = shown && bootDone && !document.hidden && !document.body.classList.contains('scene-covered') && !slowNetwork();
+    for (const v of this.list) {
+      if (play) {
+        if (!v.getAttribute('src')) {
+          v.muted = true;
+          v.src = v.dataset.src!;
+          v.preload = 'auto';
+          v.onplaying = () => v.classList.add('on');
+        }
+        if (v.paused) void v.play().catch(() => undefined);
+      } else if (!shown && v.getAttribute('src')) {
+        v.pause();
+        v.onplaying = null;
+        v.classList.remove('on');
+        v.removeAttribute('src');
+        v.load();
+      } else if (!v.paused) v.pause();
+    }
   },
 };
+{
+  const mo = new MutationObserver(() => homeVids.sync());
+  mo.observe($('home'), { attributes: true, attributeFilter: ['class'] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('visibilitychange', () => homeVids.sync());
+}
+
+/**
+ * El audio solo puede arrancar con un gesto: el primer toque en cualquier sitio (bienvenida, puerto…)
+ * lo pone en marcha (y de paso los vídeos del puerto, si el navegador no los dejó arrancar solos).
+ */
+{
+  const unlock = () => {
+    audio.start();
+    // Si el navegador no dejó arrancar los vídeos solos (ahorro de batería en iPhone), con el toque sí.
+    homeVids.sync();
+    for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.removeEventListener(ev, unlock, true);
+  };
+  for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, unlock, true);
+}
 
 /** Aviso del capitán abajo (gráficos ligeros, etc.), con un botón opcional. */
 function notice(html: string, action?: { label: string; run: () => void }, ms = 9000) {
@@ -384,10 +396,6 @@ function watchFps() {
   requestAnimationFrame(tick);
 }
 
-$('btnGo').addEventListener('click', () => {
-  audio.start();
-  if (bootDone) enterGame();
-});
 // Puerto: tocar una forma de pesca la elige; ¡A Pescar! sale con la elegida.
 document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
   b.addEventListener('click', () => {
@@ -397,16 +405,24 @@ document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
   }),
 );
 $('hbPlay').addEventListener('click', () => {
+  rememberHomeMode();
   if (homeMode === 'costa') return void startFishing();
-  if (!ensureBoat()) return openSoon('barco');
+  if (!launchBoat()) return openSoon('barco');
+});
+/** Abre el modo barco a pantalla completa (lo usan ¡A Pescar! y la salida con amigos). */
+function launchBoat(): BoatMode | null {
+  if (!game || !ensureBoat()) return null;
   showScreen(null);
-  game!.suspend();
+  game.suspend();
   // Picada y pelea idénticas a la costa: el barco usa el carrete y la pelea del juego.
-  boat!.setKit(game!.boatKit());
+  boat!.setKit(game.boatKit());
   $('boatScreen').classList.remove('hidden');
   boatTo('play');
-});
-// Barco: el mismo lienzo se mueve entre la portada, la tarjeta del menú y la pantalla completa (prototipo).
+  return boat;
+}
+// Salida con amigos en barco (src/boat/mp): botón del puerto, invitaciones y lobby.
+initOuting({ launch: launchBoat });
+// Barco: su lienzo vive en la pantalla del barco (se cambia por uno nuevo al desmontar la escena).
 let boatCanvas = $('boatCanvas') as HTMLCanvasElement;
 function disposeBoat() {
   if (!boat) return;
@@ -450,7 +466,7 @@ function ensureBoat(): BoatMode | null {
   }
   return boat;
 }
-function boatTo(where: 'start' | 'home' | 'play') {
+function boatTo(where: 'home' | 'play') {
   if (!boat) return;
   // En el puerto la tarjeta del barco es una imagen fija: dos escenas WebGL a la vez en un móvil
   // son lentas y, en iPhone, pueden perder el contexto (lienzo en negro).
@@ -459,20 +475,19 @@ function boatTo(where: 'start' | 'home' | 'play') {
     boat.stop();
     return;
   }
-  const host = where === 'start' ? document.querySelector('.sx-boat')! : $('boatScreen');
-  host.prepend(boatCanvas);
-  boat.setAttract(where !== 'play');
+  $('boatScreen').prepend(boatCanvas);
+  boat.setAttract(false);
   boat.start();
 }
 $('soonOk').addEventListener('click', () => $('soonPop').classList.add('hidden'));
 $('soonX').addEventListener('click', () => $('soonPop').classList.add('hidden'));
 $('soonX').innerHTML = ICON.close;
-$('homeBoatArt').innerHTML = '<img src="./poster-boat.jpg" alt="" />';
+setHomeMode(homeMode);
 
 // Pantallas opacas: mientras se ven, el puerto 3D no se dibuja (el lienzo conserva la última imagen).
 // (Mientras la entrada se despide, se deja pintar detrás para calentar la escena: «warming».)
 let warming = false;
-const covers = ['start', 'coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
 function updateCovered() {
   document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden') && !(warming && e.id === 'loadScreen')));
 }
@@ -503,12 +518,11 @@ $('hbCapFace').innerHTML = CAPTAIN;
 
 /**
  * Arranque. Primero la entrada (logo y consejos); se monta el puerto detrás y, cuando está listo y
- * pintado, se pasa a la portada con los vídeos de demostración. La barca (segunda escena 3D) no se
- * monta hasta que se juega en barco.
+ * pintado, se pasa directo al puerto (o a la bienvenida la primera vez). La barca (segunda escena 3D)
+ * no se monta hasta que se juega en barco.
  */
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 async function boot() {
-  $('btnGoTxt').textContent = tx('¡A Pescar!', "Let's fish!");
   loadScreen.show();
   // Las texturas del puerto (pre-generadas) se descargan mientras se monta la escena. Mismo tamaño
   // que elige world.ts: 256 px con gráficos ligeros, 512 si no.

@@ -56,280 +56,6 @@
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
   box-shadow: 0 6px 16px rgba(239, 109, 31, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
-.bm-back {
-  position: absolute;
-  top: calc(10px + var(--st));
-  left: calc(10px + var(--sl));
-}
-.bm-tag {
-  position: absolute;
-  top: calc(14px + var(--st));
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--bm-gold);
-  background: rgba(9, 20, 31, 0.75);
-  border: 1px solid var(--bm-gold-soft);
-  border-radius: 999px;
-  padding: 4px 12px;
-  pointer-events: none;
-}
-.bm-map {
-  position: absolute;
-  top: calc(10px + var(--st));
-  right: calc(10px + var(--sr));
-  width: 96px;
-  height: 86px;
-  padding: 3px;
-  cursor: pointer;
-  transform-origin: top right;
-  transition: transform 0.22s ease-out;
-  z-index: 6;
-}
-/* Mapa ampliado: se escala el panel (el lienzo es de 180 px, se ve nítido hasta ~2x). */
-.bm-map.big {
-  transform: scale(2.6);
-  z-index: 40;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-}
-@media (orientation: landscape) {
-  .bm-map.big {
-    transform: scale(2.1);
-  }
-}
-.bm-map canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  border-radius: 10px;
-}
-/* Sonda: franja arriba en vertical; panel a la derecha en horizontal. */
-.bm-sonar {
-  position: absolute;
-  left: calc(10px + var(--sl));
-  right: calc(10px + var(--sr));
-  top: calc(58px + var(--st));
-  height: min(15vh, 120px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  pointer-events: none;
-}
-.bm-sonar-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 5px 10px 4px;
-  font-size: 12px;
-  color: #9fb3bf;
-  border-bottom: 1px solid var(--bm-line);
-}
-.bm-sonar-head b {
-  color: #fff;
-  font-size: 18px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-.bm-sonar-head .bm-title {
-  color: var(--bm-gold);
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  font-size: 10px;
-  text-transform: uppercase;
-  margin-right: auto;
-}
-.bm-sonar-cv {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  display: block;
-  border-radius: 0 0 12px 12px;
-}
-.bm-hint {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(150px + var(--sb));
-  background: rgba(9, 20, 31, 0.8);
-  border: 1px solid var(--bm-gold-soft);
-  color: #ffe7b0;
-  border-radius: 999px;
-  font-weight: 800;
-  font-size: 13px;
-  padding: 6px 14px;
-  white-space: nowrap;
-  pointer-events: none;
-  transition: opacity 0.4s;
-}
-/* Joystick flotante: la mitad baja de la pantalla. */
-.bm-stickzone {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 52%;
-  touch-action: none;
-}
-.bm-ring {
-  position: absolute;
-  width: 128px;
-  height: 128px;
-  margin: -64px 0 0 -64px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background: radial-gradient(circle, rgba(9, 20, 31, 0.15), rgba(9, 20, 31, 0.45));
-  box-shadow: 0 0 0 1.5px var(--bm-gold-soft) inset;
-  pointer-events: none;
-  transition: opacity 0.25s;
-}
-.bm-knob {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 54px;
-  height: 54px;
-  margin: -27px 0 0 -27px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffd9a8, #ef7a2a 70%);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-}
-.bm-anchor {
-  position: absolute;
-  right: calc(14px + var(--sr));
-  bottom: calc(22px + var(--sb));
-  font-size: 16px;
-  padding: 14px 18px;
-  border-radius: 16px;
-  transition: opacity 0.25s, transform 0.25s;
-}
-.bm-anchor.bm-off {
-  opacity: 0;
-  transform: translateY(14px);
-  pointer-events: none;
-}
-/* ----- Pesca fondeado ----- */
-.bm-fish {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.bm-fish > * {
-  pointer-events: auto;
-}
-.bm-fishview {
-  position: absolute;
-  left: calc(10px + var(--sl));
-  right: calc(10px + var(--sr));
-  top: calc(58px + var(--st) + min(24vh, 190px) + 8px);
-  bottom: calc(96px + var(--sb));
-  overflow: hidden;
-  padding: 0;
-  pointer-events: none !important;
-}
-.bm-fish-cv {
-  width: 100%;
-  height: 100%;
-  display: block;
-  border-radius: 12px;
-}
-.bm-fishbar {
-  position: absolute;
-  left: calc(10px + var(--sl));
-  right: calc(96px + var(--sr));
-  bottom: calc(18px + var(--sb));
-  display: flex;
-  gap: 8px;
-}
-.bm-fishbar .bm-btn {
-  flex: 1;
-  padding: 14px 6px;
-  font-size: 15px;
-}
-.bm-fishbar .bm-btn[hidden] {
-  display: none;
-}
-/* Lanzar caña: la fuerza se ve como un relleno que sube y baja mientras se mantiene. */
-.bm-throw {
-  touch-action: none;
-  background: linear-gradient(90deg, rgba(255, 213, 107, 0.9) 0 var(--pw, 0%), transparent var(--pw, 0%)), var(--bm-panel, rgba(10, 24, 36, 0.85));
-}
-.bm-throw.charging {
-  color: #3a2508;
-  box-shadow: 0 0 0 2px #ffd56b;
-}
-.bm-reel {
-  position: absolute;
-  right: calc(10px + var(--sr));
-  bottom: calc(18px + var(--sb));
-  width: 76px;
-  height: min(46vh, 330px);
-  touch-action: none;
-  overflow: hidden;
-}
-.bm-reel-zone {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  background: rgba(79, 209, 165, 0.35);
-  border: 1.5px solid rgba(79, 209, 165, 0.9);
-  border-radius: 8px;
-  pointer-events: none;
-  transition: top 0.12s, height 0.12s;
-}
-.bm-reel-fill {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(0deg, rgba(255, 138, 61, 0.75), rgba(255, 200, 120, 0.35));
-  pointer-events: none;
-}
-.bm-reel-lbl {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 8px;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  color: var(--bm-gold);
-  text-transform: uppercase;
-  pointer-events: none;
-}
-.bm-reel-tick {
-  position: absolute;
-  left: 50%;
-  bottom: 8px;
-  transform: translateX(-50%);
-  font-size: 12px;
-  font-weight: 800;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-.bm-toast {
-  position: absolute;
-  left: 50%;
-  top: 34%;
-  transform: translate(-50%, -50%);
-  max-width: 80vw;
-  background: rgba(9, 20, 31, 0.86);
-  border: 1.5px solid var(--bm-gold-soft);
-  border-radius: 14px;
-  padding: 10px 18px;
-  font-weight: 900;
-  font-size: 18px;
-  text-align: center;
-  pointer-events: none !important;
-  opacity: 0;
-  transition: opacity 0.25s;
-}
-.bm-toast.bm-on {
-  opacity: 1;
-}
 .bm-card {
   position: absolute;
   left: 50%;
@@ -374,35 +100,6 @@
 .bm-hidden {
   display: none !important;
 }
-
-/* Horizontal: sonda a la derecha y pesca a la izquierda. */
-@media (orientation: landscape) {
-  .bm-sonar {
-    left: auto;
-    width: min(36vw, 340px);
-    top: calc(106px + var(--st));
-    height: min(46vh, 240px);
-  }
-  .bm-fishview {
-    top: calc(56px + var(--st));
-    right: calc(min(36vw, 340px) + 20px + var(--sr));
-    bottom: calc(80px + var(--sb));
-  }
-  .bm-fishbar {
-    right: calc(min(36vw, 340px) + 20px + var(--sr));
-  }
-  .bm-anchored .bm-sonar {
-    height: min(32vh, 150px);
-  }
-  .bm-reel {
-    top: calc(116px + min(32vh, 150px) + var(--st));
-    height: auto;
-  }
-  .bm-hint {
-    bottom: calc(24px + var(--sb));
-  }
-}
-
 /* ================================================ estilo del puerto (contorno oscuro, relieve, ámbar) */
 .bm-hud {
   --bm-ink: #05070d;
@@ -435,144 +132,12 @@
   border: 2px solid var(--bm-ink);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 0 rgba(0, 0, 0, 0.4);
 }
-/* Volver: icono redondo con flecha. */
-.bm-back {
-  width: 46px;
-  height: 46px;
-  padding: 10px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: #ffe08a;
-}
-.bm-back svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.bm-tag {
-  top: calc(20px + var(--st));
-  white-space: nowrap;
-  letter-spacing: 0.12em;
-  font-size: 10px;
-  border: 2px solid var(--bm-ink);
-  background: rgba(9, 20, 31, 0.85);
-}
-.bm-anchor {
-  font-size: 17px;
-  padding: 13px 20px;
-  border-radius: 18px;
-  white-space: nowrap;
-}
-.bm-anchor.bm-off {
-  transform: translateY(14px) scale(0.9);
-}
-.bm-hint {
-  border: 2px solid var(--bm-ink);
-  background: rgba(9, 20, 31, 0.88);
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
-}
-
-@media (orientation: portrait) {
-  /* Etiqueta entre el botón de volver y el mapa, en una sola línea. */
-  .bm-tag {
-    left: calc(66px + var(--sl));
-    right: calc(116px + var(--sr));
-    transform: none;
-    text-align: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 4px 8px;
-  }
-  /* Sonda debajo del mapa (antes el mapa quedaba tapado). */
-  .bm-sonar {
-    top: var(--bm-son-top);
-    height: var(--bm-son-h);
-  }
-  .bm-fishview {
-    top: calc(var(--bm-son-top) + var(--bm-son-h) + 8px);
-  }
-  /* La pista va por encima del joystick (anillo en reposo: centro a 110 px del borde, radio 64). */
-  .bm-hint {
-    bottom: calc(196px + var(--sb));
-    width: max-content;
-    max-width: calc(100vw - 24px);
-    white-space: normal;
-    text-align: center;
-  }
-}
-
 /* ================================================ curry: volantín, tensión y avisos */
 .bm-hud {
   --z-slack: #7fb2e0;
   --z-good: #3ddc97;
   --z-sweet: #ffcf3f;
   --z-red: #ff4d6d;
-}
-.bm-curry-btn {
-  position: absolute;
-  right: calc(14px + var(--sr));
-  bottom: calc(92px + var(--sb));
-  font-size: 15px;
-  font-weight: 900;
-  color: #fff;
-  padding: 11px 16px;
-  border-radius: 16px;
-  white-space: nowrap;
-  transition: opacity 0.25s, transform 0.25s;
-}
-.bm-curry-btn.bm-off {
-  opacity: 0;
-  transform: translateY(14px) scale(0.9);
-  pointer-events: none;
-}
-/* En el curry el visor es una franja: hay que ver el barco para llevarlo pegado a costa. */
-.bm-curry .bm-fishview {
-  bottom: auto;
-  height: min(17vh, 140px);
-}
-.bm-curry .bm-fishbar,
-.bm-curry .bm-reel {
-  display: none !important;
-}
-.bm-curry .bm-stickzone {
-  right: calc(104px + var(--sr));
-  bottom: calc(76px + var(--sb));
-  height: 42%;
-}
-.bm-currybar {
-  position: absolute;
-  left: calc(10px + var(--sl));
-  right: calc(104px + var(--sr));
-  bottom: calc(14px + var(--sb));
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.bm-currybar .bm-spd {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  font-size: 22px;
-  font-weight: 900;
-  color: #ffe08a;
-  padding: 0;
-}
-.bm-spd-v {
-  min-width: 58px;
-  text-align: center;
-  font-weight: 900;
-  font-size: 14px;
-  color: #fff;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px #000;
-}
-.bm-curry-main {
-  flex: 1;
-  padding: 13px 8px;
-  font-size: 15px;
-  font-weight: 900;
-  color: #fff;
 }
 .bm-hand {
   position: absolute;
@@ -716,38 +281,6 @@
   font-size: clamp(18px, 6vw, 26px);
   opacity: 0.85;
 }
-
-/* ================================================ fondeado con el carrete de la costa (kit) */
-/* El carrete del prototipo sobra: manda el de la costa (#controls). */
-.bm-kit .bm-reel {
-  display: none !important;
-}
-.bm-kit.bm-anchored .bm-fishbar {
-  right: calc(170px + var(--sr));
-  flex-direction: column;
-}
-body.zurdo .bm-kit.bm-anchored .bm-fishbar {
-  right: calc(10px + var(--sr));
-  left: calc(170px + var(--sl));
-}
-.bm-kit.bm-anchored .bm-fishbar .bm-btn {
-  padding: 10px 6px;
-  font-size: 14px;
-}
-.bm-kit.bm-anchored .bm-fishview {
-  bottom: calc(196px + var(--sb));
-}
-/* Pelea: pantalla limpia, como en costa. */
-body.fighting .bm-sonar,
-body.fighting .bm-map,
-body.fighting .bm-tag {
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-body.fighting .bm-kit.bm-anchored .bm-fishbar {
-  opacity: 0;
-  pointer-events: none;
-}
 .bm-card .bm-pts {
   margin: -6px 0 14px;
   font-size: 14px;
@@ -758,19 +291,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
   font-size: 20px;
   font-weight: 900;
 }
-
-/* ================================================ fondeado en vertical: que se vea la escena 3D
-   (el barco al atardecer, la lámpara de noche) por encima del visor submarino. La sonda sobra aquí:
-   el visor ya enseña la profundidad y el montaje. */
-@media (orientation: portrait) {
-  .bm-kit.bm-anchored .bm-sonar {
-    display: none;
-  }
-  .bm-kit.bm-anchored .bm-fishview {
-    top: max(calc(var(--st) + 120px), 40vh);
-  }
-}
-
 /* ================================================ la salida: Capitán, encargos, astillero, minijuegos */
 /* Capa por encima del carrete de la costa (#hud): modales y minijuegos. */
 .bm-hud.bm-layer {
@@ -778,22 +298,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
 }
 .bm-layer:empty {
   display: none;
-}
-/* La hora de arriba es un botón: abre los encargos. */
-.bm-tag {
-  appearance: none;
-  font-family: inherit;
-  color: var(--bm-gold);
-  pointer-events: auto;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.bm-tag > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .bm-badge {
   flex: none;
@@ -892,21 +396,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
   display: flex;
   gap: 8px;
   margin-top: 8px;
-}
-/* Botón de acción según dónde estás (virar nasa, foco, descargar...). */
-.bm-action {
-  position: absolute;
-  right: calc(14px + var(--sr));
-  bottom: calc(160px + var(--sb));
-  font-size: 15px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  white-space: nowrap;
-  animation: bm-say-in 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-.bm-anchored .bm-action {
-  bottom: auto;
-  top: calc(var(--bm-son-top, 120px) + 6px);
 }
 /* Panel de la salida, debajo de la hora. */
 .bm-goals {
@@ -1222,33 +711,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
     animation: none;
   }
 }
-@media (orientation: landscape) {
-  .bm-say {
-    bottom: calc(160px + var(--sb));
-    max-width: 460px;
-  }
-  .bm-action {
-    bottom: calc(150px + var(--sb));
-  }
-}
-/* El bocadillo va arriba (debajo de la sonda) para no pisar la pista ni los botones; con botón de
-   acción, la pista sube un poco. */
-@media (orientation: portrait) {
-  .bm-say {
-    bottom: auto;
-    top: calc(var(--bm-son-top) + var(--bm-son-h) + 10px);
-  }
-  .bm-hud:has(.bm-action:not(.bm-hidden)) .bm-hint {
-    bottom: calc(240px + var(--sb));
-  }
-}
-@media (orientation: landscape) {
-  .bm-say {
-    bottom: auto;
-    top: calc(var(--st) + 58px);
-  }
-}
-
 /* ================================================ momentos épicos: rótulos, confeti, radio, ancla */
 /* Nada de esto intercepta toques. */
 .bm-hud .bm-banner,
@@ -1648,14 +1110,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
   line-height: 1.25;
   color: #f2f7fa;
 }
-@media (orientation: portrait) {
-  /* En vertical, entre la hora y la sonda (tapa un poco la sonda, solo unos segundos). */
-  .bm-radio {
-    top: calc(var(--bm-son-top) - 4px);
-    right: calc(10px + var(--sr));
-    max-width: none;
-  }
-}
 /* «¡BANCO!» encima de la sonda al entrar en calamar. */
 .bm-son-alert {
   position: absolute;
@@ -1703,22 +1157,6 @@ body.fighting .bm-kit.bm-anchored .bm-fishbar {
     box-shadow: 0 0 0 3px #ffd56a, 0 0 26px rgba(255, 200, 80, 0.7);
   }
 }
-/* Cargar el lance: a tope, el botón tiembla. */
-.bm-throw.bm-max {
-  animation: bm-quake 0.07s infinite alternate;
-  box-shadow: 0 0 0 3px #ff7a2a, 0 0 18px rgba(255, 140, 60, 0.8);
-}
-/* Pelea: fuera todo lo que estorba. */
-body.fighting .bm-back,
-body.fighting .bm-hint,
-body.fighting .bm-action,
-body.fighting .bm-radio,
-body.fighting .bm-say {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.3s;
-}
-
 /* ================================================ resumen en puerto (más épico) */
 .bm-sum-head {
   display: flex;
@@ -1914,50 +1352,7 @@ body.fighting .bm-say {
     top: 40%;
   }
 }
-
-/* Avisos cortos: más anchos y con el mismo contorno que el resto. */
-.bm-toast {
-  width: max-content;
-  max-width: min(88vw, 440px);
-  border: 2px solid var(--bm-ink);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
-  font-size: 17px;
-  line-height: 1.25;
-  padding: 10px 16px;
-  transform: translate(-50%, -50%) scale(0.9);
-  transition: opacity 0.25s, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-.bm-toast.bm-on {
-  transform: translate(-50%, -50%) scale(1);
-}
-/* Al curry el visor es una franja arriba: los avisos van debajo para no taparla. */
-.bm-curry .bm-toast {
-  top: 60%;
-}
 @media (orientation: landscape) {
-  .bm-curry .bm-toast {
-    top: 70%;
-  }
-}
-/* Apaisado fondeado con el carrete de la costa: botones en fila abajo y el visor grande encima. */
-@media (orientation: landscape) {
-  .bm-kit.bm-anchored .bm-fishbar {
-    flex-direction: row;
-    right: calc(170px + var(--sr));
-    left: calc(10px + var(--sl));
-  }
-  body.zurdo .bm-kit.bm-anchored .bm-fishbar {
-    left: calc(170px + var(--sl));
-    right: calc(10px + var(--sr));
-  }
-  .bm-kit.bm-anchored .bm-fishbar .bm-btn {
-    padding: 11px 4px;
-    font-size: 13px;
-  }
-  .bm-kit.bm-anchored .bm-fishview {
-    top: calc(64px + var(--st));
-    bottom: calc(76px + var(--sb));
-  }
   /* Resumen en puerto: dos columnas para que quepa sin desplazar. */
   .bm-modal > .bm-panel.bm-sum {
     width: min(94vw, 760px);
@@ -2001,83 +1396,1229 @@ body.fighting .bm-say {
   }
 }
 
-/* ================================================ fondeado: moverse al ralentí (Avante / Atrás) */
-.bm-nudge {
+/* ================================================================================================
+   HUD DEL BARCO (2.0): zonas fijas y ordenadas.
+   Arriba: volver · hora (pasar el tiempo) · nevera.  Debajo: panel de instrumentos (+ minimapa).
+   Línea de estado.  Abajo: timón (joystick) a un lado y botonera de acciones al otro.
+   ================================================================================================ */
+.bm-hud {
+  --inst-top: calc(var(--st) + 62px);
+  --inst-h: 96px;
+  --gb-xl: 86px;
+  --gb-md: 60px;
+}
+.bm-hud.bm-m-anchor {
+  --inst-h: min(34vh, 290px);
+}
+.bm-hud.bm-m-curry {
+  --inst-h: min(24vh, 190px);
+}
+
+/* ---------------------------------------------------------------- arriba */
+.bm-top {
   position: absolute;
-  right: calc(14px + var(--sr));
-  /* Encima del cielo del visor submarino (arriba a la derecha), sin tapar el barco ni el aparejo. */
-  top: calc(58px + var(--st) + min(24vh, 190px) + 8px + 4px);
+  top: calc(var(--st) + 8px);
+  left: calc(var(--sl) + 10px);
+  right: calc(var(--sr) + 10px);
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 8;
+  transition: opacity 0.3s;
+}
+.bm-top > * {
+  pointer-events: auto;
+}
+.bm-top-sp {
+  flex: 1;
+  pointer-events: none !important;
+}
+/* Botón redondo oscuro (volver, cerrar). */
+.bm-rb {
+  appearance: none;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  padding: 10px;
+  border-radius: 50%;
+  border: 3px solid var(--bm-ink);
+  color: #ffe08a;
+  background: radial-gradient(circle at 50% 30%, #2a5677, #10273a 75%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 4px 0 var(--bm-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s;
+}
+.bm-rb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bm-rb:active {
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 1px 0 var(--bm-ink);
+}
+/* Reloj: hora grande, fase del día y el botón dorado de pasar el tiempo. */
+.bm-clock {
+  appearance: none;
+  height: 46px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px 0 9px;
+  border-radius: 23px;
+  border: 3px solid var(--bm-ink);
+  color: #fff;
+  font: inherit;
+  background: linear-gradient(180deg, #1d4462, #0c1f30);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 4px 0 var(--bm-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bm-clock:active {
+  transform: translateY(2px);
+}
+.bm-clock-ic {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: #ffd56a;
+}
+.bm-clock[data-phase='night'] .bm-clock-ic {
+  color: #9fc3ff;
+}
+.bm-clock-ic svg,
+.bm-clock-ff svg,
+.bm-chip-ic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bm-clock-txt {
+  display: grid;
+  line-height: 1;
+  text-align: left;
+}
+.bm-clock-txt b {
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.bm-clock-txt small {
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffd56a;
+  white-space: nowrap;
+}
+.bm-clock[data-phase='night'] .bm-clock-txt small {
+  color: #9fc3ff;
+}
+.bm-clock-ff {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 8px 7px 8px 9px;
+  border-radius: 50%;
+  border: 2px solid var(--bm-ink);
+  color: #4a2600;
+  background: linear-gradient(180deg, #ffe08a, #f2a73a);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55);
+}
+.bm-clock.bm-warping {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 4px 0 var(--bm-ink), 0 0 0 3px #ffd56a, 0 0 22px rgba(255, 200, 80, 0.7);
+}
+.bm-clock.bm-warping .bm-clock-ff {
+  animation: bm-ff 0.5s ease-in-out infinite alternate;
+}
+@keyframes bm-ff {
+  to {
+    transform: translateX(3px) scale(1.12);
+    filter: brightness(1.25);
+  }
+}
+/* Pasando el tiempo: un velo cálido muy suave sobre la escena. */
+.bm-hud.bm-warp::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 40%, transparent 45%, rgba(255, 190, 90, 0.22));
+  animation: bm-fade 0.3s;
+}
+/* Nevera (abre encargos, nevera y marcador). */
+.bm-chip {
+  appearance: none;
+  position: relative;
+  height: 46px;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 4px 4px 10px;
-  border-radius: 16px;
-  background: var(--bm-panel, rgba(10, 24, 36, 0.85));
-  transition: opacity 0.25s;
+  padding: 0 12px 0 9px;
+  border-radius: 23px;
+  border: 3px solid var(--bm-ink);
+  color: #fff;
+  font: inherit;
+  background: linear-gradient(180deg, #1d4462, #0c1f30);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 4px 0 var(--bm-ink);
+  cursor: pointer;
+  touch-action: manipulation;
 }
-.bm-nudge-lbl {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+.bm-chip:active {
+  transform: translateY(2px);
+}
+.bm-chip-ic {
+  width: 24px;
+  height: 24px;
+  color: #8fd8ff;
+}
+.bm-chip b {
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.bm-chip.bm-full .bm-chip-ic,
+.bm-chip.bm-full b {
+  color: #ffd56a;
+}
+.bm-chip .bm-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+}
+
+/* Pasar el tiempo (desplegable bajo la hora). */
+.bm-timepop {
+  position: absolute;
+  top: calc(var(--st) + 62px);
+  left: calc(var(--sl) + 64px);
+  width: min(270px, calc(100vw - 80px));
+  padding: 12px 12px 10px;
+  z-index: 30;
+  border-radius: 16px;
+  border: 3px solid var(--bm-ink);
+  animation: bm-say-in 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.bm-timepop h4 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #9fc3d6;
+  color: var(--bm-gold);
+}
+.bm-timepop .bm-note {
+  margin: 4px 0 10px;
+}
+.bm-tp-row {
+  display: flex;
+  justify-content: space-around;
+}
+.bm-tp-btn .bm-gb-ic {
+  padding: 15px 13px 15px 16px;
+}
+.bm-tp-why:not(:empty) {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffb27a;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- instrumentos */
+.bm-inst {
+  position: absolute;
+  top: var(--inst-top);
+  left: calc(var(--sl) + 10px);
+  right: calc(var(--sr) + 10px);
+  height: var(--inst-h);
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 3;
+  transition: top 0.3s, height 0.3s, opacity 0.3s;
+}
+.bm-instp {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 16px;
+  border: 3px solid var(--bm-ink);
+  background: #03102a;
+  box-shadow: inset 0 0 0 1.5px rgba(242, 179, 61, 0.5), 0 4px 0 rgba(0, 0, 0, 0.45);
+}
+.bm-fishpane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: none;
+}
+.bm-m-anchor .bm-fishpane,
+.bm-m-curry .bm-fishpane {
+  display: block;
+}
+.bm-fish-cv {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bm-sonar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.bm-m-anchor .bm-sonar,
+.bm-m-curry .bm-sonar {
+  flex: none;
+  width: 74px;
+  border-left: 3px solid var(--bm-ink);
+}
+.bm-sonar-cv {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Lecturas encima de la sonda: profundidad grande, velocidad y fondo. */
+.bm-read {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px 14px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #b9d3e2;
+  background: linear-gradient(180deg, rgba(3, 12, 28, 0.85), rgba(3, 12, 28, 0));
+  pointer-events: none;
+  white-space: nowrap;
+}
+.bm-read b {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.bm-read-v b {
+  font-size: 15px;
+}
+.bm-read-b {
+  color: #ffd56a;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.bm-son-tag {
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(242, 179, 61, 0.8);
   pointer-events: none;
 }
-.bm-nudge-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 92px;
-  min-height: 44px;
-  padding: 6px 12px 6px 8px;
+/* Sonda estrecha (fondeado / curry): solo la profundidad. */
+.bm-m-anchor .bm-read,
+.bm-m-curry .bm-read {
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 6px 12px;
+  align-items: flex-start;
+}
+.bm-m-anchor .bm-read b,
+.bm-m-curry .bm-read b {
+  font-size: 16px;
+}
+.bm-m-anchor .bm-read-v,
+.bm-m-anchor .bm-read-b,
+.bm-m-curry .bm-read-b {
+  display: none;
+}
+.bm-m-curry .bm-read-v b {
+  font-size: 12px;
+}
+.bm-m-anchor .bm-son-tag,
+.bm-m-curry .bm-son-tag {
+  display: none;
+}
+.bm-son-alert {
+  top: 30px;
+  right: 10px;
+  z-index: 2;
+}
+.bm-m-anchor .bm-son-alert,
+.bm-m-curry .bm-son-alert {
+  right: 2px;
   font-size: 15px;
+  white-space: nowrap;
+}
+.bm-instp:has(.bm-son-alert.bm-on) {
+  animation: bm-son-glow 1.8s ease-out;
+}
+/* Minimapa: redondo, alrededor del barco. */
+.bm-mini {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: var(--inst-h);
+  height: var(--inst-h);
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid var(--bm-ink);
+  overflow: hidden;
+  background: #0b2a42;
+  box-shadow: inset 0 0 0 1.5px rgba(242, 179, 61, 0.5), 0 4px 0 rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.bm-mini canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+.bm-mini-n {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 1px 0 #000;
+  pointer-events: none;
+}
+.bm-m-anchor .bm-mini,
+.bm-m-curry .bm-mini {
+  display: none;
+}
+/* Mapa grande (al tocar el minimapa). */
+.bm-bigmap {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(2, 8, 14, 0.6);
+  animation: bm-fade 0.2s;
+}
+.bm-bigmap-p {
+  position: relative;
+  width: min(94vw, 600px);
+  max-height: calc(100% - 20px);
+  padding: 10px;
+  border: 3px solid var(--bm-ink);
+  border-radius: 18px;
+}
+.bm-bigmap-p h4 {
+  margin: 2px 0 8px 4px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bm-gold);
+}
+.bm-bigmap-p canvas {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 140px);
+  object-fit: contain;
+  border-radius: 10px;
+  border: 2px solid var(--bm-ink);
+}
+.bm-bigmap-x {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 42px;
+  height: 42px;
+}
+.bm-bigmap-lg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 12px;
   font-weight: 800;
+  color: #cfe0ea;
+}
+.bm-bigmap-lg span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.bm-bigmap-lg i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bm-ink);
+}
+.bm-bigmap-lg .k-me {
+  background: #ff8a3d;
+}
+.bm-bigmap-lg .k-port {
+  background: #ffd56a;
+}
+.bm-bigmap-lg .k-boat {
+  background: #5fb8ff;
+}
+.bm-bigmap-lg .k-net {
+  border-radius: 2px;
+  height: 4px;
+  background: #ff5a4a;
+}
+.bm-bigmap-lg .k-pot {
+  border-radius: 2px;
+  background: #ffd84a;
+}
+
+/* ---------------------------------------------------------------- línea de estado (pista y avisos) */
+.bm-status {
+  position: absolute;
+  top: calc(var(--inst-top) + var(--inst-h) + 10px);
+  left: calc(var(--sl) + 12px);
+  right: calc(var(--sr) + 12px);
+  display: grid;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  pointer-events: none !important;
+  z-index: 4;
+  transition: opacity 0.25s, top 0.3s;
+}
+.bm-status > * {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  width: max-content;
+  text-align: center;
+  border: 2.5px solid var(--bm-ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  transition: opacity 0.25s, transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.bm-hint {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #ffe7b0;
+  background: rgba(9, 20, 31, 0.88);
+}
+.bm-toast {
+  padding: 8px 16px;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.25;
+  color: #fff;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(31, 70, 99, 0.97), rgba(12, 31, 48, 0.97));
+  box-shadow: inset 0 0 0 1.5px rgba(242, 179, 61, 0.55), 0 4px 0 rgba(0, 0, 0, 0.45);
+}
+.bm-hint.bm-on,
+.bm-toast.bm-on {
+  opacity: 1;
+  transform: none;
+}
+/* Con un aviso, la pista espera; con el Capitán hablando, los dos esperan. */
+.bm-toasting .bm-hint {
+  opacity: 0 !important;
+}
+.bm-hud:has(> .bm-say:not(.bm-hidden)) .bm-status {
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------- el Capitán, la radio y los paneles */
+.bm-say {
+  bottom: auto;
+  top: calc(var(--inst-top) + var(--inst-h) + 8px);
+  left: calc(var(--sl) + 10px);
+  right: calc(var(--sr) + 10px);
+  max-width: 520px;
+  z-index: 6;
+}
+.bm-radio {
+  top: var(--inst-top);
+  left: calc(var(--sl) + 10px);
+  right: calc(var(--sr) + 10px);
+  max-width: 460px;
+  margin: 0 auto;
+}
+.bm-goals {
+  position: absolute;
+  top: calc(var(--st) + 62px);
+  right: calc(var(--sr) + 10px);
+  left: auto;
+  transform: none;
+  width: min(92vw, 350px);
+  max-height: calc(100% - var(--st) - var(--sb) - 80px);
+  overflow: auto;
+  padding: 12px 14px;
+  z-index: 30;
+  border-radius: 16px;
+  border: 3px solid var(--bm-ink);
+  animation: bm-say-in 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.bm-action {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------- timón (joystick) */
+.bm-stickzone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--inst-top) + var(--inst-h) + 52px);
+  bottom: 0;
+  touch-action: none;
+  z-index: 1;
+}
+.bm-ring {
+  position: absolute;
+  left: calc(var(--sl) + 14px);
+  bottom: calc(var(--sb) + 22px);
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  border: 3px solid rgba(5, 7, 13, 0.55);
+  background: radial-gradient(circle, rgba(9, 20, 31, 0.1) 30%, rgba(9, 20, 31, 0.5) 70%);
+  box-shadow: inset 0 0 0 2px rgba(255, 213, 106, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+  opacity: 0.6;
+  transition: opacity 0.25s;
+}
+body.zurdo .bm-ring:not(.bm-live) {
+  left: auto;
+  right: calc(var(--sr) + 14px);
+}
+.bm-ring.bm-live {
+  margin: -58px 0 0 -58px;
+  opacity: 1;
+}
+.bm-ring::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.22);
+}
+.bm-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  padding: 9px;
+  border-radius: 50%;
+  border: 3px solid var(--bm-ink);
+  color: #5a2a00;
+  background: radial-gradient(circle at 38% 30%, #ffe0a8, #f2a03a 62%, #c96a10);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 4px 0 rgba(5, 7, 13, 0.7);
+}
+.bm-knob svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Fondeado, el timón es más discreto (se usa para arrimarse unos metros). */
+.bm-m-anchor .bm-ring:not(.bm-live) {
+  opacity: 0.42;
+  transform: scale(0.82);
+  transform-origin: 0 100%;
+}
+body.zurdo .bm-m-anchor .bm-ring:not(.bm-live) {
+  transform-origin: 100% 100%;
+}
+
+/* ---------------------------------------------------------------- botones de juego */
+.bm-gb {
+  appearance: none;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  width: var(--gb-md);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  --c1: #4a6a85;
+  --c2: #23394d;
+  --c3: #121f2b;
+  --ic: #fff;
 }
-.bm-nudge-btn svg {
-  width: 22px;
-  height: 22px;
-  flex: none;
+.bm-gb-ic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--gb-md);
+  height: var(--gb-md);
+  padding: 14px;
+  border-radius: 50%;
+  border: 3px solid var(--bm-ink);
+  color: var(--ic);
+  background: radial-gradient(circle at 50% 28%, var(--c1), var(--c2) 62%, var(--c3));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.38), inset 0 -5px 0 rgba(0, 0, 0, 0.22), 0 5px 0 var(--bm-ink), 0 8px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.08s, box-shadow 0.08s, filter 0.2s;
 }
-.bm-nudge-btn.bm-press,
-.bm-nudge-btn.bm-on {
-  background: #ffd56b;
-  color: #3a2508;
-  box-shadow: 0 0 0 2px #ffd56b, 0 0 14px rgba(255, 213, 107, 0.6);
+.bm-gb-ic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1.5px 0 rgba(0, 0, 0, 0.35));
 }
-.bm-nudge.bm-dim {
-  opacity: 0.35;
+.bm-gb-lb {
+  max-width: calc(var(--gb-md) + 24px);
+  padding: 2px 8px 3px;
+  border-radius: 999px;
+  border: 2px solid var(--bm-ink);
+  background: rgba(9, 20, 31, 0.9);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
-body.fighting .bm-nudge {
-  opacity: 0;
+.bm-gb:active:not(.bm-dis) .bm-gb-ic,
+.bm-gb.bm-charging .bm-gb-ic {
+  transform: translateY(4px);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3), inset 0 -2px 0 rgba(0, 0, 0, 0.22), 0 1px 0 var(--bm-ink), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+/* Botón grande (la acción principal): el rótulo va dentro, debajo del icono. */
+.bm-gb-xl {
+  width: var(--gb-xl);
+}
+.bm-gb-xl .bm-gb-ic {
+  width: var(--gb-xl);
+  height: var(--gb-xl);
+  padding: 14px 20px 30px;
+}
+.bm-gb-xl .bm-gb-lb {
+  position: absolute;
+  left: 50%;
+  bottom: 13px;
+  transform: translateX(-50%);
+  max-width: calc(var(--gb-xl) - 12px);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: var(--ic);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.bm-gb:active:not(.bm-dis) .bm-gb-lb,
+.bm-gb.bm-charging .bm-gb-lb {
+  transform: translateY(4px);
+}
+.bm-gb-xl:active:not(.bm-dis) .bm-gb-lb,
+.bm-gb-xl.bm-charging .bm-gb-lb {
+  transform: translate(-50%, 4px);
+}
+.bm-gb-sm {
+  width: 44px;
+}
+.bm-gb-sm .bm-gb-ic {
+  width: 44px;
+  height: 44px;
+  padding: 11px;
+}
+/* Colores por tipo de acción. */
+.bm-t-orange {
+  --c1: #ffe08a;
+  --c2: #ffa63a;
+  --c3: #d9620f;
+  --ic: #4a2000;
+}
+.bm-t-blue {
+  --c1: #8fd0ff;
+  --c2: #2f86d6;
+  --c3: #17518a;
+}
+.bm-t-teal {
+  --c1: #8ff0d8;
+  --c2: #23b39a;
+  --c3: #0f6e60;
+}
+.bm-t-gold {
+  --c1: #fff2b0;
+  --c2: #f6c945;
+  --c3: #b8860f;
+  --ic: #4a3000;
+}
+.bm-t-green {
+  --c1: #b8f7a0;
+  --c2: #4cc35a;
+  --c3: #22782c;
+  --ic: #0b3310;
+}
+.bm-t-red {
+  --c1: #ffb0a0;
+  --c2: #e84b3c;
+  --c3: #9a2016;
+}
+.bm-t-slate {
+  --c1: #7d97ad;
+  --c2: #3c5770;
+  --c3: #1d3042;
+}
+/* No disponible: gris y sin relieve (al tocarlo dice por qué). */
+.bm-gb.bm-dis .bm-gb-ic {
+  filter: grayscale(0.85) brightness(0.72);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.15), 0 2px 0 var(--bm-ink);
+  transform: translateY(3px);
+}
+.bm-gb.bm-dis .bm-gb-lb {
+  opacity: 0.7;
+}
+/* Llama la atención: latido y halo de su color. */
+.bm-gb.bm-hot:not(.bm-dis) .bm-gb-ic {
+  animation: bm-gb-hot 1.3s ease-in-out infinite;
+}
+@keyframes bm-gb-hot {
+  50% {
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.38), inset 0 -5px 0 rgba(0, 0, 0, 0.22), 0 5px 0 var(--bm-ink), 0 0 0 4px var(--glow, var(--c2)), 0 0 24px var(--glow, var(--c2));
+  }
+}
+/* Anillo de progreso (foco encendido o enfriándose). */
+.bm-gb.bm-ringed .bm-gb-ic::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--glow, #ffd56a) calc(var(--ring, 0) * 360deg), rgba(255, 255, 255, 0.12) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
   pointer-events: none;
 }
-.bm-curry .bm-nudge {
+/* Cargando el lance: la fuerza llena el botón de abajo arriba; a tope, tiembla. */
+.bm-gb.bm-charging .bm-gb-ic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(0deg, rgba(255, 213, 107, 0.85) calc(var(--pw, 0) * 100%), transparent calc(var(--pw, 0) * 100%));
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.bm-gb.bm-max .bm-gb-ic {
+  animation: bm-quake 0.07s infinite alternate;
+}
+.bm-gb.bm-gone {
   display: none;
 }
-@media (orientation: portrait) {
-  .bm-nudge {
-    top: calc(var(--bm-son-top) + var(--bm-son-h) + 8px + 4px);
-  }
-  .bm-kit.bm-anchored .bm-nudge {
-    top: calc(max(calc(var(--st) + 120px), 40vh) + 4px);
+
+/* ---------------------------------------------------------------- botonera: dónde va cada botón
+   Navegando: abajo a la derecha, el grande en la esquina y los otros en arco alrededor. */
+.bm-dock {
+  position: absolute;
+  right: calc(var(--sr) + 12px);
+  bottom: calc(var(--sb) + 16px);
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.bm-dock > .bm-gb {
+  position: absolute;
+  pointer-events: auto;
+  animation: bm-gb-in 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes bm-gb-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
   }
 }
-/* Apaisado: arriba, entre la hora y el mapa (sin tapar el visor, la sonda ni el carrete). */
-@media (orientation: landscape) {
-  .bm-nudge {
-    top: calc(var(--st) + 8px);
-    right: calc(118px + var(--sr));
-    padding: 4px;
+.bm-dock > [data-slot='0'] {
+  right: 0;
+  bottom: 0;
+}
+.bm-dock > [data-slot='1'] {
+  right: calc(var(--gb-xl) + 14px);
+  bottom: 0;
+}
+.bm-dock > [data-slot='2'] {
+  right: calc(var(--gb-xl) - 4px);
+  bottom: calc(var(--gb-xl) + 4px);
+}
+.bm-dock > [data-slot='3'] {
+  right: 12px;
+  bottom: calc(var(--gb-xl) + 22px);
+}
+body.zurdo .bm-dock {
+  right: auto;
+  left: calc(var(--sl) + 12px);
+}
+body.zurdo .bm-dock > .bm-gb {
+  right: auto;
+}
+body.zurdo .bm-dock > [data-slot='0'] {
+  left: 0;
+}
+body.zurdo .bm-dock > [data-slot='1'] {
+  left: calc(var(--gb-xl) + 14px);
+}
+body.zurdo .bm-dock > [data-slot='2'] {
+  left: calc(var(--gb-xl) - 4px);
+}
+body.zurdo .bm-dock > [data-slot='3'] {
+  left: 12px;
+}
+/* Fondeado con el carrete de la costa (abajo a la derecha): el grande a su izquierda, como el Tirón de la
+   costa, y los otros en columna encima del carrete. */
+.bm-kit.bm-m-anchor .bm-dock {
+  right: calc(var(--sr) + 166px);
+  bottom: calc(var(--sb) + 26px);
+}
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='1'],
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='2'],
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+  right: -132px;
+}
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
+  bottom: 156px;
+}
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+  bottom: 248px;
+}
+.bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+  bottom: 340px;
+}
+body.zurdo .bm-kit.bm-m-anchor .bm-dock {
+  right: auto;
+  left: calc(var(--sl) + 166px);
+}
+body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'],
+body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'],
+body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+  left: -132px;
+}
+/* La columna de botones sube hasta la línea de estado: avisos y Capitán se apartan a la izquierda. */
+@media (orientation: portrait) {
+  .bm-kit.bm-m-anchor .bm-status,
+  .bm-kit.bm-m-anchor .bm-say {
+    right: calc(var(--sr) + 96px);
   }
-  .bm-nudge-lbl {
+  body.zurdo .bm-kit.bm-m-anchor .bm-status,
+  body.zurdo .bm-kit.bm-m-anchor .bm-say {
+    right: calc(var(--sr) + 12px);
+    left: calc(var(--sl) + 96px);
+  }
+}
+/* Prototipo (sin kit): el carrete propio es una barra a la derecha. */
+.bm-hud:not(.bm-kit).bm-m-anchor .bm-dock {
+  right: calc(var(--sr) + 100px);
+}
+/* En la pelea manda el carrete: fuera botones, timón y lo que no hace falta (como en costa). */
+body.fighting .bm-dock,
+body.fighting .bm-hud .bm-ring,
+body.fighting .bm-top,
+body.fighting .bm-status,
+body.fighting .bm-radio,
+body.fighting .bm-say {
+  opacity: 0 !important;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+body.fighting .bm-stickzone {
+  pointer-events: none;
+}
+/* La barra de la pelea de la costa va arriba: el visor baja un poco y la sonda se aparta. */
+body.fighting .bm-hud {
+  --inst-top: calc(var(--st) + 112px);
+}
+body.fighting .bm-sonar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- curry */
+.bm-currybar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bm-currybar > * {
+  pointer-events: auto;
+}
+.bm-curry-main {
+  position: absolute;
+  right: calc(var(--sr) + 110px);
+  bottom: calc(var(--sb) + 20px);
+}
+.bm-spdbox {
+  position: absolute;
+  right: calc(var(--sr) + 104px);
+  bottom: calc(var(--sb) + 132px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 3px solid var(--bm-ink);
+  background: rgba(9, 20, 31, 0.88);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.bm-spdbox .bm-gb-ic {
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 3px 0 var(--bm-ink);
+}
+.bm-spd-v {
+  min-width: 58px;
+  text-align: center;
+  font-weight: 900;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.bm-hand {
+  position: absolute;
+  right: calc(var(--sr) + 10px);
+  bottom: calc(var(--sb) + 14px);
+  width: 86px;
+  height: min(46vh, 380px);
+  border-radius: 16px;
+  border: 3px solid var(--bm-ink);
+}
+body.zurdo .bm-hand {
+  right: auto;
+  left: calc(var(--sl) + 10px);
+}
+body.zurdo .bm-curry-main {
+  right: auto;
+  left: calc(var(--sl) + 110px);
+}
+body.zurdo .bm-spdbox {
+  right: auto;
+  left: calc(var(--sl) + 104px);
+}
+.bm-curry .bm-stickzone {
+  right: calc(var(--sr) + 110px);
+}
+body.zurdo .bm-curry .bm-stickzone {
+  right: 0;
+  left: calc(var(--sl) + 110px);
+}
+.bm-cue {
+  top: calc(var(--inst-top) + var(--inst-h) + 70px);
+}
+
+/* Carrete del prototipo (sin el de la costa). */
+.bm-reel {
+  position: absolute;
+  right: calc(var(--sr) + 10px);
+  bottom: calc(var(--sb) + 18px);
+  width: 76px;
+  height: min(34vh, 260px);
+  touch-action: none;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- horizontal */
+@media (orientation: landscape) {
+  .bm-hud {
+    --inst-top: calc(var(--st) + 62px);
+    --inst-h: 92px;
+    --gb-xl: 78px;
+    --gb-md: 54px;
+  }
+  .bm-hud.bm-m-anchor,
+  .bm-hud.bm-m-curry {
+    --inst-h: calc(100vh - var(--st) - var(--sb) - 62px - 150px);
+  }
+  .bm-inst {
+    right: auto;
+    width: min(46vw, 400px);
+  }
+  .bm-m-sail .bm-inst {
+    width: min(50vw, 440px);
+  }
+  /* La pista y los avisos, arriba en el centro (en la barra, entre la hora y la nevera). */
+  .bm-status {
+    top: calc(var(--st) + 10px);
+    left: calc(var(--sl) + 260px);
+    right: calc(var(--sr) + 150px);
+  }
+  .bm-hint {
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+  .bm-toast {
+    font-size: 14px;
+  }
+  .bm-say {
+    top: var(--inst-top);
+    left: auto;
+    right: calc(var(--sr) + 10px);
+    width: min(40vw, 400px);
+  }
+  .bm-radio {
+    top: var(--inst-top);
+    left: auto;
+    right: calc(var(--sr) + 10px);
+    width: min(40vw, 400px);
+  }
+  .bm-stickzone {
+    top: calc(var(--inst-top) + var(--inst-h) + 8px);
+  }
+  .bm-m-anchor .bm-stickzone,
+  .bm-m-curry .bm-stickzone {
+    top: calc(var(--inst-top) + var(--inst-h) + 6px);
+    left: 0;
+  }
+  .bm-m-anchor .bm-ring:not(.bm-live),
+  .bm-m-curry .bm-ring:not(.bm-live) {
+    bottom: calc(var(--sb) + 8px);
+  }
+  /* Fondeado con carrete: los secundarios en fila a la izquierda del grande. */
+  .bm-kit.bm-m-anchor .bm-dock {
+    bottom: calc(var(--sb) + 18px);
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'],
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'],
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+    bottom: 6px;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
+    right: calc(var(--gb-xl) + 12px);
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+    right: calc(var(--gb-xl) + var(--gb-md) + 30px);
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+    right: calc(var(--gb-xl) + 2 * var(--gb-md) + 48px);
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
+    left: calc(var(--gb-xl) + 12px);
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+    left: calc(var(--gb-xl) + var(--gb-md) + 30px);
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+    left: calc(var(--gb-xl) + 2 * var(--gb-md) + 48px);
+  }
+  body.fighting .bm-hud {
+    --inst-top: calc(var(--st) + 10px);
+  }
+  .bm-hand {
+    height: calc(100vh - var(--st) - var(--sb) - 90px);
+  }
+  .bm-spdbox {
+    bottom: calc(var(--sb) + 112px);
+  }
+  .bm-cue {
+    top: 46%;
+    left: 62%;
+  }
+  .bm-goals {
+    max-height: calc(100% - var(--st) - var(--sb) - 70px);
+  }
+  .bm-timepop {
+    width: 270px;
+  }
+}
+
+/* ---------------------------------------------------------------- salida con amigos */
+/* Grumete a bordo de un amigo: sin timón (el barco lo lleva el patrón). */
+.bm-crew .bm-ring,
+.bm-crew .bm-stickzone {
+  display: none;
+}
+/* El marcador de la salida vive en la barra de arriba: chip compacto; al tocarlo se despliega debajo. */
+.bm-top-mp {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  align-self: stretch;
+}
+.bm-top-mp > .mp-board {
+  position: relative;
+  left: auto;
+  top: auto;
+  z-index: 1;
+  pointer-events: auto;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  border: 2.5px solid var(--bm-ink);
+  background: linear-gradient(180deg, rgba(31, 70, 99, 0.96), rgba(12, 31, 48, 0.96));
+  box-shadow: inset 0 0 0 1.5px rgba(242, 179, 61, 0.45), 0 3px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.bm-top-mp > .mp-board.closed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+/* Cerrado: solo el punto de conexión y «1º · 3 pzs». */
+.bm-top-mp > .mp-board.closed header {
+  font-size: 0;
+  gap: 0;
+}
+.bm-top-mp > .mp-board.closed header small {
+  display: none;
+}
+.bm-top-mp > .mp-board.closed p {
+  margin: 0;
+  font-size: 13px;
+}
+.bm-top-mp > .mp-board:not(.closed) {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 196px;
+  max-width: none;
+  border-radius: 14px;
+  z-index: 30;
+}
+/* En vertical no cabe todo arriba: con el marcador, el reloj se queda solo con la hora. */
+@media (orientation: portrait) {
+  .bm-top:has(.mp-board) .bm-clock-txt small {
     display: none;
   }
-  .bm-nudge-btn {
-    min-width: 0;
-  }
+}
+.bm-clock.bm-warp-off .bm-clock-ff {
+  filter: grayscale(1) brightness(0.8);
+  opacity: 0.6;
 }

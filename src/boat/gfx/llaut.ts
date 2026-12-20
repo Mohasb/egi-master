@@ -2,6 +2,7 @@ import { Scene, Mesh, Vector3, Color3, StandardMaterial, TransformNode, Matrix }
 import { roundedBox } from '../../render/look';
 import { Kit, col, gridData, shapes, at, mix, vcMat } from './kit';
 import { Rng } from '../../sim/rng';
+import { hullColors } from '../catalog';
 
 /**
  * Llaüt: la barca de pesca de madera de toda la vida, de doble proa, con la roda que sube en la proa,
@@ -29,6 +30,8 @@ export interface Livery {
   old?: boolean;
   /** Sin timonera: barquita abierta con fueraborda. */
   open?: boolean;
+  /** Cubierta (madera por defecto; fibra en las lanchas). */
+  deck?: string;
 }
 
 export const LIVERY: Record<'player' | 'bartolo' | 'morena' | 'rosita' | 'sol', Livery> = {
@@ -41,26 +44,55 @@ export const LIVERY: Record<'player' | 'bartolo' | 'morena' | 'rosita' | 'sol', 
 
 export type Crew = 'none' | 'bartolo' | 'morena';
 
-const HL = 3.2;
+/** Forma del casco (el llaüt de serie y los demás cascos de la tienda salen de aquí). */
+export interface HullShape {
+  /** Media eslora (m). */
+  HL: number;
+  /** Media manga máxima (m). */
+  beam: number;
+  /** Altura de la borda en el centro, cuánto sube a los extremos y cuánto más en la proa. */
+  sheer: number;
+  sheerUp: number;
+  bowUp: number;
+  /** Quilla en el centro y cuánto sube en los extremos. */
+  keel: number;
+  keelRise: number;
+  /** 1 = doble proa (llaüt); <1 = popa recta (espejo), cuanto menor, más ancho el espejo. */
+  stern: number;
+}
+
+export const LLAUT_SHAPE: HullShape = { HL: 3.2, beam: 1.2, sheer: 0.8, sheerUp: 0.14, bowUp: 0.24, keel: -0.48, keelRise: 0.36, stern: 1 };
+/** Forma con la que se está construyendo ahora (la construcción es síncrona). */
+let SH: HullShape = LLAUT_SHAPE;
+let HL = 3.2;
+function useShape(sh: HullShape) {
+  SH = sh;
+  HL = sh.HL;
+}
 const NSUP = 2.4;
 const E = 2 / NSUP;
 
 // --------------------------------------------------------------- forma del casco
+/** Coordenada a lo largo (-1 popa .. 1 proa); en los cascos de espejo, la popa se corta antes de estrecharse. */
+function U(t: number): number {
+  const u = 2 * t - 1;
+  return u < 0 ? u * SH.stern : u;
+}
 /** Media manga (m) a lo largo: t = 0 popa → 1 proa. Doble proa, algo más llena a popa. */
 function B(t: number): number {
-  const u = 2 * t - 1;
+  const u = U(t);
   const p = u > 0 ? 1.8 : 3.0;
-  return 1.2 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), p)), 0.55) + 0.02;
+  return SH.beam * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), p)), 0.55) + 0.02;
 }
 /** Altura de la borda: sube con gracia hacia la proa. */
 function S(t: number): number {
   const u = 2 * t - 1;
-  return 0.8 + 0.14 * u * u + (u > 0 ? 0.24 * u * u * u : 0.05 * Math.pow(-u, 3));
+  return SH.sheer + SH.sheerUp * u * u + (u > 0 ? SH.bowUp * u * u * u : 0.05 * Math.pow(-u, 3));
 }
 /** Quilla: el fondo sube en los extremos. */
 function K(t: number): number {
-  const u = 2 * t - 1;
-  return -0.48 + 0.36 * Math.pow(Math.abs(u), 2.6);
+  const u = U(t);
+  return SH.keel + SH.keelRise * Math.pow(Math.abs(u), 2.6);
 }
 /** Punto del casco: t a lo largo, th 0 (borda) → PI/2 (quilla), side ±1. */
 function hullPt(t: number, th: number, side: number, out = new Vector3()): Vector3 {
@@ -72,7 +104,7 @@ function hullPt(t: number, th: number, side: number, out = new Vector3()): Vecto
   const st = S(t);
   const kt = K(t);
   // Roda y codaste curvos: los puntos bajos se recogen hacia dentro en los extremos.
-  const rake = ys * ys * (u > 0 ? 0.75 * Math.pow(u, 5) : -0.3 * Math.pow(-u, 5));
+  const rake = ys * ys * (u > 0 ? 0.75 * Math.pow(u, 5) : SH.stern < 1 ? 0 : -0.3 * Math.pow(-u, 5));
   return out.set(side * B(t) * xs, st - (st - kt) * ys, -HL + t * 2 * HL - rake);
 }
 /** Ángulo de sección para una altura y dada. */
@@ -87,9 +119,17 @@ export function halfBeamAt(t: number, y: number): number {
 }
 const zOf = (t: number) => -HL + t * 2 * HL;
 const tOf = (z: number) => (z + HL) / (2 * HL);
-/** Altura de cubierta en z. */
-export function deckY(z: number): number {
+/** Altura de cubierta en z (del casco que se está construyendo). */
+function dY(z: number): number {
   return S(tOf(z)) - 0.2;
+}
+/** Altura de cubierta en z del llaüt de serie (para quien la usa desde fuera). */
+export function deckY(z: number): number {
+  const prev = SH;
+  useShape(LLAUT_SHAPE);
+  const y = dY(z);
+  useShape(prev);
+  return y;
 }
 
 const A = new Vector3();
@@ -179,15 +219,29 @@ function buildHull(k: Kit, L: Livery, rng: Rng) {
       k.raw(g.p, g.n, g.c, g.ii);
     }
   }
+  if (SH.stern < 1) {
+    // Espejo de popa: tapa plana con la franja, el costado y el fondo.
+    const NT = 14;
+    const P: Vector3[][] = [[], []];
+    for (const [ri, side] of [[0, -1], [1, 1]] as const)
+      for (let i = 0; i <= NT; i++) P[ri].push(hullPt(0, (Math.PI / 2) * (i / NT), side, new Vector3()).add(new Vector3(0, 0, 0.002)));
+    const N = P.map((r) => r.map(() => new Vector3(0, 0, -1)));
+    const st = S(0);
+    const g = gridData(P, (i, j) => {
+      const y = P[i][j].y;
+      return y > st - 0.17 ? band : y > 0.17 ? top.scale(0.92) : y > 0.07 ? boot : bottom.scale(0.85);
+    }, N);
+    k.raw(g.p, g.n, g.c, g.ii);
+  }
 }
 
 /** Cubierta de tablas (que siguen la curva de la borda) y la cara interior de la borda. */
 function buildDeck(k: Kit, L: Livery) {
   const NS = 40;
   const PL = 11;
-  const teak = col('#c99a62');
-  const teak2 = col('#b7864f');
-  const seam = col('#6b4a2e');
+  const teak = col(L.deck ?? '#c99a62');
+  const teak2 = L.deck ? teak.scale(0.93) : col('#b7864f');
+  const seam = L.deck ? teak.scale(0.7) : col('#6b4a2e');
   const t0 = 0.02;
   const t1 = 0.975;
   // Tablas: cada una con sus bordes duplicados (juntas nítidas).
@@ -249,7 +303,8 @@ function buildRails(k: Kit, s: Scene, L: Livery) {
   const top = stem[stem.length - 1];
   stem.push(new Vector3(0, top.y + 0.18, top.z + 0.06), new Vector3(0, top.y + 0.38, top.z + 0.05), new Vector3(0, top.y + 0.5, top.z - 0.06));
   k.add(shapes.tube(s, stem, 0.075, 8, (i, d) => 0.075 - 0.02 * (i / 11)), col(L.band).scale(0.95));
-  // Codaste.
+  // Codaste (solo en doble proa; los de espejo llevan fueraborda).
+  if (SH.stern < 1) return;
   const stern: Vector3[] = [];
   for (let i = 0; i <= 6; i++) stern.push(hullPt(0, (Math.PI / 2) * (1 - i / 6), 1, new Vector3()).multiplyByFloats(0, 1, 1).add(new Vector3(0, 0, -0.03)));
   const st = stern[stern.length - 1];
@@ -263,12 +318,29 @@ function buildRails(k: Kit, s: Scene, L: Livery) {
 }
 
 /** Timonera: cuerpo, ventanas, puerta, techo con salvavidas, antena, chimenea y el mástil de la lámpara. */
-function buildCabin(k: Kit, s: Scene, L: Livery): { exhaust: Vector3; roofY: number; lampPos: Vector3; roofZ: number } {
-  const z0 = -0.45;
-  const by = deckY(z0) + 0.02;
-  const W = 1.32;
-  const D = 1.35;
-  const H = 1.0;
+export type FlagKind = 'banderin' | 'cuadros' | 'pirata';
+interface CabinOpts {
+  z0?: number;
+  W?: number;
+  D?: number;
+  H?: number;
+  flag?: FlagKind;
+  /** Sin mástil de lámpara (lo pone el casco en otro sitio). */
+  noMast?: boolean;
+}
+interface CabinInfo {
+  exhaust: Vector3;
+  roofY: number;
+  lampPos: Vector3;
+  roofZ: number;
+  mastTop: Vector3;
+}
+function buildCabin(k: Kit, s: Scene, L: Livery, o: CabinOpts = {}): CabinInfo {
+  const z0 = o.z0 ?? -0.45;
+  const by = dY(z0) + 0.02;
+  const W = o.W ?? 1.32;
+  const D = o.D ?? 1.35;
+  const H = o.H ?? 1.0;
   const cabin = col(L.cabin);
   k.add(at(roundedBox('k', { width: W, height: H, depth: D, radius: 0.13, seg: 3 }, s), 0, by + H / 2, z0), (x, y) => cabin.scale(0.86 + 0.14 * Math.min(1, (y - by) / H)));
   // Zócalo de color.
@@ -297,6 +369,7 @@ function buildCabin(k: Kit, s: Scene, L: Livery): { exhaust: Vector3; roofY: num
   const ex = new Vector3(-0.55, roofY + 0.45, z0 - 0.6);
   k.add(at(shapes.cyl(s, 0.9, 0.11, 0.13, 12), ex.x, roofY - 0.05, ex.z), col('#2b2b2e'));
   k.add(at(shapes.cyl(s, 0.06, 0.17, 0.17, 12), ex.x, ex.y, ex.z), col('#b9372b'));
+  if (o.noMast) return { exhaust: ex.add(new Vector3(0, 0.05, 0)), roofY: roofY + 0.05, lampPos: new Vector3(0, roofY + 1.2, z0), roofZ: z0 + 0.15, mastTop: new Vector3(0, roofY + 0.06, z0) };
   // Mástil, cruceta y pantallas de la lámpara.
   const mz = z0 + 0.42;
   const mastTop = roofY + 1.75;
@@ -306,16 +379,68 @@ function buildCabin(k: Kit, s: Scene, L: Livery): { exhaust: Vector3; roofY: num
   for (const x of [-0.5, 0, 0.5]) {
     k.add(at(shapes.cyl(s, 0.16, 0.06, 0.3, 14), x, mastTop - 0.4, mz), (xx, y) => (y > mastTop - 0.42 ? col('#3a3f45') : col('#f2f2f2')));
   }
-  // Banderín en el tope.
-  const flag = new Mesh('k', s);
-  const fp = [0, 0, 0, 0, -0.22, 0, 0, -0.11, -0.5];
-  const fn = [1, 0, 0, 1, 0, 0, 1, 0, 0];
-  flag.setVerticesData('position', fp);
-  flag.setVerticesData('normal', fn);
-  flag.setIndices([0, 1, 2, 0, 2, 1]);
-  k.add(at(flag, 0, mastTop + 0.05, mz - 0.03, 0, 0.25, 0), col(L.flag));
+  buildFlag(k, s, L, o.flag ?? 'banderin', 0, mastTop + 0.05, mz - 0.03);
   k.add(at(shapes.ball(s, 0.08, 6), 0, mastTop + 0.06, mz), col('#d9b45a'));
-  return { exhaust: ex.add(new Vector3(0, 0.05, 0)), roofY: roofY + 0.05, lampPos, roofZ: z0 + 0.15 };
+  return { exhaust: ex.add(new Vector3(0, 0.05, 0)), roofY: roofY + 0.05, lampPos, roofZ: z0 + 0.15, mastTop: new Vector3(0, mastTop, mz) };
+}
+
+/** Calavera y tibias (12 × 11 píxeles) para la bandera pirata del Capitán. */
+const SKULL = [
+  '............',
+  '....XXXX....',
+  '...XXXXXX...',
+  '...X.XX.X...',
+  '...XXXXXX...',
+  '....X..X....',
+  '.X........X.',
+  '..XX....XX..',
+  '....XXXX....',
+  '..XX....XX..',
+  '.X........X.',
+];
+
+/** Bandera en el tope: banderín (triángulo), a cuadros o pirata (rectángulos de píxeles), colgando hacia popa. */
+function buildFlag(k: Kit, s: Scene, L: Livery, kind: FlagKind, x: number, y: number, z: number) {
+  if (kind === 'banderin') {
+    const flag = new Mesh('k', s);
+    flag.setVerticesData('position', [0, 0, 0, 0, -0.22, 0, 0, -0.11, -0.5]);
+    flag.setVerticesData('normal', [1, 0, 0, 1, 0, 0, 1, 0, 0]);
+    flag.setIndices([0, 1, 2, 0, 2, 1]);
+    k.add(at(flag, x, y, z, 0, 0.25, 0), col(L.flag));
+    return;
+  }
+  const cols = kind === 'pirata' ? 12 : 6;
+  const rows = kind === 'pirata' ? 11 : 4;
+  const w = kind === 'pirata' ? 0.72 : 0.6;
+  const h = kind === 'pirata' ? 0.5 : 0.4;
+  const black = col('#141416');
+  const white = col('#f6f3ec');
+  const p: number[] = [];
+  const n: number[] = [];
+  const c: number[] = [];
+  const ii: number[] = [];
+  const rot = Matrix.RotationY(0.2).multiply(Matrix.Translation(x, y, z));
+  const v = new Vector3();
+  for (let r = 0; r < rows; r++)
+    for (let q = 0; q < cols; q++) {
+      const on = kind === 'pirata' ? SKULL[r][q] === 'X' : (r + q) % 2 === 0;
+      const cc = on ? white : black;
+      const z0 = -(q / cols) * w;
+      const z1 = -((q + 1) / cols) * w;
+      // Ondea un poco: cuanto más lejos del mástil, más se mete.
+      const wav = (zz: number) => 0.05 * Math.sin(zz * 9);
+      const y0 = -(r / rows) * h;
+      const y1 = -((r + 1) / rows) * h;
+      const base = p.length / 3;
+      for (const [yy, zz] of [[y0, z0], [y0, z1], [y1, z1], [y1, z0]]) {
+        Vector3.TransformCoordinatesFromFloatsToRef(wav(zz), yy, zz, rot, v);
+        p.push(v.x, v.y, v.z);
+        n.push(1, 0, 0);
+        c.push(cc.r, cc.g, cc.b, 1);
+      }
+      ii.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  k.raw(p, n, c, ii);
 }
 
 /** Bombillas de la lámpara de pesca (malla propia, emisiva). Origen en la bombilla central. */
@@ -326,39 +451,42 @@ function buildLampKit(s: Scene): Kit {
 }
 
 /** Aparejos y trastos de cubierta: lo que hace que la barca parezca de alguien. */
-function buildProps(k: Kit, s: Scene, L: Livery, rng: Rng) {
+function buildProps(k: Kit, s: Scene, L: Livery, rng: Rng, o: { cooler?: number; jigs?: number | null } = {}) {
+  // Las piezas de proa y popa se reparten según la eslora del casco.
+  const sz = HL / 3.2;
   // Proa: bitas, rollo de cabo y ancla.
-  const zf = 2.0;
-  for (const x of [-0.32, 0.32]) k.add(at(shapes.cyl(s, 0.22, 0.12, 0.14, 10), x, deckY(zf) + 0.12, zf), col('#3a3a3c'));
-  k.add(at(shapes.torus(s, 0.5, 0.1, 18), 0.05, deckY(1.5) + 0.06, 1.5, 0, 0, 0, [1, 0.6, 1]), col('#d8c79a'));
-  k.add(at(shapes.torus(s, 0.28, 0.07, 14), 0.05, deckY(1.5) + 0.1, 1.5, 0, 0, 0, [1, 0.6, 1]), col('#cdb985'));
-  const az = 2.35;
-  const ay = deckY(az) + 0.05;
+  const zf = 2.0 * sz;
+  for (const x of [-0.32, 0.32]) k.add(at(shapes.cyl(s, 0.22, 0.12, 0.14, 10), x, dY(zf) + 0.12, zf), col('#3a3a3c'));
+  const rz = 1.5 * sz;
+  k.add(at(shapes.torus(s, 0.5, 0.1, 18), 0.05, dY(rz) + 0.06, rz, 0, 0, 0, [1, 0.6, 1]), col('#d8c79a'));
+  k.add(at(shapes.torus(s, 0.28, 0.07, 14), 0.05, dY(rz) + 0.1, rz, 0, 0, 0, [1, 0.6, 1]), col('#cdb985'));
+  const az = 2.35 * sz;
+  const ay = dY(az) + 0.05;
   k.add(at(shapes.cyl(s, 0.6, 0.05, 0.05, 6), -0.05, ay, az, Math.PI / 2, 0, 0), col('#55595e'));
   k.add(at(shapes.torus(s, 0.34, 0.05, 12), -0.05, ay, az - 0.28, 0, 0, 0, [1, 1, 0.5]), col('#55595e'));
   if (!L.open) {
     // Nevera (blanca con tapa azul) y cubo naranja.
-    const cz = -1.55;
-    const cy = deckY(cz);
+    const cz = o.cooler ?? -1.55;
+    const cy = dY(cz);
     k.add(at(roundedBox('k', { width: 0.72, height: 0.4, depth: 0.46, radius: 0.07, seg: 2 }, s), -0.5, cy + 0.2, cz), col('#f4f4f0'));
     k.add(at(roundedBox('k', { width: 0.76, height: 0.09, depth: 0.5, radius: 0.04, seg: 2 }, s), -0.5, cy + 0.43, cz), col('#2f78c4'));
     k.add(at(shapes.cyl(s, 0.3, 0.3, 0.24, 12), 0.55, cy + 0.15, cz + 0.25), (x, y) => (y > cy + 0.27 ? col('#c4561f') : col('#f08a2c')));
     // Caja de jibioneras (poteras de colores asomando).
-    const jz = 0.85;
-    const jy = deckY(jz);
-    k.add(at(roundedBox('k', { width: 0.5, height: 0.22, depth: 0.36, radius: 0.03, seg: 1 }, s), -0.45, jy + 0.11, jz), col('#8b5a34'));
+    const jz = o.jigs === undefined ? 0.85 : o.jigs;
+    const jy = jz === null ? 0 : dY(jz);
+    if (jz !== null) k.add(at(roundedBox('k', { width: 0.5, height: 0.22, depth: 0.36, radius: 0.03, seg: 1 }, s), -0.45, jy + 0.11, jz), col('#8b5a34'));
     const jc = ['#ff5aa5', '#ffd23a', '#3ad1ff', '#7cff5a', '#ff8a2a'];
-    for (let i = 0; i < 6; i++) k.add(at(shapes.ellipsoid(s, 0.07, 0.07, 0.18, 6), -0.6 + (i % 3) * 0.15, jy + 0.25, jz - 0.07 + Math.floor(i / 3) * 0.14, 0.4, rng.range(-0.4, 0.4), 0), col(jc[i % jc.length]));
+    if (jz !== null) for (let i = 0; i < 6; i++) k.add(at(shapes.ellipsoid(s, 0.07, 0.07, 0.18, 6), -0.6 + (i % 3) * 0.15, jy + 0.25, jz - 0.07 + Math.floor(i / 3) * 0.14, 0.4, rng.range(-0.4, 0.4), 0), col(jc[i % jc.length]));
   } else {
     // Barquita abierta: bancada y fueraborda.
-    for (const z of [-0.6, 0.6]) k.add(at(roundedBox('k', { width: 2, height: 0.06, depth: 0.32, radius: 0.02, seg: 1 }, s), 0, deckY(z) + 0.28, z), col('#c99a62'));
+    for (const z of [-0.6, 0.6]) k.add(at(roundedBox('k', { width: 2, height: 0.06, depth: 0.32, radius: 0.02, seg: 1 }, s), 0, dY(z) + 0.28, z), col('#c99a62'));
     k.add(at(roundedBox('k', { width: 0.42, height: 0.52, depth: 0.5, radius: 0.14, seg: 3 }, s), 0, S(0) + 0.25, -HL - 0.15), col('#2b2d31'));
     k.add(at(roundedBox('k', { width: 0.44, height: 0.18, depth: 0.52, radius: 0.08, seg: 2 }, s), 0, S(0) + 0.45, -HL - 0.15), col(L.band));
     k.add(at(roundedBox('k', { width: 0.12, height: 0.8, depth: 0.2, radius: 0.05, seg: 2 }, s), 0, 0.15, -HL - 0.25), col('#2b2d31'));
   }
   // Popa: portacañas con dos cañas que se arquean hacia fuera.
   for (const side of [-1, 1]) {
-    const bz = -2.45;
+    const bz = -2.45 * sz;
     const bx = side * (halfBeamAt(tOf(bz), S(tOf(bz))) - 0.08);
     const by = S(tOf(bz)) + 0.05;
     k.add(at(shapes.cyl(s, 0.28, 0.07, 0.06, 8), bx, by, bz, -0.5, 0, side * 0.35), col('#c0c4c8'));
@@ -372,7 +500,7 @@ function buildProps(k: Kit, s: Scene, L: Livery, rng: Rng) {
   }
   // Defensas: blancas con remates azules, colgando por fuera; en la barca vieja, neumáticos.
   for (const side of [-1, 1]) {
-    for (const z of [-1.1, 0.9]) {
+    for (const z of [-1.1 * sz, 0.9 * sz]) {
       const t = tOf(z);
       const x = side * (B(t) + 0.09);
       const y = S(t) - 0.34;
@@ -416,7 +544,7 @@ export function buildSkipper(s: Scene): Kit {
 /** Tío Bartolo: sentado en un cajón, boina, barba blanca y pipa. Y su perro en la proa. */
 function buildBartolo(k: Kit, s: Scene) {
   const z = -2.0;
-  const y0 = deckY(z);
+  const y0 = dY(z);
   const tf = Matrix.Translation(0.3, y0, z);
   const c = new Kit();
   c.add(at(roundedBox('k', { width: 0.5, height: 0.38, depth: 0.42, radius: 0.04, seg: 1 }, s), 0, 0.19, -0.05), col('#9b6a3c'));
@@ -446,7 +574,7 @@ function buildBartolo(k: Kit, s: Scene) {
   for (const side of [-1, 1]) d.add(at(shapes.ellipsoid(s, 0.06, 0.18, 0.1, 6), side * 0.12, 0.47, 0.12, 0, 0, side * 0.5), col('#6b4528'));
   d.add(at(shapes.ellipsoid(s, 0.06, 0.06, 0.26, 6), 0, 0.15, -0.22, -0.8, 0, 0), fur);
   d.add(at(shapes.torus(s, 0.18, 0.04, 10), 0, 0.38, 0.12, 0.3, 0, 0), col('#d6352a'));
-  k.merge(d, Matrix.Translation(0, deckY(1.9), 1.9));
+  k.merge(d, Matrix.Translation(0, dY(1.9), 1.9));
 }
 
 /** La Morena: de pie, en jarras, pañuelo rojo, moño y gafas de sol enormes. */
@@ -471,7 +599,7 @@ function buildMorena(k: Kit, s: Scene) {
   c.add(at(shapes.ellipsoid(s, 0.37, 0.12, 0.35, 12), 0, 1.53, 0.0), col('#d6352a'));
   for (const x of [-0.08, 0.08]) c.add(at(shapes.ellipsoid(s, 0.13, 0.1, 0.04, 8), x, 1.42, 0.16), col('#111114'));
   c.add(at(shapes.ellipsoid(s, 0.07, 0.03, 0.04, 6), 0, 1.33, 0.16), col('#b4302c'));
-  k.merge(c, Matrix.RotationY(-0.5).multiply(Matrix.Translation(0.45, deckY(z), z)));
+  k.merge(c, Matrix.RotationY(-0.5).multiply(Matrix.Translation(0.45, dY(z), z)));
 }
 
 // --------------------------------------------------------------- montaje
@@ -500,6 +628,7 @@ function mats(s: Scene) {
 }
 
 export function buildLlaut(s: Scene, name: string, L: Livery, crew: Crew, withLamp: boolean, seed = 1): Llaut {
+  useShape(LLAUT_SHAPE);
   const rng = new Rng(seed);
   const k = new Kit();
   buildHull(k, L, rng);
@@ -522,6 +651,240 @@ export function buildLlaut(s: Scene, name: string, L: Livery, crew: Crew, withLa
   return { body, lamp, ...info };
 }
 
+
+// --------------------------------------------------------------- barco del jugador (tienda)
+
+/** Formas de los cascos de la tienda (ver src/boat/catalog.ts). */
+const HULL_SHAPE: Record<string, HullShape> = {
+  llaut: LLAUT_SHAPE,
+  mallorqui: { HL: 3.8, beam: 1.36, sheer: 0.86, sheerUp: 0.16, bowUp: 0.36, keel: -0.52, keelRise: 0.38, stern: 1 },
+  lancha: { HL: 3.6, beam: 1.3, sheer: 0.78, sheerUp: 0.07, bowUp: 0.32, keel: -0.42, keelRise: 0.3, stern: 0.7 },
+  cabina: { HL: 4.4, beam: 1.6, sheer: 1.0, sheerUp: 0.1, bowUp: 0.36, keel: -0.6, keelRise: 0.36, stern: 0.72 },
+  leyenda: { HL: 5.2, beam: 1.8, sheer: 1.12, sheerUp: 0.14, bowUp: 0.52, keel: -0.72, keelRise: 0.42, stern: 0.78 },
+};
+
+/** Pantallas de la lámpara colgadas de una cruceta (como en la timonera del llaüt). */
+function lampHousings(k: Kit, s: Scene, xs: number[], y: number, z: number) {
+  for (const x of xs) k.add(at(shapes.cyl(s, 0.16, 0.06, 0.3, 14), x, y, z), (xx, yy) => (yy > y - 0.02 ? col('#3a3f45') : col('#f2f2f2')));
+}
+
+/** Fueraborda grande en el espejo de popa. */
+function outboard(k: Kit, s: Scene, L: Livery, x: number, big = 1): Vector3 {
+  const z = -HL - 0.22;
+  const y = S(0);
+  k.add(at(roundedBox('k', { width: 0.5 * big, height: 0.72 * big, depth: 0.62 * big, radius: 0.16, seg: 3 }, s), x, y + 0.25, z - 0.05), (xx, yy) => (yy > y + 0.38 ? col('#f2f2ee') : col('#2b2d31')));
+  k.add(at(roundedBox('k', { width: 0.52 * big, height: 0.1, depth: 0.64 * big, radius: 0.04, seg: 1 }, s), x, y + 0.36, z - 0.05), col(L.band));
+  k.add(at(roundedBox('k', { width: 0.14, height: 1.0, depth: 0.26, radius: 0.05, seg: 2 }, s), x, y - 0.45, z - 0.1), col('#2b2d31'));
+  k.add(at(shapes.cyl(s, 0.06, 0.22, 0.22, 10), x, y - 0.95, z - 0.18, Math.PI / 2, 0, 0), col('#55595e'));
+  return new Vector3(x, y + 0.65, z - 0.15);
+}
+
+interface HullInfo extends CabinInfo {
+  /** Bombillas del foco (relativas a lampPos). */
+  lampKit: Kit;
+  skipperZ: number;
+}
+
+/** Superestructura de cada casco: timonera, consola, flybridge o puente con la ristra de focos. */
+function buildTop(hull: string, k: Kit, s: Scene, L: Livery, rng: Rng, flag: FlagKind): HullInfo {
+  const std = (info: CabinInfo): HullInfo => ({ ...info, lampKit: buildLampKit(s), skipperZ: -2.3 });
+  if (hull === 'mallorqui') {
+    const info = buildCabin(k, s, L, { z0: -0.85, W: 1.42, D: 1.5, H: 1.05, flag });
+    buildProps(k, s, L, rng, { cooler: -2.0, jigs: 1.05 });
+    // Vela latina recogida: palo corto inclinado a proa y la entena larga con la vela aferrada.
+    const mz = 1.75;
+    const my = dY(mz);
+    const mt = new Vector3(0, my + 2.3, mz + 0.25);
+    k.add(shapes.tube(s, [new Vector3(0, my, mz), mt], 0.07, 8), col(L.rail));
+    const a = new Vector3(0, S(0.97) + 0.35, HL - 0.15);
+    const b = new Vector3(0, mt.y + 1.25, -0.9);
+    k.add(shapes.tube(s, [a, b], 0.045, 6), col(L.rail).scale(0.85));
+    const sail: Vector3[] = [];
+    for (let i = 0; i <= 10; i++) sail.push(Vector3.Lerp(a, b, 0.08 + 0.84 * (i / 10)).add(new Vector3(0.06, -0.08, 0)));
+    k.add(shapes.tube(s, sail, 0.12, 8, (i) => 0.05 + 0.12 * Math.sin((Math.PI * i) / 10)), (x, y) => col('#efe6cf').scale(0.9 + 0.1 * Math.sin(y * 9)));
+    return std(info);
+  }
+  if (hull === 'lancha') {
+    buildProps(k, s, L, rng, { cooler: -2.05, jigs: 1.35 });
+    // Consola central con parabrisas y asiento de apoyo.
+    const cz = -0.15;
+    const cy = dY(cz);
+    k.add(at(roundedBox('k', { width: 0.95, height: 1.0, depth: 0.85, radius: 0.12, seg: 3 }, s), 0, cy + 0.5, cz), (x, y) => col(L.cabin).scale(0.88 + 0.12 * Math.min(1, (y - cy) / 1)));
+    k.add(at(roundedBox('k', { width: 0.97, height: 0.12, depth: 0.87, radius: 0.05, seg: 2 }, s), 0, cy + 0.08, cz), col(L.band));
+    k.add(at(roundedBox('k', { width: 0.9, height: 0.42, depth: 0.05, radius: 0.04, seg: 2 }, s), 0, cy + 1.18, cz + 0.32, -0.45, 0, 0), col('#2a4656'));
+    k.add(at(shapes.torus(s, 0.32, 0.04, 14), 0, cy + 1.05, cz - 0.3, -1.0, 0, 0), col('#2b2b2e'));
+    k.add(at(roundedBox('k', { width: 0.8, height: 0.75, depth: 0.45, radius: 0.12, seg: 2 }, s), 0, cy + 0.38, cz - 0.95), col(L.cabin).scale(0.95));
+    k.add(at(roundedBox('k', { width: 0.82, height: 0.16, depth: 0.5, radius: 0.07, seg: 2 }, s), 0, cy + 0.8, cz - 0.95), col(L.roof));
+    // T-top: cuatro tubos de acero y el toldo.
+    const ty = cy + 2.15;
+    for (const x of [-0.55, 0.55]) for (const z of [cz - 1.2, cz + 0.45]) k.add(shapes.tube(s, [new Vector3(x, dY(z) + 0.02, z), new Vector3(x * 0.9, ty, z * 0.95)], 0.035, 6), col('#d5d9dd'));
+    k.add(at(roundedBox('k', { width: 1.45, height: 0.09, depth: 2.0, radius: 0.04, seg: 2 }, s), 0, ty + 0.04, cz - 0.38), (x, y) => col(L.roof).scale(y > ty + 0.05 ? 1.05 : 0.75));
+    // Cruceta de la lámpara al frente del toldo y palo de la bandera atrás.
+    const lz = cz + 0.42;
+    k.add(at(shapes.cyl(s, 1.2, 0.05, 0.05, 8), 0, ty + 0.42, lz, 0, 0, Math.PI / 2), col('#efeae0'));
+    for (const x of [-0.45, 0.45]) k.add(at(shapes.cyl(s, 0.36, 0.04, 0.04, 6), x, ty + 0.24, lz), col('#efeae0'));
+    lampHousings(k, s, [-0.45, 0, 0.45], ty + 0.34, lz);
+    const fz = cz - 1.3;
+    k.add(at(shapes.cyl(s, 0.9, 0.03, 0.04, 6), 0.5, ty + 0.5, fz), col('#d5d9dd'));
+    buildFlag(k, s, L, flag, 0.5, ty + 0.92, fz - 0.02);
+    const ex = outboard(k, s, L, 0, 1.15);
+    const lampKit = new Kit();
+    for (const x of [-0.45, 0, 0.45]) lampKit.add(at(shapes.ball(s, 0.16, 8), x, 0.02, 0), Color3.White());
+    return { exhaust: ex, roofY: ty + 0.1, roofZ: cz - 0.38, lampPos: new Vector3(0, ty + 0.22, lz), mastTop: new Vector3(0.5, ty + 0.95, fz), lampKit, skipperZ: -2.3 };
+  }
+  if (hull === 'cabina') {
+    const info = buildCabin(k, s, L, { z0: 0.35, W: 2.0, D: 2.4, H: 1.2, flag, noMast: true });
+    buildProps(k, s, L, rng, { cooler: -2.7, jigs: null });
+    const ry = info.roofY;
+    const z0 = 0.35;
+    // Flybridge: barandilla, consola y dos asientos sobre el techo.
+    const rail: Vector3[] = [];
+    const hw = 0.95;
+    const za = z0 - 1.15;
+    const zb = z0 + 0.95;
+    for (const [x, z] of [[-hw, za], [-hw, zb], [hw, zb], [hw, za]]) rail.push(new Vector3(x, ry + 0.55, z));
+    k.add(shapes.tube(s, [...rail], 0.03, 6), col('#d5d9dd'));
+    for (const v of rail) k.add(shapes.tube(s, [new Vector3(v.x, ry, v.z), v], 0.025, 6), col('#d5d9dd'));
+    k.add(at(roundedBox('k', { width: 0.8, height: 0.55, depth: 0.4, radius: 0.08, seg: 2 }, s), 0, ry + 0.28, z0 + 0.55), col(L.cabin).scale(0.95));
+    k.add(at(roundedBox('k', { width: 0.7, height: 0.28, depth: 0.04, radius: 0.03, seg: 2 }, s), 0, ry + 0.66, z0 + 0.72, -0.4, 0, 0), col('#2a4656'));
+    for (const x of [-0.35, 0.35]) k.add(at(roundedBox('k', { width: 0.42, height: 0.42, depth: 0.42, radius: 0.1, seg: 2 }, s), x, ry + 0.22, z0 - 0.05), col(L.band));
+    // Arco del radar con la lámpara y la bandera.
+    const az = z0 - 0.75;
+    const top = ry + 1.75;
+    k.add(shapes.tube(s, [new Vector3(-0.85, ry, az), new Vector3(-0.7, top - 0.2, az - 0.15), new Vector3(0, top, az - 0.2), new Vector3(0.7, top - 0.2, az - 0.15), new Vector3(0.85, ry, az)], 0.06, 8), col('#f2f2ee'));
+    k.add(at(shapes.cyl(s, 0.12, 0.55, 0.55, 16), 0, top + 0.1, az - 0.2), col('#f2f2ee'));
+    k.add(at(shapes.cyl(s, 1.3, 0.05, 0.05, 8), 0, top - 0.35, az - 0.05, 0, 0, Math.PI / 2), col('#efeae0'));
+    lampHousings(k, s, [-0.5, 0, 0.5], top - 0.43, az - 0.05);
+    k.add(at(shapes.cyl(s, 0.8, 0.03, 0.04, 6), 0.55, top + 0.15, az - 0.2), col('#d5d9dd'));
+    buildFlag(k, s, L, flag, 0.55, top + 0.53, az - 0.22);
+    // Plataforma de baño en popa.
+    k.add(at(roundedBox('k', { width: 2.1, height: 0.09, depth: 0.6, radius: 0.04, seg: 1 }, s), 0, 0.3, -HL - 0.28), col('#c99a62'));
+    for (const x of [-0.45, 0.45]) outboard(k, s, L, x, 1.0);
+    return { exhaust: new Vector3(0.45, S(0) + 0.6, -HL - 0.35), roofY: ry, roofZ: z0, lampPos: new Vector3(0, top - 0.55, az - 0.05), mastTop: new Vector3(0.55, top + 0.55, az - 0.2), lampKit: buildLampKit(s), skipperZ: -2.3 };
+  }
+  if (hull === 'leyenda') {
+    const info = buildCabin(k, s, L, { z0: -2.55, W: 2.0, D: 1.9, H: 1.35, flag, noMast: true });
+    buildProps(k, s, L, rng, { cooler: -1.0, jigs: 0.2 });
+    const ry = info.roofY;
+    // Dos mástiles y el cable con la ristra de focos de proa a popa (calamarero de altura).
+    const za = -2.3;
+    const zf = HL * 0.66;
+    const cy = ry + 2.3;
+    k.add(at(shapes.cyl(s, cy - ry + 0.3, 0.08, 0.11, 10), 0, (ry + cy + 0.3) / 2, za), col('#efeae0'));
+    k.add(at(shapes.cyl(s, cy + 0.3 - dY(zf), 0.08, 0.12, 10), 0, (dY(zf) + cy + 0.3) / 2, zf), col('#efeae0'));
+    k.add(shapes.tube(s, [new Vector3(0, cy, za), new Vector3(0, cy - 0.25, (za + zf) / 2), new Vector3(0, cy, zf)], 0.02, 4), col('#2b2b2e'));
+    const N = 9;
+    const lampPos = new Vector3(0, cy - 0.55, (za + zf) / 2);
+    const lampKit = new Kit();
+    for (let i = 0; i < N; i++) {
+      const f = (i + 0.5) / N;
+      const z = za + (zf - za) * f;
+      const y = cy - 0.25 * Math.sin(Math.PI * f) - 0.12;
+      k.add(at(shapes.cyl(s, 0.9, 0.035, 0.035, 6), 0, y, z, 0, 0, Math.PI / 2), col('#efeae0'));
+      lampHousings(k, s, [-0.38, 0.38], y - 0.08, z);
+      for (const x of [-0.38, 0.38]) lampKit.add(at(shapes.ball(s, 0.16, 6), x, y - 0.2 - lampPos.y, z - lampPos.z), Color3.White());
+    }
+    buildFlag(k, s, L, flag, 0, cy + 0.32, zf - 0.03);
+    k.add(at(shapes.ball(s, 0.1, 6), 0, cy + 0.32, zf), col('#d9b45a'));
+    // Máquinas de potera automáticas a lo largo de las dos bordas.
+    for (const side of [-1, 1])
+      for (const z of [-0.4, 0.8, 2.0, 3.0]) {
+        const t = tOf(z);
+        const x = side * (halfBeamAt(t, S(t)) - 0.25);
+        const y = S(t);
+        k.add(at(roundedBox('k', { width: 0.3, height: 0.32, depth: 0.36, radius: 0.05, seg: 1 }, s), x, y + 0.08, z), col('#2f5d8a'));
+        k.add(at(shapes.cyl(s, 0.34, 0.22, 0.22, 12), x, y + 0.3, z, 0, 0, Math.PI / 2), col('#c0c4c8'));
+        k.add(shapes.tube(s, [new Vector3(x, y + 0.3, z), new Vector3(x + side * 0.75, y + 0.75, z)], 0.02, 4), col('#2b2b2e'));
+      }
+    return { exhaust: info.exhaust, roofY: ry, roofZ: info.roofZ, lampPos, mastTop: new Vector3(0, cy + 0.3, zf), lampKit, skipperZ: -0.95 };
+  }
+  const info = buildCabin(k, s, L, { flag });
+  buildProps(k, s, L, rng);
+  return std(info);
+}
+
+/** Decoraciones que se funden en el casco: mascota, flotadores y empavesado. Las luces de cadena van aparte (brillan). */
+function buildDecor(k: Kit, glow: Kit, s: Scene, decor: string[], info: HullInfo) {
+  const has = (id: string) => decor.includes(id);
+  if (has('pet-gato')) {
+    // Gato naranja dormido en la proa, con la cola enroscada.
+    const z = HL * 0.55;
+    const c = new Kit();
+    const fur = col('#e08a3c');
+    c.add(at(shapes.ellipsoid(s, 0.34, 0.2, 0.42, 10), 0, 0.1, 0), (x, y, zz) => (Math.sin(zz * 30) > 0.5 ? fur.scale(0.8) : fur));
+    c.add(at(shapes.ball(s, 0.22, 10), 0.02, 0.2, 0.2), fur);
+    for (const sx of [-0.06, 0.08]) c.add(at(shapes.cyl(s, 0.08, 0.0, 0.07, 4), sx, 0.31, 0.2), fur.scale(0.85));
+    c.add(at(shapes.ellipsoid(s, 0.12, 0.07, 0.06, 6), 0.02, 0.17, 0.3), col('#f6f3ec'));
+    c.add(shapes.tube(s, [new Vector3(0.1, 0.05, -0.18), new Vector3(0.2, 0.06, -0.05), new Vector3(0.17, 0.06, 0.12)], 0.035, 5), fur.scale(0.8));
+    k.merge(c, Matrix.RotationY(0.6).multiply(Matrix.Translation(-0.35, dY(z) + 0.02, z)));
+  }
+  if (has('pet-loro')) {
+    // Loro verde con cabeza roja posado en el borde del techo.
+    const c = new Kit();
+    c.add(at(shapes.ellipsoid(s, 0.16, 0.26, 0.16, 8), 0, 0.17, 0, 0.25, 0, 0), col('#2fb34a'));
+    c.add(at(shapes.ball(s, 0.15, 8), 0, 0.35, 0.03), col('#e2402f'));
+    c.add(at(shapes.cyl(s, 0.08, 0.0, 0.06, 6), 0, 0.33, 0.11, Math.PI / 2, 0, 0), col('#f2c230'));
+    c.add(at(shapes.ellipsoid(s, 0.06, 0.24, 0.08, 6), 0, 0.02, -0.1, -0.5, 0, 0), col('#2f78c4'));
+    for (const x of [-0.08, 0.08]) c.add(at(shapes.ellipsoid(s, 0.04, 0.18, 0.12, 6), x, 0.17, -0.02, 0.2, 0, 0), col('#1f8a3a'));
+    k.merge(c, Matrix.Translation(0.42, info.roofY, info.roofZ + 0.35));
+  }
+  if (has('extra-flotadores')) {
+    const cs = ['#f08a2c', '#f2c230', '#e2402f', '#f6f3ec'];
+    for (const side of [-1, 1])
+      [0.22, 0.38, 0.62, 0.78].forEach((t, i) => {
+        const x = side * (B(t) + 0.1);
+        const y = S(t) - 0.28;
+        k.add(at(shapes.ball(s, 0.24, 8), x, y, zOf(t)), col(cs[(i + (side > 0 ? 1 : 0)) % cs.length]));
+        k.add(shapes.tube(s, [new Vector3(side * (B(t) - 0.01), S(t) + 0.02, zOf(t)), new Vector3(x, y + 0.1, zOf(t))], 0.008, 3), col('#dccb9a'));
+      });
+  }
+  if (has('extra-empavesado')) {
+    // Banderines de señales: de la roda al tope del mástil y del tope a la popa.
+    const bow = new Vector3(0, S(1) + 0.45, HL + 0.02);
+    const stern = new Vector3(0, S(0) + 0.25, -HL - 0.05);
+    const top = info.mastTop;
+    const cs = ['#e2402f', '#f2c230', '#2f78c4', '#2fb34a', '#f6f3ec', '#ff8a2a'];
+    let ci = 0;
+    const p: number[] = [];
+    const n: number[] = [];
+    const c: number[] = [];
+    const ii: number[] = [];
+    for (const [a, b] of [[bow, top], [top, stern]]) {
+      const len = Vector3.Distance(a, b);
+      const N = Math.max(5, Math.round(len / 0.42));
+      const pts: Vector3[] = [];
+      for (let i = 0; i <= N; i++) {
+        const f = i / N;
+        pts.push(Vector3.Lerp(a, b, f).add(new Vector3(0, -0.35 * Math.sin(Math.PI * f), 0)));
+      }
+      k.add(shapes.tube(s, pts, 0.008, 3), col('#dccb9a'));
+      for (let i = 0; i < N; i++) {
+        const q0 = pts[i];
+        const q1 = Vector3.Lerp(pts[i], pts[i + 1], 0.75);
+        const tip = Vector3.Lerp(q0, q1, 0.5).add(new Vector3(0, -0.24, 0));
+        const cc = col(cs[ci++ % cs.length]);
+        const base = p.length / 3;
+        for (const v of [q0, q1, tip]) {
+          p.push(v.x, v.y, v.z);
+          n.push(1, 0, 0);
+          c.push(cc.r, cc.g, cc.b, 1);
+        }
+        ii.push(base, base + 1, base + 2);
+      }
+    }
+    k.raw(p, n, c, ii);
+  }
+  if (has('extra-luces')) {
+    const cs = ['#ffd23a', '#ff5aa5', '#3ad1ff', '#7cff5a', '#ff8a2a'];
+    let ci = 0;
+    for (const side of [-1, 1])
+      for (let i = 0; i <= 16; i++) {
+        const t = 0.06 + (0.88 * i) / 16;
+        glow.add(at(shapes.ball(s, 0.08, 4), side * (B(t) - 0.02), S(t) + 0.08, zOf(t)), col(cs[ci++ % cs.length]));
+      }
+  }
+}
+
 export interface BoatGfx {
   root: TransformNode;
   lampMat: StandardMaterial;
@@ -534,18 +897,125 @@ export interface BoatGfx {
   exhaust: Vector3;
   roofY: number;
   roofZ: number;
+  /** Casco y decoraciones con que se ha construido. */
+  hull: string;
+  decor: string[];
+  /** Altura de los pies del patrón (sobre su cubierta). */
+  skipperY: number;
+  /** Luces de cadena (malla emisiva aparte) o null. */
+  glow: Mesh | null;
 }
 
-/** Barca del jugador: llaüt + lámpara encendible + patrón animable. */
-export function buildPlayerBoat(s: Scene, name = 'player'): BoatGfx {
+const playerMats = new WeakMap<Scene, { lamp: StandardMaterial; glow: StandardMaterial }>();
+/** Material propio de las bombillas del jugador (los rivales usan el compartido: así el color de la luz es solo suyo). */
+function playerMat(s: Scene) {
+  let m = playerMats.get(s);
+  if (!m) {
+    const lamp = new StandardMaterial('playerLampM', s);
+    lamp.disableLighting = true;
+    lamp.emissiveColor = new Color3(1, 0.92, 0.7);
+    const glow = new StandardMaterial('playerGlowM', s);
+    glow.disableLighting = true;
+    glow.diffuseColor = Color3.White();
+    glow.emissiveColor = Color3.Black();
+    m = { lamp, glow };
+    playerMats.set(s, m);
+  }
+  return m;
+}
+
+/** Bombillas sueltas del llaüt (para las lámparas de los rivales, como instancias). */
+export function buildLampMesh(s: Scene, name: string): { mesh: Mesh; pos: Vector3 } {
+  const k = new Kit();
+  useShape(LLAUT_SHAPE);
+  const info = buildCabin(k, s, LIVERY.player);
+  return { mesh: buildLampKit(s).build(name, s, mats(s).lamp), pos: info.lampPos };
+}
+
+/** Malla del casco elegido (cuerpo, bombillas y luces de cadena), con su información. */
+function buildHullMeshes(s: Scene, name: string, hull: string, decor: string[]) {
+  const id = HULL_SHAPE[hull] ? hull : 'llaut';
+  useShape(HULL_SHAPE[id]);
+  const paint = decor.find((d) => d.startsWith('paint-')) ?? 'paint-clasico';
+  const L: Livery = hullColors(id, paint);
+  const flagId = decor.find((d) => d.startsWith('flag-'))?.slice(5) as FlagKind | undefined;
+  const flag: FlagKind = flagId === 'cuadros' || flagId === 'pirata' ? flagId : 'banderin';
+  const rng = new Rng(3);
+  const k = new Kit();
+  buildHull(k, L, rng);
+  buildDeck(k, L);
+  buildRails(k, s, L);
+  const info = buildTop(id, k, s, L, rng, flag);
+  const glowK = new Kit();
+  buildDecor(k, glowK, s, decor, info);
+  const body = k.build(name + 'Body', s, mats(s).body);
+  const pm = playerMat(s);
+  const lamp = info.lampKit.build(name + 'Lamp', s, pm.lamp);
+  lamp.position.copyFrom(info.lampPos);
+  const glow = glowK.empty ? null : glowK.build(name + 'Glow', s, pm.glow);
+  const skipperY = dY(info.skipperZ) - 0.02;
+  useShape(LLAUT_SHAPE);
+  return { id, body, lamp, glow, info, skipperY };
+}
+
+/** Barca del jugador: casco de la tienda + lámpara encendible + patrón animable. */
+export function buildPlayerBoat(s: Scene, name = 'player', hull = 'llaut', decor: string[] = ['paint-clasico', 'flag-banderin']): BoatGfx {
   const root = new TransformNode(name, s);
-  const b = buildLlaut(s, name, LIVERY.player, 'none', true, 3);
-  b.body.parent = root;
-  b.lamp!.parent = root;
+  const h = buildHullMeshes(s, name, hull, decor);
+  h.body.parent = root;
+  h.lamp.parent = root;
+  if (h.glow) h.glow.parent = root;
   const skNode = new TransformNode(name + 'SkN', s);
   skNode.parent = root;
-  skNode.position.set(0.05, deckY(-2.3) - 0.02, -2.3);
+  skNode.position.set(0.05, h.skipperY, h.info.skipperZ);
   const skipper = buildSkipper(s).build(name + 'Skipper', s, mats(s).body);
   skipper.parent = skNode;
-  return { root, lampMat: mats(s).lamp, body: b.body, lamp: b.lamp!, skipper, skipperNode: skNode, meshes: [b.body, b.lamp!, skipper], exhaust: b.exhaust, roofY: b.roofY, roofZ: b.roofZ };
+  return {
+    root,
+    lampMat: playerMat(s).lamp,
+    body: h.body,
+    lamp: h.lamp,
+    skipper,
+    skipperNode: skNode,
+    meshes: [h.body, h.lamp, skipper, ...(h.glow ? [h.glow] : [])],
+    exhaust: h.info.exhaust,
+    roofY: h.info.roofY,
+    roofZ: h.info.roofZ,
+    hull: h.id,
+    decor: [...decor],
+    skipperY: h.skipperY,
+    glow: h.glow,
+  };
+}
+
+/**
+ * Cambia el casco o las decoraciones del barco del jugador sin rehacer la escena: se tiran el cuerpo,
+ * las bombillas y las luces de cadena y se hacen de nuevo dentro del mismo nodo. Lo que colgaba de las
+ * bombillas (halo, luz de cubierta) pasa a las nuevas. Devuelve si ha cambiado algo.
+ */
+export function rebuildPlayerBoat(s: Scene, g: BoatGfx, hull: string, decor: string[]): boolean {
+  if (g.hull === hull && g.decor.length === decor.length && g.decor.every((d, i) => d === decor[i])) return false;
+  const name = g.root.name;
+  const kids = g.lamp.getChildren();
+  for (const c of kids) (c as TransformNode).parent = null;
+  g.body.dispose();
+  g.lamp.dispose();
+  g.glow?.dispose();
+  const h = buildHullMeshes(s, name, hull, decor);
+  h.body.parent = g.root;
+  h.lamp.parent = g.root;
+  if (h.glow) h.glow.parent = g.root;
+  for (const c of kids) (c as TransformNode).parent = h.lamp;
+  g.body = h.body;
+  g.lamp = h.lamp;
+  g.glow = h.glow;
+  g.meshes = [h.body, h.lamp, g.skipper, ...(h.glow ? [h.glow] : [])];
+  g.exhaust = h.info.exhaust;
+  g.roofY = h.info.roofY;
+  g.roofZ = h.info.roofZ;
+  g.hull = h.id;
+  g.decor = [...decor];
+  g.skipperY = h.skipperY;
+  g.skipperNode.position.set(0.05, h.skipperY, h.info.skipperZ);
+  return true;
 }

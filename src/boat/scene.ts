@@ -29,7 +29,7 @@ import {
 } from '@babylonjs/core';
 import { attachContextRecovery } from '../gfxRecovery';
 import { MAP, HARBOUR, ISLAND, potSpots, coastZ, heightAt, depthAt, bottomAt, cliffiness, seaDist } from './coast';
-import { buildPlayerBoat, buildLlaut, deckY, LIVERY, type BoatGfx } from './gfx/llaut';
+import { buildPlayerBoat, buildLlaut, buildLampMesh, rebuildPlayerBoat, LIVERY, type BoatGfx } from './gfx/llaut';
 import { Fx } from './gfx/fx';
 import { Critters } from './gfx/critters';
 import { Kit, col, shapes, at, vcMat } from './gfx/kit';
@@ -78,6 +78,8 @@ uniform float nightK;
 uniform float storm;
 // Barcos sobre el agua (jugador y rivales): x, z, rumbo, velocidad (w < -0.5 = no hay).
 uniform vec4 boats[3];
+// Halos de «puede que haya calamar»: x, z, radio, brillo (radio <= 0 = no hay). Ver halos.ts.
+uniform vec4 halos[8];
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -184,6 +186,26 @@ void main() {
   bw = clamp(bw, 0.0, 1.0);
   col = mix(col, vec3(0.97, 0.99, 1.0) * mix(1.0, 0.32, nightK), bw * 0.92);
   foam = max(foam, bw);
+  // Halos de calamar: mancha dorada suave con el borde irregular, un aro que late y ondas lentas que salen
+  // del centro. No dicen cuánto hay (ni si hay): solo que puede haber.
+  float hl = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 h = halos[i];
+    if (h.z <= 0.0) continue;
+    vec2 q = p - h.xy;
+    float r = length(q) / h.z;
+    if (r > 1.3) continue;
+    float fi = float(i);
+    float rr = r + (vnoise(q * 0.09 + vec2(fi * 7.1, time * 0.03)) - 0.5) * 0.14;
+    float pulse = 0.5 + 0.5 * sin(time * 1.2 + fi * 1.7);
+    float disk = (1.0 - smoothstep(0.1, 1.0, rr)) * 0.5;
+    float ring = smoothstep(0.07, 0.0, abs(rr - 0.86 - 0.04 * pulse)) * (0.6 + 0.4 * pulse);
+    float rip = pow(max(0.0, sin((rr * 3.0 - time * 0.35 - fi) * 6.2832)), 10.0) * (1.0 - smoothstep(0.2, 0.9, rr)) * 0.3;
+    hl = max(hl, (disk + ring + rip) * h.w);
+  }
+  // Dorado cálido: se tiñe (no solo se aclara), para que no parezca espuma.
+  hl *= 1.0 - foam;
+  col = mix(col, col * vec3(1.25, 0.95, 0.55) + vec3(0.55, 0.33, 0.04) * mix(0.75, 1.0, nightK), clamp(hl, 0.0, 1.0) * 0.85);
   // Lámpara de pesca: charco de luz cálida, brillo verde bajo la superficie y reflejo roto.
   vec3 Lv = lampPos - vWorld;
   float ld2 = dot(Lv.xz, Lv.xz);
@@ -204,8 +226,6 @@ void main() {
 }`;
 
 const MAXV = 12;
-/** Altura de los pies del patrón sobre la cubierta de popa. */
-const deckBase = deckY(-2.3) - 0.02;
 /** Puntos máximos de la estela (5 s de vida, uno cada 0,1 s, más el del barco). */
 const WAKE_MAX = 54;
 
@@ -313,6 +333,8 @@ export class BoatScene {
   private wakeT = 0;
   /** Barcos para el agua (x, z, rumbo, velocidad) × 3. */
   private boatsU = [0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1];
+  /** Halos de calamar en el agua (8 × x, z, radio, brillo). */
+  private halosU = new Array<number>(32).fill(0);
   private fx!: Fx;
   private critters!: Critters;
   private worldMat!: StandardMaterial;
@@ -680,7 +702,7 @@ export class BoatScene {
       'waterM',
       s,
       { vertexSource: WATER_VS, fragmentSource: WATER_FS },
-      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear', 'lampPos', 'lampCol', 'lampI', 'nightK', 'boats', 'storm'], needAlphaBlending: true },
+      { attributes: ['position', 'depth'], uniforms: ['world', 'viewProjection', 'time', 'camPos', 'sunDir', 'sunCol', 'skyCol', 'fogCol', 'fogDensity', 'shallowCol', 'midCol', 'deepCol', 'toLinear', 'lampPos', 'lampCol', 'lampI', 'nightK', 'boats', 'halos', 'storm'], needAlphaBlending: true },
     );
     m.backFaceCulling = false;
     m.setFloat('toLinear', 0);
@@ -697,6 +719,7 @@ export class BoatScene {
     m.setFloat('lampI', 0);
     m.setFloat('nightK', 0);
     m.setArray4('boats', this.boatsU);
+    m.setArray4('halos', this.halosU);
     m.setFloat('storm', 0);
     w.material = m;
     w.alphaIndex = 5;
@@ -1117,9 +1140,12 @@ export class BoatScene {
       const body = this.rivalSrc[i % 2]!.createInstance('rb' + i);
       body.parent = node;
       body.isPickable = false;
-      const l = this.boat.lamp.createInstance('rl' + i);
+      // Lámpara de los rivales: instancia de una propia (la del jugador cambia de casco y de color).
+      this.rivalLamp ??= buildLampMesh(this.scene, 'rivalLamp');
+      this.rivalLamp.mesh.isVisible = false;
+      const l = this.rivalLamp.mesh.createInstance('rl' + i);
       l.parent = node;
-      l.position.copyFrom(this.boat.lamp.position);
+      l.position.copyFrom(this.rivalLamp.pos);
       this.rivals.push(node);
       this.rivalPrev.push({ x: poses[i].x, z: poses[i].z, v: 0 });
     }
@@ -1147,7 +1173,17 @@ export class BoatScene {
     });
     for (let i = poses.length; i < 2; i++) this.boatsU[4 + i * 4 + 3] = -1;
   }
+  /** Estela de otro barco en el agua (huecos 0 y 1 de los rivales; los usa la salida con amigos, src/boat/mp). v < 0 = sin estela. */
+  setWake(slot: number, x: number, z: number, heading: number, v: number) {
+    if (slot < 0 || slot > 1) return;
+    const o = 4 + slot * 4;
+    this.boatsU[o] = x;
+    this.boatsU[o + 1] = z;
+    this.boatsU[o + 2] = heading;
+    this.boatsU[o + 3] = v;
+  }
   private rivalSrc: (Mesh | null)[] = [null, null];
+  private rivalLamp: { mesh: Mesh; pos: Vector3 } | null = null;
   private rivalPrev: { x: number; z: number; v: number }[] = [];
   private rivalT = 0;
 
@@ -1183,6 +1219,38 @@ export class BoatScene {
   setLamp(on: boolean, boost = 0) {
     this.lampOn = on;
     this.lampBoost = boost;
+  }
+
+  /**
+   * Casco y decoraciones del barco del jugador (tienda, ver loadout.ts). Solo rehace la malla si cambia.
+   */
+  setPlayerLoadout(hull: string, decor: string[]) {
+    if (!rebuildPlayerBoat(this.scene, this.boat, hull, decor)) return;
+    this.lampLight.includedOnlyMeshes = [this.boat.body, this.boat.skipper];
+    this.critters.roof.set(0.15, this.boat.roofY, this.boat.roofZ - 0.1);
+  }
+
+  /** Halos de «puede que haya calamar» (los más cercanos; ver halos.ts). Lista vacía = ninguno. */
+  setHalos(list: readonly { x: number; z: number; r: number; k: number }[]) {
+    const u = this.halosU;
+    for (let i = 0; i < 8; i++) {
+      const h = list[i];
+      u[i * 4] = h ? h.x : 0;
+      u[i * 4 + 1] = h ? h.z : 0;
+      u[i * 4 + 2] = h ? h.r : 0;
+      u[i * 4 + 3] = h ? h.k : 0;
+    }
+    this.water.setArray4('halos', u);
+  }
+
+  /** Color de la luz del foco del jugador (tienda): bombillas, halo, luz de cubierta y reflejo en el agua. */
+  setLampColor(rgb: readonly [number, number, number]) {
+    const c = new Color3(rgb[0], rgb[1], rgb[2]);
+    // El centro de la bombilla, casi blanco; el halo y la luz, del color.
+    Color3.LerpToRef(c, Color3.White(), 0.35, this.boat.lampMat.emissiveColor);
+    this.haloMat.emissiveColor.copyFrom(c);
+    this.lampLight.diffuse.copyFrom(c);
+    this.water.setColor3('lampCol', c);
   }
 
   /**
@@ -1366,7 +1434,7 @@ export class BoatScene {
     const spd = Math.abs(pose.speed);
     const yawT = mode === 'anchor' ? 1.25 : 0;
     let yaw = n.rotation.y + (yawT - n.rotation.y) * Math.min(1, dt * 2.5);
-    let y = deckBase + Math.abs(Math.sin(t * 1.6)) * 0.025;
+    let y = this.boat.skipperY + Math.abs(Math.sin(t * 1.6)) * 0.025;
     let rz = -pose.roll * 2.2 + Math.sin(t * 1.9) * 0.04;
     let rx = -Math.min(0.2, spd * 0.018) + Math.sin(t * 1.3) * 0.02;
     let sy = 1;
@@ -1572,7 +1640,8 @@ export class BoatScene {
       pos = tgt.add((tall ? new Vector3(0, 23, -19) : new Vector3(0, 16, -18)).scale(1 + Math.min(1, Math.abs(pose.speed) / MAXV) * 0.55));
     } else if (mode === 'anchor') {
       // En vertical el visor ocupa la mitad de abajo: el barco se sube a la parte de arriba.
-      tgt = new Vector3(pose.x, 0.5, pose.z - (tall ? 12 : 0));
+      // En vertical el visor va arriba: el barco queda en el centro-bajo, entre el visor y los botones.
+      tgt = new Vector3(pose.x, 0.5, pose.z + (tall ? 5 : 2));
       // Más baja que navegando: se ve el horizonte y el cielo (el ocaso, la lámpara de noche).
       pos = tgt.add(tall ? new Vector3(-5, 15, -17) : new Vector3(-6, 9.5, -16));
     } else {

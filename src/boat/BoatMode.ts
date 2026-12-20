@@ -2,7 +2,7 @@ import { BoatScene, type BoatPose, type CamMode } from './scene';
 import { BoatHud } from './hud';
 import { MAP, HARBOUR, coastZ, depthAt, bottomAt, seaDist, makeSchools, attractRoute, portSpot, inPort, potSpots, type SquidSchool } from './coast';
 import { BoatExtras, type Score } from './extras';
-import { freshBoat, refreshMissions, applyEvent, claimable, missionText, upgradePrice, MAX_SPEED_BY_LEVEL, SONAR_THRESH, LAMP_NIGHT_MUL, COOLER_CAP, COOLER_BONUS, type BoatSave, type OutingEvent, type UpgradeId } from './progress';
+import { freshBoat, refreshMissions, applyEvent, claimable, missionText, upgradePrice, LAMP_NIGHT_MUL, COOLER_BONUS, type BoatSave, type OutingEvent, type UpgradeId } from './progress';
 import { makeRivals, stepRivals, occupied, type Rival } from './rivals';
 import { playLamp, playPot, playProp, rollPot } from './minigames';
 import { makeNets, propellerHit, lureHit, Storm } from './incidents';
@@ -21,8 +21,12 @@ import { Rng, clamp, smoothstep as smooth } from '../sim/rng';
 import { tx } from '../i18n';
 import { BoatFx } from './ui/fx';
 import { quip, radioLine, outingTitle, type QuipKind, type RadioKind } from './ui/quips';
-import { LampPull, lampDark } from './lampPull';
-import { nudgeSpeed, dragJig, NUDGE_MIN_DEPTH, NUDGE_TAP_S } from './nudge';
+import { LampPull, lampDark, LAMP_ON_S, LAMP_COOL_S } from './lampPull';
+import { getLoadout, type Loadout } from './loadout';
+import { SONAR_THRESH_BY_LEVEL, SONAR_ALL_SCHOOLS } from './catalog';
+import { idleSteer, dragJig, NUDGE_MIN_DEPTH } from './nudge';
+import { planHalos, haloSpots, driftOffset, clockStep, warpRoom, type HaloPlan } from './halos';
+import type { BoatMpApi, BoatMpHooks } from './mp/types';
 
 /** Zona del indicador del carrete en la pelea: soltar (en cero) o recoger. */
 const CUE_LETGO = { lo: 0, hi: 0.05 };
@@ -79,7 +83,7 @@ export class BoatMode {
   private onTap = (e: PointerEvent) => {
     const s = this.session;
     if (this.mode !== 'anchor' || !s || !s.grabbed || s.phase !== 'fishing') return;
-    if (this.busy || (e.target as HTMLElement).closest('.bm-back, .bm-card, .bm-tag, .bm-goals, .bm-say, .bm-action, .bm-layer, .bm-radio')) return;
+    if (this.busy || (e.target as HTMLElement).closest('.bm-top, .bm-dock, .bm-card, .bm-goals, .bm-say, .bm-timepop, .bm-bigmap, .bm-layer, .bm-radio')) return;
     this.doJerk(0.7);
   };
   private schools: SquidSchool[];
@@ -123,11 +127,10 @@ export class BoatMode {
   private lampMul = 1;
   /** El foco arrima los bancos que hay a la vista hasta debajo del barco (con enfriamiento). */
   private lampPull!: LampPull;
-  private heatT = 0;
   /** Moverse pescando: dirección pedida (1 avante, -1 atrás), si se mantiene pulsado y lo mínimo de un toque. */
-  private nudgeDir: -1 | 0 | 1 = 0;
+  /** Moviéndose fondeado con el timón (para no ofrecer el foco mientras tanto). */
   private nudgeHeld = false;
-  private nudgeMinT = 0;
+  private nudgeWarnT = 0;
   /** Metros movidos desde que se paró el barco (para el aviso de «fondeado otra vez») y en el último paso. */
   private nudgeRun = 0;
   private stepMoved = 0;
@@ -168,6 +171,7 @@ export class BoatMode {
     this.attract = opts.attract;
     this.bs = new BoatScene(canvas, opts.quality, opts.attract);
     this.schools = makeSchools(5);
+    this.schoolBase = this.schools.map((s) => ({ x: s.x, z: s.z }));
     this.lampPull = new LampPull(this.schools);
     const z0 = coastZ(HARBOUR.x) + 70;
     this.pose = { x: HARBOUR.x - 6, z: z0, heading: 0, speed: 0, roll: 0 };
@@ -189,11 +193,17 @@ export class BoatMode {
       bottom: (x) => bottomAt(this.pose.x - Math.sin(this.pose.heading) * x, this.pose.z - Math.cos(this.pose.heading) * x),
     };
     document.addEventListener('pointerdown', this.onTap, true);
+    // Al cerrar la tienda o la caja (también desde el barco), el casco y la luz comprados se ponen ya.
+    document.addEventListener('menu-closed', this.onMenuClosed);
     if (!opts.attract) {
       this.makeHud();
       this.newOuting();
     }
   }
+
+  private onMenuClosed = () => {
+    if (!this.attract) this.refreshLoadout();
+  };
 
   /** Carrete, pelea y picada de la costa (ver kit.ts). Sin kit, se usan los controles propios. */
   setKit(kit: BoatKit | null) {
@@ -202,16 +212,58 @@ export class BoatMode {
     this.paintHeat();
   }
 
-  /** Bancos ya vistos en la sonda (en Lobo de Mar solo se marcan esos en el mapa). */
+  /** Bancos ya vistos en la sonda. */
   private seen = new Set<number>();
+  /** Halos en el agua (dónde PUEDE haber calamar, ver halos.ts): plan de la salida y cada cuánto se repintan. */
+  private haloPlan: HaloPlan | null = null;
+  private haloKey = '';
+  private haloSeed = 1;
+  private haloT = 0;
+  /** Sitio de origen de cada banco (derivan con la hora alrededor de aquí). */
+  private schoolBase: { x: number; z: number }[] = [];
+  private driftT = 0;
+  /** Pasar el tiempo: hora a la que se quiere llegar (null = el reloj va normal). */
+  private warpTo: number | null = null;
 
-  /** Zonas de calamar en el mapa: en Arcade todas; en Lobo de Mar, las que ya has pasado con la sonda. */
+  /**
+   * Halos de calamar en el agua: siempre aproximados y con zonas vacías. Grumete y una sonda mejor dan halos
+   * más precisos y menos zonas vacías. Solo se vuelve a sortear si cambia la precisión (o en cada salida).
+   */
   private paintHeat() {
-    const h = this.hud;
-    if (!h) return;
-    // La sonda al máximo (astillero) enseña todos los bancos también en Lobo de Mar.
-    const all = (this.kit ? this.kit.arcade : true) || this.save.up.sonda >= 2;
-    h.setHeat(this.schools.map((sc, i) => ({ x: sc.x, z: sc.z, r: sc.r, k: all || this.seen.has(i) ? sc.strength / 1.6 : 0 })));
+    if (this.attract) return;
+    const arcade = this.kit ? this.kit.arcade : true;
+    const precision = Math.min(1, (arcade ? 0.5 : 0) + 0.5 * Math.min(1, this.lo.stats.sonar / Math.max(1, SONAR_ALL_SCHOOLS)));
+    const key = `${this.haloSeed}|${precision.toFixed(2)}`;
+    if (key === this.haloKey && this.haloPlan) return;
+    this.haloKey = key;
+    this.haloPlan = planHalos(
+      this.schoolBase.map((b, i) => ({ x: b.x, z: b.z, r: this.schools[i].r })),
+      this.haloSeed,
+      precision,
+      (x, z) => {
+        const d = depthAt(x, z);
+        return d > 5 && d < 28;
+      },
+      { x0: MAP.x0 + 40, x1: MAP.x1 - 40, z0: -120, z1: MAP.z1 - 40 },
+    );
+    this.haloT = 0;
+  }
+
+  /** Pinta los halos más cercanos en el agua y mueve los bancos con la hora (deriva). */
+  private haloStep(dt: number) {
+    const p = this.pose;
+    this.driftT -= dt;
+    if (this.driftT <= 0) {
+      this.driftT = 0.5;
+      this.schoolBase.forEach((b, i) => {
+        const o = driftOffset(i, this.clockMin);
+        this.lampPull.setHome(i, b.x + o.dx, b.z + o.dz);
+      });
+    }
+    this.haloT -= dt;
+    if (this.haloT > 0 || !this.haloPlan) return;
+    this.haloT = 0.25;
+    this.bs.setHalos(haloSpots(this.schools, this.haloPlan, p.x, p.z));
   }
 
   // ---------------------------------------------------------------- salida
@@ -225,16 +277,26 @@ export class BoatMode {
     this.kit?.persist();
   }
 
+  /** Equipo del barco (casco, luz y decoraciones de la tienda + astillero). Ver loadout.ts. */
+  private lo: Loadout = getLoadout(null);
+
+  /** Vuelve a leer el equipo y lo pone en la escena (casco y decoraciones). */
+  private refreshLoadout() {
+    this.lo = getLoadout({ boat: this.save });
+    this.bs.setPlayerLoadout(this.lo.hull, this.lo.decor);
+    this.bs.setLampColor(this.lo.light.color);
+  }
+
   private maxSpeed() {
-    return MAX_SPEED_BY_LEVEL[this.save.up.motor] * (1 - 0.3 * this.storm.k);
+    return this.lo.stats.speed * (1 - (0.3 * this.storm.k) / this.lo.stats.stability);
   }
 
   private sonarThr() {
-    return SONAR_THRESH[this.save.up.sonda];
+    return SONAR_THRESH_BY_LEVEL[this.lo.stats.sonar] ?? SONAR_THRESH_BY_LEVEL[0];
   }
 
   private coolerCap() {
-    return COOLER_CAP[this.save.up.nevera];
+    return this.lo.stats.hold;
   }
 
   /** Lo que multiplica las picadas además del calamar: tormenta, foco y la luz del barco de noche. */
@@ -245,6 +307,7 @@ export class BoatMode {
 
   /** Empieza una salida: a media tarde, nevera vacía, rivales en el puerto y quizá tormenta. */
   private newOuting() {
+    this.refreshLoadout();
     this.clockMin = 19 * 60;
     this.cooler = 0;
     this.coolerWarned = false;
@@ -257,7 +320,14 @@ export class BoatMode {
     this.bs.setStorm(0);
     this.hud?.root.classList.remove('bm-rain');
     this.lampT = 0;
+    this.warpTo = null;
+    // Los bancos, donde les toca a esta hora (derivan con el reloj), y halos nuevos para la salida.
+    this.schoolBase.forEach((b, i) => {
+      const o = driftOffset(i, this.clockMin);
+      this.lampPull.setHome(i, b.x + o.dx, b.z + o.dz);
+    });
     this.lampPull.reset(this.schools);
+    this.haloSeed = 1 + Math.floor(this.rng.range(0, 1e6));
     this.paintHeat();
     this.bumps = 0;
     this.snag = null;
@@ -272,9 +342,11 @@ export class BoatMode {
     refreshMissions(this.save);
     this.updBadge();
     this.goalsKey = '';
+    this.mp?.outing();
   }
 
   private score(): Score[] {
+    if (this.mp) return this.mp.score(this.outingN);
     return [{ name: tx('Tú', 'You'), n: this.outingN, me: true }, ...this.rivals.map((r) => ({ name: r.name, n: r.catches }))];
   }
 
@@ -418,6 +490,7 @@ export class BoatMode {
       }, 2600);
     }
     this.event({ type: 'catch', c, count, night: this.duskK() > 0.6 });
+    this.mp?.caught(c, count);
   }
 
   /** Descargar en puerto: la nevera se paga fresca, se cobran encargos y se ve el marcador. */
@@ -440,11 +513,11 @@ export class BoatMode {
     b.bestOuting = Math.max(b.bestOuting, this.outingN);
     this.persist();
     this.busy = true;
-    this.extras?.setAction(null);
+    this.hud?.setAction(null);
     this.extras?.hideSay();
     this.fx?.clear();
     const score = this.score();
-    const rank = 1 + this.rivals.filter((r) => r.catches > this.outingN).length;
+    const rank = this.mp ? 1 + score.findIndex((s) => s.me) : 1 + this.rivals.filter((r) => r.catches > this.outingN).length;
     const t = outingTitle({ rank, of: score.length, n: this.outingN, bumps: this.bumps, best: prevBest });
     if (rank === 1 && this.outingN > 0) {
       setTimeout(() => {
@@ -455,7 +528,7 @@ export class BoatMode {
     this.extras?.showSummary(lines, score, { title: t.title, line: t.line, rank, biggest: this.bestW, bumps: this.bumps, coins: () => this.kit?.audio.coins() }, () => {
       this.busy = false;
       this.newOuting();
-      this.extras?.sayIt(tx('Nueva salida. Mira los encargos tocando la hora de arriba', 'New outing. Tap the clock up top to see the jobs'), { secs: 4 });
+      this.extras?.sayIt(tx('Nueva salida. Los encargos están en la nevera de arriba', 'New outing. Jobs are in the cool box up top'), { secs: 4 });
     });
   }
 
@@ -470,6 +543,7 @@ export class BoatMode {
         if (price === null || !this.kit?.spend(price)) return false;
         b.up[id]++;
         this.persist();
+        this.refreshLoadout();
         this.kit?.audio.coins();
         this.paintHeat();
         return true;
@@ -479,27 +553,41 @@ export class BoatMode {
 
   /** Botón de acción según dónde estás. Se evalúa unas pocas veces por segundo. */
   private actionStep() {
-    const x = this.extras;
-    if (!x) return;
-    if (this.busy || this.stuck) return x.setAction(null);
+    const h = this.hud;
+    if (!h) return;
+    if (this.busy || this.stuck) return h.setAction(null);
     const p = this.pose;
     const slow = Math.abs(p.speed) < 1.6;
     if (this.snag && Math.hypot(this.snag.x - p.x, this.snag.z - p.z) < 14 && slow && this.mode === 'sail')
-      return x.setAction('snag', tx('Soltar la potera', 'Free the jig'), () => this.freeJig(), true);
+      return h.setAction('snag', tx('Soltar potera', 'Free jig'), () => this.freeJig(), true);
     if (this.mode === 'sail' && inPort(p.x, p.z) && Math.abs(p.speed) < 2.5) {
-      if (this.cooler > 0 || claimable(this.save).length) return x.setAction('unload', tx('Descargar en puerto', 'Unload in port'), () => this.unload(), true);
-      return x.setAction('yard', tx('Astillero', 'Shipyard'), () => this.openShipyard());
+      if (this.cooler > 0 || claimable(this.save).length) return h.setAction('unload', tx('Descargar', 'Unload'), () => this.unload(), true);
+      return h.setAction('yard', tx('Astillero', 'Shipyard'), () => this.openShipyard());
     }
     if (this.mode === 'sail' && slow) {
       const i = this.pots.findIndex((q, j) => !this.potDone.has(j) && Math.hypot(q.x - p.x, q.z - p.z) < 13);
-      if (i >= 0) return x.setAction(`pot${i}`, tx('Virar la nasa', 'Haul the pot'), () => this.haulPot(i), true);
+      if (i >= 0) return h.setAction(`pot${i}`, tx('Virar nasa', 'Haul pot'), () => this.haulPot(i), true);
     }
+    // El foco ya no va aquí: tiene su propio botón fondeado (ver lampUi).
+    h.setAction(null);
+  }
+
+  /** Botón del foco (fondeado): listo, encendido (lo que queda) o enfriándose, con el color de la luz. */
+  private lampUi() {
+    const h = this.hud;
+    if (!h) return;
     const s = this.session;
-    if (this.mode === 'anchor' && s && (s.phase === 'idle' || (s.phase === 'fishing' && !s.grabbed)) && this.lampPull.ready && !this.nudgeHeld && this.nudgeMinT <= 0) {
-      const big = this.save.up.luz >= 1;
-      return x.setAction(big ? 'lamp' : 'torch', big ? tx('Encender el foco', 'Light the lamp') : tx('Encender la linterna', 'Light the torch'), () => this.lamp(), this.duskK() > 0.45);
-    }
-    x.setAction(null);
+    const L = this.lampPull;
+    const c = this.lo.light.color;
+    const css = `rgb(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)})`;
+    h.setLamp({
+      show: this.mode === 'anchor' && !!s && !this.nudgeHeld,
+      on: L.on > 0 ? L.on / LAMP_ON_S : 0,
+      cool: L.on <= 0 && L.cool > 0 ? L.cool / LAMP_COOL_S : 0,
+      big: this.save.up.luz >= 1,
+      hot: this.duskK() > 0.45,
+      color: css,
+    });
   }
 
   private vib = (p: number | number[]) => this.kit?.vibrate(p);
@@ -508,7 +596,7 @@ export class BoatMode {
   private haulPot(i: number) {
     if (this.busy || !this.layer) return;
     this.busy = true;
-    this.extras?.setAction(null);
+    this.hud?.setAction(null);
     this.pose.speed = 0;
     playPot(this.layer, this.rng, this.vib, (g) => this.kit?.audio.haul(g)).then((won) => {
       this.busy = false;
@@ -547,12 +635,12 @@ export class BoatMode {
    */
   private lamp() {
     if (this.busy || !this.layer || this.mode !== 'anchor' || !this.lampPull.ready) return;
-    this.extras?.setAction(null);
+    this.hud?.setAction(null);
     const lv = this.save.up.luz;
     const go = (sc: number) => {
       const p = this.pose;
       const dark = lampDark(this.duskK());
-      const n = this.lampPull.light(this.schools, p.x, p.z, { level: lv, power: sc, dark });
+      const n = this.lampPull.light(this.schools, p.x, p.z, { level: lv, power: sc, dark, range: this.lo.light.range, pull: this.lo.light.pull });
       this.lampMul = 1 + 0.8 * sc * dark;
       this.lampT = this.lampPull.on;
       if (this.session && n > 0) this.session.arcadeSpawn = true;
@@ -563,7 +651,7 @@ export class BoatMode {
       const title = lv >= 1 ? tx('¡FOCO ENCENDIDO!', 'LAMP ON!') : tx('¡LINTERNA ENCENDIDA!', 'TORCH ON!');
       const sub =
         n <= 0
-          ? tx('No hay ningún banco a la vista. Muévete hacia las manchas doradas', 'No school in sight. Move towards the golden patches')
+          ? tx('No hay ningún banco a la vista. Muévete hacia los halos dorados del agua', 'No school in sight. Move towards the golden halos on the water')
           : n === 1
             ? tx('Un banco ha visto la luz y viene hacia el barco', 'A school has seen the light and is coming to the boat')
             : tx(`${n} bancos han visto la luz y vienen hacia el barco`, `${n} schools have seen the light and are coming to the boat`);
@@ -607,14 +695,10 @@ export class BoatMode {
     const fv = this.hud?.fishView;
     if (fv) {
       fv.lamp += ((L.on > 0 ? 1 : 0) - fv.lamp) * Math.min(1, dt * 1.5);
+      fv.lampColor = this.lo.light.color;
       fv.pull = L.on > 0 && L.pulled.size ? L.progress(this.schools, p.x, p.z) : -1;
     }
-    // El mapa sigue a los bancos mientras se mueven.
-    this.heatT -= dt;
-    if (this.heatT <= 0 && (L.on > 0 || L.cool > 0)) {
-      this.heatT = 0.5;
-      this.paintHeat();
-    }
+    this.lampUi();
   }
 
   // ----- imprevistos
@@ -626,7 +710,7 @@ export class BoatMode {
     if (this.mode === 'curry') this.stopCurry();
     this.kit?.audio.lost();
     this.kit?.vibrate([80, 40, 140]);
-    this.extras?.setAction(null);
+    this.hud?.setAction(null);
     this.offerProp(tx('Has pasado por encima de un trasmallo pegado a costa y la red se ha liado en la hélice. El motor no tira.', 'You ran over a gill net close to shore and it wrapped around the propeller. The engine is dead.'));
   }
 
@@ -697,7 +781,7 @@ export class BoatMode {
   private freeJig() {
     if (!this.snag) return;
     this.snag = null;
-    this.extras?.setAction(null);
+    this.hud?.setAction(null);
     if (this.rng.chance(0.65)) {
       this.kit?.audio.hook();
       this.hud?.toast(tx('¡Potera recuperada!', 'Jig recovered!'), 2.2);
@@ -761,7 +845,7 @@ export class BoatMode {
 
   /** Balanceo extra por la tormenta y los golpes de mar (solo para pintar). */
   private stormRoll() {
-    const k = this.storm.k;
+    const k = this.storm.k / this.lo.stats.stability;
     return Math.sin(this.stormT * 1.6) * 0.07 * k + Math.sin(this.stormT * 2.7) * 0.03 * k + this.waveKick * 0.12 * Math.sin(this.stormT * 6);
   }
 
@@ -779,26 +863,62 @@ export class BoatMode {
     };
     switch (this.tut) {
       case 0:
-        if (this.tutT > 0.8) next(tx('¡A bordo, grumete! Arrastra el dedo por la mitad de abajo para llevar el barco', 'Welcome aboard, deckhand! Drag on the bottom half of the screen to steer'));
+        if (this.tutT > 0.8) next(tx('¡A bordo, grumete! Arrastra el dedo por el agua para llevar el barco: el timón sale donde toques', 'Welcome aboard, deckhand! Drag on the water to steer: the helm appears where you touch'));
         return;
       case 1:
-        if (Math.abs(p.speed) > 2) next(tx('Toca el mapa para ampliarlo: las manchas doradas (y las gaviotas) son calamar. Ve hacia una mirando la sonda', 'Tap the map to enlarge it: golden patches (and gulls) mean squid. Head for one watching the sonar'));
+        if (Math.abs(p.speed) > 2) next(tx('Los halos dorados del agua (y las gaviotas) son sitios donde PUEDE haber calamar. Pasa por encima y mira la sonda: ella manda', 'Golden halos on the water (and gulls) are spots where there MAY be squid. Go over one and watch the sonar: it has the last word'));
         return;
       case 2:
-        if (this.schoolAt(p.x, p.z).infl > this.sonarThr()) next(tx('¡La sonda marca calamar! Suelta el mando para parar y pulsa Fondear', 'Squid on the sonar! Let go to stop and tap Anchor'));
+        if (this.schoolAt(p.x, p.z).infl > this.sonarThr()) next(tx('¡La sonda marca calamar! Suelta el timón para parar y pulsa el ancla', 'Squid on the sonar! Let go of the helm to stop and tap the anchor'));
         return;
       case 3:
-        if (this.mode === 'anchor') next(tx('Baja el montaje de 3 jibioneras al fondo (o mantén Lanzar caña). Da tirones y, cuando toque, toca para clavar. Si el calamar queda un poco más allá, acércate con Avante y Atrás; al anochecer, enciende la luz y vendrá él', 'Drop the 3-jig rig to the bottom (or hold Cast). Jerk it and tap to strike on a bite. If the squid is a bit further, move with Ahead and Astern; at dusk, light the lamp and it will come to you'), 16);
+        if (this.mode === 'anchor') next(tx('Bajar suelta el montaje de 3 jibioneras; mantén Lanzar para la caña. Da tirones y, cuando toque, toca para clavar. Si el calamar queda un poco más allá, mueve el barco con el mismo timón (va al ralentí y fondea solo al soltar). Al anochecer, enciende el foco', 'Drop sends down the 3-jig rig; hold Cast for the rod. Jerk it and tap to strike on a bite. If the squid is a bit further, move with the same helm (idle speed, it anchors again when you let go). At dusk, light the lamp'), 16);
         return;
       case 4:
         if (this.tutT > 14 || this.outingN > 0) {
-          next(tx('Toca la hora de arriba: ahí están los encargos del puerto, la nevera y el marcador. Ojo con los trasmallos (rayas rojas) y las tormentas', 'Tap the clock up top for harbour jobs, the cool box and the scoreboard. Beware of gill nets (red lines) and storms'), 8);
+          next(tx('Arriba: la nevera abre los encargos y el marcador, y la hora sirve para pasar el tiempo. Ojo con los trasmallos (rayas rojas) y las tormentas', 'Up top: the cool box opens jobs and the scoreboard, and the clock passes time. Beware of gill nets (red lines) and storms'), 8);
           this.save.intro = true;
           this.persist();
           this.tut = -1;
         }
         return;
     }
+  }
+
+  // ----- pasar el tiempo
+
+  /** Por qué no se puede pasar el tiempo ahora (vacío = se puede). */
+  private warpBlock(): string {
+    if (this.busy) return tx('Ahora no', 'Not now');
+    if (this.mp) return tx('En la salida con amigos el reloj es el mismo para todos', 'On a trip with friends everyone shares the same clock');
+    if (this.stuck) return tx('Primero arregla la hélice', 'Fix the propeller first');
+    const s = this.session;
+    if (this.fighting() || s?.phase === 'landing' || this.curry.phase === 'landing') return tx('Ahora no: ¡tienes un calamar!', 'Not now: you have a squid on!');
+    if (s?.grabbed) return tx('¡Está tocando! Clava primero', 'It is biting! Strike first');
+    if (warpRoom(this.clockMin) < 5) return tx('Ya es noche cerrada: toca volver a puerto', 'It is full night: time to head back to port');
+    return '';
+  }
+
+  /** Pasa `min` minutos de golpe (en unos segundos): la luz cambia, los bancos derivan y el foco luce más de noche. */
+  private warp(min: number) {
+    if (this.warpTo !== null || this.attract) return;
+    const why = this.warpBlock();
+    if (why) return this.hud?.toast(why, 2);
+    const room = warpRoom(this.clockMin);
+    if (room <= 0) return;
+    this.warpTo = this.clockMin + Math.min(min, room);
+    this.kit?.audio.tap();
+    this.kit?.vibrate(15);
+  }
+
+  /** Fin de pasar el tiempo: se dice la hora (y el Capitán, si toca). */
+  private warpDone() {
+    const h = Math.floor(this.clockMin / 60);
+    const m = Math.floor(this.clockMin % 60);
+    const t = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    this.hud?.toast(tx(`Son las ${t}`, `It's ${t}`), 1.8);
+    // Al pasar el tiempo los bancos se han movido: los halos se repintan ya.
+    this.haloT = 0;
   }
 
   /** Depuración y pruebas: fuerza una tormenta pronto. */
@@ -829,6 +949,7 @@ export class BoatMode {
     this.stop();
     this.releaseKit();
     document.removeEventListener('pointerdown', this.onTap, true);
+    document.removeEventListener('menu-closed', this.onMenuClosed);
     this.ro.disconnect();
     this.io?.disconnect();
     this.kit?.audio.engine(0);
@@ -839,7 +960,63 @@ export class BoatMode {
     this.layer?.remove();
     this.layer = null;
     this.extras = null;
+    this.mp?.dispose();
+    this.mp = null;
     this.bs.dispose();
+  }
+
+  // ---------------------------------------------------------------- salida con amigos (src/boat/mp)
+
+  /** Salida con amigos en curso (null = en solitario, con los rivales de la IA). */
+  mp: BoatMpHooks | null = null;
+
+  /** Lo que puede tocar la salida con amigos (ver mp/types.ts). */
+  mpApi(): BoatMpApi {
+    return {
+      pose: this.pose,
+      scene: this.bs,
+      canvas: this.canvas,
+      mode: () => this.mode,
+      fighting: () => this.fighting(),
+      busy: () => this.busy,
+      clock: () => this.clockMin,
+      setClock: (m) => {
+        this.clockMin = clamp(m, 0, 23.5 * 60);
+      },
+      clearRivals: () => {
+        this.rivals = [];
+        this.rivalSeen = [];
+        this.bs.setRivals([]);
+      },
+      reseed: (seed) => {
+        this.rng = new Rng(seed);
+        this.storm = new Storm(this.rng);
+        this.bs.setStorm(0);
+        // Los mismos halos de calamar para todos (la precisión sigue dependiendo de la sonda de cada uno).
+        this.haloSeed = 1 + (seed % 1000000);
+        this.paintHeat();
+      },
+      anchor: () => this.dropAnchor(),
+      lift: () => {
+        if (this.mode === 'curry') this.stopCurry();
+        this.liftAnchor();
+      },
+      radio: (who, text) => {
+        this.fx?.radio(who, text);
+        this.kit?.audio.radioBlip();
+      },
+      banner: (title, sub, tone) => this.fx?.bannerIt(title, { sub, tone, secs: 2.6, small: true }),
+      say: (html, secs) => this.extras?.sayIt(html, { secs: secs ?? 4.5 }),
+      toast: (text, secs) => this.hud?.toast(text, secs),
+      bump: (k, x, z) => {
+        this.kit?.audio.bump(k);
+        this.kit?.vibrate([90, 40, 160]);
+        this.fx?.shake(0.4 + 0.5 * k);
+        this.bs.bump(k, x, z);
+      },
+      look: () => ({ hull: this.lo.hull, decor: [...this.lo.decor], light: this.lo.light.id }),
+      layer: () => this.layer,
+    };
   }
 
   setAttract(on: boolean) {
@@ -852,6 +1029,8 @@ export class BoatMode {
       this.lampPull.reset(this.schools);
       this.lampT = 0;
       this.bs.setLamp(false);
+      this.bs.setHalos([]);
+      this.warpTo = null;
       this.hud?.setVisible(false);
       this.extras?.hideSay();
       this.extras?.toggleGoals(false);
@@ -883,17 +1062,18 @@ export class BoatMode {
     const h = new BoatHud();
     this.hud = h;
     h.onBack = () => this.onExit?.();
-    h.onAnchor = () => this.dropAnchor();
-    h.onLift = () => this.liftAnchor();
+    h.onAnchor = () => this.mp?.helmBlocked() || this.dropAnchor();
+    h.onLift = () => this.mp?.helmBlocked() || this.liftAnchor();
     h.onCast = () => this.cast();
-    h.onNudge = (dir, down) => this.nudge(dir, down);
+    h.onLamp = () => this.lamp();
+    h.onWarp = (min) => this.warp(min);
     h.onThrow = (pw) => this.throwCast(pw);
     h.onJerk = () => this.doJerk(0.7);
     h.onKeep = () => {
       this.session?.finishCatch();
       h.hideCard();
     };
-    h.onCurry = () => this.startCurry();
+    h.onCurry = () => this.mp?.helmBlocked() || this.startCurry();
     h.onCurryStop = () => this.stopCurry();
     h.onCurryLand = () => this.curry.land();
     h.onCurrySpeed = (d) => {
@@ -981,7 +1161,10 @@ export class BoatMode {
     if (this.attract) this.bs.setDusk(0.3);
     else {
       // Un minuto de juego cada 4 s: de las 19:00 a la noche cerrada en unos 10 minutos.
-      this.clockMin = Math.min(23.5 * 60, this.clockMin + dt / 4);
+      const c = clockStep(this.clockMin, dt, this.warpTo);
+      this.clockMin = c.min;
+      if (this.warpTo !== null && c.target === null) this.warpDone();
+      this.warpTo = c.target;
       this.bs.setDusk(this.duskK());
       this.hud?.setClock(this.clockMin);
     }
@@ -996,8 +1179,13 @@ export class BoatMode {
       this.bs.setGullSpots(near);
     }
     if (!this.attract) this.outingStep(dt);
+    // Tripulante a bordo de un amigo: el barco va con el del patrón (no se conduce).
+    const crew = !this.attract && !!this.mp?.aboard();
     if (this.attract) this.autopilot(dt);
-    else if (this.stuck || this.busy) {
+    else if (crew) {
+      this.mp!.follow(dt);
+      if (this.mode === 'anchor') this.fishStep(dt);
+    } else if (this.stuck || this.busy) {
       p.speed *= Math.exp(-3 * dt);
       p.roll *= Math.exp(-3 * dt);
       if (this.mode === 'anchor') this.fishStep(dt);
@@ -1011,9 +1199,10 @@ export class BoatMode {
     }
     const x0 = p.x;
     const z0 = p.z;
-    this.integrate(dt);
+    if (!crew) this.integrate(dt);
     this.stepMoved = Math.hypot(p.x - x0, p.z - z0);
     if (this.mode === 'anchor') this.afterNudge(this.stepMoved, p.speed);
+    if (!this.attract) this.mp?.step(dt);
     if (!this.attract && this.hud) this.hudStep(dt);
   }
 
@@ -1094,7 +1283,7 @@ export class BoatMode {
       const want = Math.atan2(sx, sy);
       let diff = want - p.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      const rate = 1.7 * (0.35 + 0.65 * Math.min(1, Math.abs(p.speed) / 3));
+      const rate = 1.7 * this.lo.stats.turn * (0.35 + 0.65 * Math.min(1, Math.abs(p.speed) / 3));
       const turn = clamp(diff, -rate * dt, rate * dt);
       p.heading += turn;
       p.roll = p.roll + (clamp(-turn / dt / 1.3, -1, 1) * 0.08 - p.roll) * Math.min(1, dt * 3);
@@ -1231,6 +1420,9 @@ export class BoatMode {
     const h = this.hud!;
     const p = this.pose;
     h.tick(dt);
+    this.haloStep(dt);
+    h.setCooler(this.cooler, this.coolerCap());
+    h.setWarp({ why: this.warpBlock(), room: warpRoom(this.clockMin), active: this.warpTo !== null });
     const depth = depthAt(p.x, p.z);
     const bottom = bottomAt(p.x, p.z);
     h.readouts(depth, Math.abs(p.speed) * KN, BOTTOM_NAME[bottom]());
@@ -1280,17 +1472,17 @@ export class BoatMode {
     else if (this.mode === 'sail') {
       const slow = Math.abs(p.speed) < 0.6;
       const okDepth = depth >= 3;
-      h.setAnchorable(slow && okDepth);
+      h.setAnchorable(slow && okDepth && !this.stuck, !okDepth ? tx('Muy poco fondo para fondear', 'Too shallow to anchor') : this.stuck ? tx('Con la hélice enredada, no', 'Not with a fouled propeller') : tx('Frena del todo para fondear (suelta el timón)', 'Stop completely to anchor (let go of the helm)'));
       // El curry se hace pegado a costa y despacio.
       const sd = seaDist(p.x, p.z);
       h.setCurryable(Math.abs(p.speed) < 3 && depth >= 2.5 && sd < 140);
       const sc = this.schoolAt(p.x, p.z);
       if (this.stuck) h.setHint(null);
       else if (this.snag) h.setHint(tx(`Vuelve a la red a soltar la potera (${Math.ceil(this.snag.t)} s)`, `Go back to the net to free the jig (${Math.ceil(this.snag.t)} s)`));
-      else if (sc.infl > this.sonarThr()) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Para el barco', 'Squid on the sonar! Stop the boat'));
+      else if (sc.infl > this.sonarThr()) h.setHint(slow ? tx('Calamar en la sonda: fondea aquí', 'Squid on the sonar: anchor here') : tx('¡Calamar en la sonda! Suelta el timón para parar', 'Squid on the sonar! Let go of the helm to stop'));
       else if (slow && !okDepth) h.setHint(tx('Muy poco fondo para fondear', 'Too shallow to anchor'));
       else if (Math.abs(p.speed) > 0.3 || !slow) h.setHint(null);
-      else h.setHint(tx('Busca las manchas doradas del mapa (o las gaviotas) · o pesca al curry pegado a costa', 'Find the golden patches on the map (or the gulls) · or troll along the shore'));
+      else h.setHint(tx('Busca los halos dorados del agua y confirma con la sonda', 'Find the golden halos on the water and check the sonar'));
     } else if (this.mode === 'curry') {
       const sd = seaDist(p.x, p.z);
       if (this.curry.phase === 'trolling' || this.curry.phase === 'paying')
@@ -1317,14 +1509,12 @@ export class BoatMode {
     // Se pesca por estribor: el perfil del fondo se mide en esa dirección.
     const side = p.heading + Math.PI / 2;
     this.anchorAt = { x: p.x, z: p.z, side };
-    const sx = Math.sin(side);
-    const sz = Math.cos(side);
     const ax = p.x;
     const az = p.z;
-    // El perfil sigue al barco (al moverse fondeado con el ralentí, el fondo de la vista cambia).
+    // El perfil sigue al barco (al moverse fondeado con el timón, el fondo de la vista cambia; también si gira).
     const at = this.anchorAt;
-    const depth = (x: number) => Math.max(1.2, depthAt(at.x + sx * x, at.z + sz * x));
-    const bottom = (x: number): BottomType => bottomAt(at.x + sx * x, at.z + sz * x);
+    const depth = (x: number) => Math.max(1.2, depthAt(at.x + Math.sin(at.side) * x, at.z + Math.cos(at.side) * x));
+    const bottom = (x: number): BottomType => bottomAt(at.x + Math.sin(at.side) * x, at.z + Math.cos(at.side) * x);
     const spot: Spot = {
       id: 'barco-proto',
       name: tx('Barco', 'Boat'),
@@ -1361,9 +1551,7 @@ export class BoatMode {
     s.rigJigs = 3;
     s.sinkMul = 2.6;
     s.benthic = 0.12;
-    this.nudgeDir = 0;
     this.nudgeHeld = false;
-    this.nudgeMinT = 0;
     this.nudgeRun = 0;
     // Ceremonia del ancla: cadena, chapuzón y un par de vibraciones.
     this.kit?.audio.creak();
@@ -1385,7 +1573,7 @@ export class BoatMode {
     // Si la sonda no marcaba nada, se dice ya (después de la ceremonia del ancla).
     if (infl < 0.12) {
       this.emptyWarned = true;
-      setTimeout(() => this.mode === 'anchor' && h.toast(tx('Capitán: la sonda no marca calamar aquí. Prueba a lanzar lejos o busca las manchas doradas del mapa', 'Captain: the sonar shows no squid here. Try a long cast or look for the golden patches on the map'), 4.5), 1400);
+      setTimeout(() => this.mode === 'anchor' && h.toast(tx('Capitán: la sonda no marca calamar aquí. Lanza lejos, muévete con el timón o busca otro halo', 'Captain: the sonar shows no squid here. Cast far, move with the helm or try another halo'), 4.5), 1400);
     } else setTimeout(() => this.mode === 'anchor' && this.session?.phase === 'idle' && h.toast(tx('Baja el montaje (3 jibioneras y plomo) o lanza con la caña', 'Drop the rig (3 jigs and a sinker) or cast with the rod'), 2.6), 1400);
   }
 
@@ -1394,9 +1582,7 @@ export class BoatMode {
     this.session?.reset();
     this.session = null;
     this.mode = 'sail';
-    this.nudgeDir = 0;
     this.nudgeHeld = false;
-    this.nudgeMinT = 0;
     this.nudgeRun = 0;
     this.releaseKit();
     this.hud?.setMode('sail');
@@ -1457,20 +1643,6 @@ export class BoatMode {
 
   // ----- moverse pescando (ralentí con el ancla a la pendura)
 
-  /** Botones Avante / Atrás: pulsar (y mantener) mueve; un toque corto mueve unos metros. */
-  private nudge(dir: -1 | 1, down: boolean) {
-    if (this.mode !== 'anchor') return;
-    if (down) {
-      this.nudgeDir = dir;
-      this.nudgeHeld = true;
-      this.nudgeMinT = NUDGE_TAP_S;
-      if (!this.nudgeSaid) {
-        this.nudgeSaid = true;
-        this.hud?.toast(tx('Motor al ralentí y ancla a la pendura: se vuelve a fondear sola al parar', 'Engine idling, anchor aweigh: it drops again by itself when you stop'), 3);
-      }
-    } else if (dir === this.nudgeDir) this.nudgeHeld = false;
-  }
-
   /** Por qué no se puede mover ahora (o null si se puede). */
   private nudgeBlock(dir: number): string | null {
     const s = this.session;
@@ -1485,29 +1657,37 @@ export class BoatMode {
     return null;
   }
 
+  /**
+   * Moverse pescando con el propio timón del barco (el mismo mando que al navegar): motor al ralentí y el
+   * ancla a la pendura. Al soltar, para y se vuelve a fondear solo (ver afterNudge).
+   */
   private nudgeStep(dt: number) {
     const p = this.pose;
-    this.nudgeMinT = Math.max(0, this.nudgeMinT - dt);
-    let dir: -1 | 0 | 1 = this.nudgeHeld || this.nudgeMinT > 0 ? this.nudgeDir : 0;
-    // En PC: W / S (o flechas) también mueven el barco fondeado.
-    const key = this.hud?.keyStick();
-    if (!dir && key && Math.abs(key.y) > 0.5) {
-      dir = key.y > 0 ? 1 : -1;
-      this.nudgeDir = dir;
-    }
-    if (dir && !this.busy) {
-      const why = this.nudgeBlock(dir);
+    const h = this.hud;
+    this.nudgeWarnT = Math.max(0, this.nudgeWarnT - dt);
+    const key = h?.keyStick();
+    let sx = key ? key.x : (h?.stick.x ?? 0);
+    let sy = key ? key.y : (h?.stick.y ?? 0);
+    if (this.busy) sx = sy = 0;
+    let r = idleSteer(p.heading, p.speed, sx, sy, dt);
+    if (r.dir !== 0) {
+      const why = this.nudgeBlock(r.dir);
       if (why !== null) {
-        if (why) this.hud?.toast(why, 1.8);
-        dir = 0;
-        this.nudgeDir = 0;
-        this.nudgeHeld = false;
-        this.nudgeMinT = 0;
+        if (why && this.nudgeWarnT <= 0) {
+          this.nudgeWarnT = 2.5;
+          h?.toast(why, 1.8);
+        }
+        r = idleSteer(p.heading, p.speed, 0, 0, dt);
+      } else if (!this.nudgeSaid) {
+        this.nudgeSaid = true;
+        h?.toast(tx('Motor al ralentí y ancla a la pendura: al soltar el timón se vuelve a fondear solo', 'Engine idling, anchor aweigh: let go of the helm and it anchors again'), 3);
       }
     }
-    if (this.busy) dir = 0;
-    p.speed = nudgeSpeed(p.speed, dir, dt);
-    this.hud?.nudgeState(!this.busy && this.nudgeBlock(0) === null, p.speed > 0.05 ? 1 : p.speed < -0.05 ? -1 : 0);
+    const turn = r.heading - p.heading;
+    p.heading = r.heading;
+    p.speed = r.speed;
+    p.roll = p.roll + (clamp(-turn / Math.max(1e-3, dt) / 1.2, -1, 1) * 0.04 - p.roll) * Math.min(1, dt * 3);
+    this.nudgeHeld = r.dir !== 0 || Math.abs(p.speed) > 0.05;
   }
 
   /** Tras moverse: el ancla y el perfil siguen al barco, el aparejo se arrastra y, al parar, se fondea otra vez. */
@@ -1515,6 +1695,8 @@ export class BoatMode {
     const p = this.pose;
     this.anchorAt.x = p.x;
     this.anchorAt.z = p.z;
+    // Se sigue pescando por estribor aunque el barco gire.
+    this.anchorAt.side = p.heading + Math.PI / 2;
     const s = this.session;
     if (moved > 1e-4 && Math.abs(speed) > 0.01) {
       this.nudgeRun += moved;
@@ -1732,7 +1914,7 @@ export class BoatMode {
     if (s.phase === 'fishing' && !s.grabbed) this.quietT += dt;
     if (!this.emptyWarned && this.quietT > 16 && this.lastInfl < 0.25) {
       this.emptyWarned = true;
-      h.toast(tx('Capitán: aquí no hay calamar, grumete. Leva ancla y busca las manchas doradas del mapa o la sonda', 'Captain: no squid here, deckhand. Lift anchor and look for the golden patches on the map or the sonar'), 4.5);
+      h.toast(tx('Capitán: aquí no hay calamar, grumete. Muévete con el timón o leva y prueba en otro halo', 'Captain: no squid here, deckhand. Move with the helm or lift anchor and try another halo'), 4.5);
     }
     // Subpasos fijos (y la cámara lenta de la red de seguridad de Arcade), como en costa.
     const ev: SimEvent[] = [];

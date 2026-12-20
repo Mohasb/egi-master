@@ -1,6 +1,6 @@
 import { safeReload } from '../gfxRecovery';
 import { setGfxManual } from '../device';
-import { JIGS, LINES, LEADERS, brandName, type Jig, type StarliteColor, type Tier } from '../data/tackle';
+import { JIGS, brandName, type Jig, type StarliteColor, type Tier } from '../data/tackle';
 import { tx, LOCALE, LANG } from '../i18n';
 import { SPECIES } from '../data/species';
 import type { SaveData } from '../save';
@@ -19,6 +19,8 @@ import { burst as fxBurst, centerOf as fxCenter, hideQuip as fxHideQuip } from '
 import { delegateShare, shareChip } from '../share';
 import { catchShareSpec } from '../share/catch';
 import { profile } from '../cloud/account';
+import { shopNav, renderShopSection, type ShopSec } from './shopBoat';
+import { ownedLines, ownedLeaders } from '../data/gear';
 
 const coin = (n: number) => `<span class="price">${COIN}<b>${n.toLocaleString(LOCALE)}</b></span>`;
 
@@ -54,6 +56,8 @@ export class Menu {
   private tab: Tab = 'caja';
   /** Color elegido en la tienda para cada modelo. */
   private shopColor: Record<string, number> = {};
+  /** Sección de la tienda (el barco, lo primero). */
+  private shopSec: ShopSec = 'hulls';
   /** Abierto desde el menú principal (no hay partida detrás). */
   private fromHome = false;
   /** Quita los oyentes de compartir del cuaderno anterior. */
@@ -158,8 +162,8 @@ export class Menu {
       </div>
       <p class="legal">${tx("Si la pierdes (enrocada o con el bajo roto) se gasta una. Repón en la Tienda con doblones.", "If you lose one (snagged or leader snapped) it is gone. Restock in the Shop with doubloons.")}</p>
       <h3>${tx("Línea y bajo", "Line and leader")}</h3>
-      ${pick('line', tx('Línea madre', 'Main line'), sel.lineId, LINES.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
-      ${pick('leader', tx('Bajo de línea', 'Leader'), sel.leaderId, LEADERS.map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
+      ${pick('line', tx('Línea madre', 'Main line'), sel.lineId, ownedLines(s).map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
+      ${pick('leader', tx('Bajo de línea', 'Leader'), sel.leaderId, ownedLeaders(s).map((l) => [l.id, l.name, `${tx('Resiste', 'Breaks at')} ${l.breakKg.toFixed(1)} kg`]))}
       <div class="mrange">
         <div class="mr-top"><span>${tx('Largo del bajo', 'Leader length')}</span><b id="lenVal">${sel.leaderLen.toFixed(1)} m</b></div>
         <input id="rngLen" type="range" min="1" max="3.5" step="0.1" value="${sel.leaderLen}" style="--p:${(((sel.leaderLen - 1) / 2.5) * 100).toFixed(1)}%">
@@ -215,10 +219,31 @@ export class Menu {
 
   private renderShop(body: HTMLElement) {
     const s = this.a.save;
+    const head = `<div class="box-head"><span>${tx("Tienda del puerto", "Harbour shop")}</span>${coin(s.doblones)}</div>${shopNav(this.shopSec)}`;
+    const wireNav = () =>
+      body.querySelectorAll<HTMLButtonElement>('[data-shopsec]').forEach((b) =>
+        b.addEventListener('click', () => {
+          if (b.dataset.shopsec === this.shopSec) return;
+          this.shopSec = b.dataset.shopsec as ShopSec;
+          this.render(false);
+        }),
+      );
+    if (this.shopSec !== 'jigs') {
+      body.innerHTML = head;
+      renderShopSection(body, this.shopSec, {
+        save: s,
+        done: (msg) => {
+          if (msg) this.a.toast?.(msg);
+          this.changed();
+        },
+      }, this.a.canChangeTackle());
+      wireNav();
+      return;
+    }
     const jigs = JIGS.filter((j) => j.type !== 'tiprun');
     const tiers: Tier[] = ['inicio', 'estandar', 'premium'];
     body.innerHTML = `
-      <div class="box-head"><span>${tx("Tienda del puerto", "Harbour shop")}</span>${coin(s.doblones)}</div>
+      ${head}
       ${(() => {
         const d = repDiscount(s.reputation);
         return `<p class="legal rep-deal ${d > 0 ? 'good' : d < 0 ? 'bad' : ''}">${d > 0 ? tx(`Tu reputación te da un <b>${Math.round(d * 100)} % de descuento</b>.`, `Your reputation gets you a <b>${Math.round(d * 100)}% discount</b>.`) : d < 0 ? tx(`Con tu fama en el muelle te cobran un <b>${Math.round(-d * 100)} % más</b>. Suelta calamares para mejorarla.`, `With your reputation on the quay they charge you <b>${Math.round(-d * 100)}% more</b>. Release squid to improve it.`) : tx('Con más reputación (soltando calamares) te harán descuento.', 'With more reputation (by releasing squid) you will get a discount.')}</p>`;
@@ -246,6 +271,7 @@ export class Menu {
             .join('')}</div>`,
         )
         .join('')}`;
+    wireNav();
     body.querySelectorAll<HTMLButtonElement>('[data-shopcolor]').forEach((b) =>
       b.addEventListener('click', () => {
         const { jigId, colorIdx } = parseKey(b.dataset.shopcolor!);
