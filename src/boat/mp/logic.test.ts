@@ -239,6 +239,8 @@ describe('sala (transporte en memoria)', () => {
     expect(a.members.map((m) => m.u)).toEqual(['a', 'b']);
     expect(b.isHost).toBe(false);
     expect(a.isHost).toBe(true);
+    // Las libreas se negocian en varias vueltas de presencia: se espera a que acaben.
+    for (let i = 0; i < 40 && a.me.lv === b.me.lv; i++) await tick();
     expect(a.me.lv).not.toBe(b.me.lv);
     // b se sube al barco de a
     b.setRole('aboard', 'a');
