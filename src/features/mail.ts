@@ -37,6 +37,15 @@ const IC: Record<MailItem['ic'], string> = {
 /** Cartas de la v1.0, de la más nueva a la más vieja. */
 export const MAIL: MailItem[] = [
   {
+    id: 'v12-update',
+    ic: 'boat',
+    t: ['¡Sonda nueva y puerto a estrenar! (v1.2)', 'New sonar and a fresh harbour! (v1.2)'],
+    p: [
+      'Grumete, me quejé tanto de la pantalla de pesca del barco que el armador ha soltado los doblones. <b>Sonda nueva</b>: la profundidad, tu señuelo y los ecos de calamar se leen de un vistazo. <b>El fondo y los calamares</b> están pintados como Neptuno manda: rocas, posidonia y bichos con sus tentáculos. Y el puerto se ha lavado la cara: <b>fondo nuevo</b> y las dos tarjetas, barco y costa, del mismo tamaño, que ya parecía que una había comido más.',
+      'Deckhand, I complained so much about the boat fishing screen that the owner opened the chest. <b>New sonar</b>: depth, your lure and squid echoes read at a glance. <b>The seabed and the squid</b> are painted the way Neptune intended: rocks, seagrass and critters with proper tentacles. And the harbour got a facelift: <b>a new background</b> and both cards, boat and shore, the same size, because one looked like it had eaten more.',
+    ],
+  },
+  {
     id: 'v11-update',
     ic: 'boat',
     t: ['¡Novedades a bordo! (v1.1)', 'News on board! (v1.1)'],

@@ -795,7 +795,8 @@ export class Game {
 
   private syncLoop() {
     const engine = this.world.engine;
-    const want = !this.suspended && !document.hidden && !document.body.classList.contains('scene-covered');
+    // «home-on»: el puerto (menú principal) se ve con su propia imagen de fondo; la costa no hace falta.
+    const want = !this.suspended && !document.hidden && !document.body.classList.contains('scene-covered') && !document.body.classList.contains('home-on');
     if (want === this.loopOn) return;
     this.loopOn = want;
     if (want) {

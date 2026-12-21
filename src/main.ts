@@ -373,7 +373,7 @@ function watchFps() {
   let slow = 0;
   const tick = () => {
     const now = performance.now();
-    const covered = document.hidden || document.body.classList.contains('scene-covered') || !$('boatScreen').classList.contains('hidden');
+    const covered = document.hidden || document.body.classList.contains('scene-covered') || document.body.classList.contains('home-on') || !$('boatScreen').classList.contains('hidden');
     if (covered) {
       frames = 0;
       t0 = now;
@@ -486,14 +486,18 @@ setHomeMode(homeMode);
 
 // Pantallas opacas: mientras se ven, el puerto 3D no se dibuja (el lienzo conserva la última imagen).
 // (Mientras la entrada se despide, se deja pintar detrás para calentar la escena: «warming».)
+// El puerto (menú principal) tiene su propio fondo (imagen nocturna del barco): mientras se ve, la escena
+// de costa tampoco se dibuja (clase «home-on»; aparte de «scene-covered», que también pausa los vídeos de
+// las tarjetas del puerto).
 let warming = false;
 const covers = ['coastMap', 'spotPicker', 'loadScreen', 'setup', 'feat'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
 function updateCovered() {
   document.body.classList.toggle('scene-covered', covers.some((e) => !e.classList.contains('hidden') && !(warming && e.id === 'loadScreen')));
+  document.body.classList.toggle('home-on', !$('home').classList.contains('hidden'));
 }
 {
   const mo = new MutationObserver(updateCovered);
-  for (const e of covers) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
+  for (const e of [...covers, $('home')]) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
   updateCovered();
 }
 $('soonPop').addEventListener('click', (e) => {

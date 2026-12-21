@@ -100,6 +100,8 @@ export class BoatMode {
   private catches: { x: number; z: number }[] = [];
   private rng = new Rng(Date.now() % 100000);
   private night = false;
+  /** Temperatura del agua de la salida (°C), para la sonda. */
+  private waterC: number | null = null;
   private casts = 0;
   private bites = 0;
   /** Puntos de la salida en barco (dobletes y tripletes valen más). */
@@ -696,6 +698,7 @@ export class BoatMode {
     if (fv) {
       fv.lamp += ((L.on > 0 ? 1 : 0) - fv.lamp) * Math.min(1, dt * 1.5);
       fv.lampColor = this.lo.light.color;
+      fv.dusk = this.duskK();
       fv.pull = L.on > 0 && L.pulled.size ? L.progress(this.schools, p.x, p.z) : -1;
     }
     this.lampUi();
@@ -1425,7 +1428,9 @@ export class BoatMode {
     h.setWarp({ why: this.warpBlock(), room: warpRoom(this.clockMin), active: this.warpTo !== null });
     const depth = depthAt(p.x, p.z);
     const bottom = bottomAt(p.x, p.z);
-    h.readouts(depth, Math.abs(p.speed) * KN, BOTTOM_NAME[bottom]());
+    // Temperatura del agua: la de las condiciones del día (depende del mes); se calcula una vez por salida.
+    if (this.waterC === null) this.waterC = computeConditions(new Date()).waterTempC;
+    h.readouts(depth, Math.abs(p.speed) * KN, BOTTOM_NAME[bottom](), bottom, this.waterC);
     // Un ping más a menudo cuanto más rápido vas (la sonda "corre" con el barco).
     this.pingT -= dt;
     if (this.pingT <= 0) {

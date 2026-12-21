@@ -226,6 +226,18 @@
     </div>
 
     <div id="home" class="screen hidden">
+      <!-- Fondo del puerto: el barco de noche saliendo junto al faro (captura del propio juego). Las luces
+           del faro y del farol del barco laten con CSS; la escena 3D de costa no se dibuja detrás. -->
+      <div class="hb-bg" aria-hidden="true">
+        <div class="hb-bgimg">
+          <picture>
+            <source media="(orientation: landscape)" srcset="./home-bg-wide.jpg" width="1688" height="1120" />
+            <img src="./home-bg.jpg" alt="" width="1170" height="2532" decoding="async" />
+          </picture>
+          <i class="hb-glow hb-glow-lh"></i><i class="hb-glow hb-glow-boat"></i>
+        </div>
+        <i class="hb-glint"></i>
+      </div>
       <header class="hb-top">
         <button class="hb-profile" id="hbProfile" data-feat="profile" aria-label="Perfil" data-en-title="Profile">
           <span class="hb-ring" id="hbRing"><b id="hbRep">50</b></span>

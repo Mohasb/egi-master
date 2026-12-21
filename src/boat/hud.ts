@@ -137,6 +137,8 @@ export class BoatHud {
   private depthEl: HTMLElement;
   private speedEl: HTMLElement;
   private bottomEl: HTMLElement;
+  private tempEl: HTMLElement;
+  private bottomKey = '';
   private sonAlert: HTMLElement;
   private mini: HTMLButtonElement;
   private mapCv: HTMLCanvasElement;
@@ -261,10 +263,15 @@ export class BoatHud {
     fp.appendChild(this.fishView.el);
     const son = el('div', 'bm-sonar', panel);
     son.appendChild(this.sonar.el);
+    // Lecturas: en navegación, una fila encima de la sonda; fondeado y al curry, la cabecera de la columna de
+    // la sonda (profundidad grande, tipo de fondo con su color y temperatura del agua).
     const rd = el('div', 'bm-read', son);
+    const kr = el('span', 'bm-read-k', rd);
+    el('span', '', kr, tx('Fondo', 'Depth'));
+    this.tempEl = el('span', 'bm-read-t', kr, '');
     const d = el('span', 'bm-read-d', rd);
     this.depthEl = el('b', '', d, '0.0');
-    d.append(' m');
+    el('small', '', d, ' m');
     const v = el('span', 'bm-read-v', rd);
     this.speedEl = el('b', '', v, '0.0');
     v.append(tx(' nudos', ' kn'));
@@ -789,12 +796,19 @@ export class BoatHud {
     this.cueEl.textContent = k === 'let' ? tx('¡REFILA!', 'LET IT RUN!') : k === 'pull' ? tx('¡RECOGE!', 'PULL IN!') : k === 'hold' ? tx('Aguanta', 'Hold') : '';
   }
 
-  readouts(depth: number, knots: number, bottom: string) {
+  /** Lecturas de la sonda: profundidad del fondo, velocidad, tipo de fondo (con su color) y temperatura del agua. */
+  readouts(depth: number, knots: number, bottom: string, bottomKey = '', tempC: number | null = null) {
     const d = depth.toFixed(1);
     if (this.depthEl.textContent !== d) this.depthEl.textContent = d;
     const k = knots.toFixed(1);
     if (this.speedEl.textContent !== k) this.speedEl.textContent = k;
     if (this.bottomEl.textContent !== bottom) this.bottomEl.textContent = bottom;
+    if (bottomKey !== this.bottomKey) {
+      this.bottomKey = bottomKey;
+      this.bottomEl.className = 'bm-read-b' + (bottomKey ? ' bm-bt-' + bottomKey : '');
+    }
+    const t = tempC === null ? '' : `${Math.round(tempC)}°C`;
+    if (this.tempEl.textContent !== t) this.tempEl.textContent = t;
   }
 
   setHint(text: string | null) {
