@@ -397,6 +397,27 @@ html body.shake #catchPanel {
 .ck-class.c-legend { background: #b0122f; color: #ffe08a; font-size: 0.78rem; }
 .ck-class.c-trash { background: #5b4a2e; }
 .ck-artwrap.trash .ck-class { right: -24px; }
+/* Tesoros del fondo (barco): sello dorado, nota de la botella y el premio gordo del cofre. */
+.ck-class.c-relic { background: #8a5a10; color: #ffe08a; }
+.ck-artwrap.relic .ck-class { right: -22px; }
+.ck-note {
+  margin: 8px auto 0;
+  max-width: 300px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-style: italic;
+  font-size: 0.84rem;
+  color: #3a2508;
+  background: #f3e3b5;
+  border: 2px solid #b89a5a;
+  transform: rotate(-1.5deg);
+}
+.ck-jackpot {
+  color: #ffd24a;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 0 #05070d;
+}
 
 /* El Capitán opina (en la ficha). */
 .ck-say {

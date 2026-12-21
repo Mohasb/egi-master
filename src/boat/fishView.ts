@@ -2,6 +2,9 @@ import type { FishingSession } from '../sim/fishing';
 import type { BottomType } from '../sim/spot';
 import type { Squid } from '../sim/squid';
 import type { CurrySim } from './curry';
+import type { SpeciesId } from '../data/species';
+import type { TrashId } from '../data/economy';
+import { RELICS, type RelicId } from '../data/relics';
 
 /** Perfil del fondo a lo largo de la vista (x = metros desde el barco). */
 export interface Profile {
@@ -17,6 +20,8 @@ interface Frame {
   bob: number;
   /** Píxeles por metro (en vertical). */
   ppm: number;
+  /** Píxeles por metro (en horizontal). */
+  sc: number;
   X: (x: number) => number;
   Y: (y: number) => number;
 }
@@ -37,6 +42,33 @@ export function hash1(n: number): number {
 /** Largo (px CSS) con el que se dibuja un calamar según su peso: que el grande se note, sin tapar la escena. */
 export function squidLen(weightG: number): number {
   return 26 + Math.min(26, Math.max(0, weightG) / 16);
+}
+
+/**
+ * Largo (px CSS) con el que se dibuja cada especie: la sepiola es diminuta, las potas y los pulpos grandes,
+ * siempre con tope para no tapar la escena.
+ */
+export function creatureLen(sp: SpeciesId, weightG: number): number {
+  const w = Math.max(0, weightG);
+  switch (sp) {
+    case 'alloteuthis':
+      return squidLen(w) * 0.8;
+    case 'todarodes':
+      return 32 + Math.min(28, w / 45);
+    case 'illex':
+      return 26 + Math.min(20, w / 20);
+    case 'sepia':
+      return 28 + Math.min(26, w / 50);
+    case 'octopus':
+      return 32 + Math.min(30, w / 80);
+    case 'eledoneCirrhosa':
+    case 'eledoneMoschata':
+      return 26 + Math.min(18, w / 40);
+    case 'sepiola':
+      return 12 + Math.min(8, w * 0.5);
+    default:
+      return squidLen(w);
+  }
 }
 
 /** Nivel de excitación cuantizado (0..8) para la tabla de colores (sin crear colores por frame). */
@@ -86,6 +118,42 @@ const SPOTS = [
   [0.02, 0.035, 0.012],
   [-0.31, -0.07, 0.011],
 ] as const;
+
+/** Paleta de un bicho: [reposo, excitado] para lomo, flanco, vientre, brazos y manchas. */
+interface Pal {
+  top: [string, string];
+  mid: [string, string];
+  belly: [string, string];
+  arms: [string, string];
+  spot: [string, string];
+}
+/** Calamares: 0 = calamar, 1 = pota (rojiza), 2 = chipirón (más translúcido). */
+const SQ_PALS: readonly Pal[] = [
+  { top: SQ_TOP, mid: SQ_MID, belly: SQ_BELLY, arms: SQ_ARMS, spot: SQ_SPOT },
+  { top: ['#d98a6a', '#6e0f14'], mid: ['#efb08e', '#b8302a'], belly: ['#fbe1cf', '#e67a5a'], arms: ['#e09a7c', '#a8282a'], spot: ['#9a4030', '#3e060c'] },
+  { top: ['#efd6cc', '#a03a40'], mid: ['#fbeee6', '#e0605a'], belly: ['#fffaf6', '#f7b090'], arms: ['#f0d2c6', '#d0504a'], spot: ['#c48478', '#6a1820'] },
+];
+/** Sepia: parda con cebra oscura; excitada, casi negra (nubes que pasan). */
+const SE_PAL: Pal = { top: ['#a88d68', '#3a2416'], mid: ['#cfb892', '#6b4a32'], belly: ['#f1e6cf', '#b9997a'], arms: ['#c4ab84', '#5a3a26'], spot: ['#6e5438', '#120a05'] };
+const SE_FRINGE: [string, string] = ['#f2e8d2', '#c9a27a'];
+/** Pulpos: 0 = común (pardo rojizo moteado), 1 = blanco (anaranjado, punteado fino), 2 = almizclado (gris con manchas negras). */
+const OC_PALS: readonly Pal[] = [
+  { top: ['#94644c', '#7a0f12'], mid: ['#bf8a6c', '#c0302a'], belly: ['#e6c6b0', '#e88070'], arms: ['#b07c64', '#b02a26'], spot: ['#5e3a2a', '#4a0608'] },
+  { top: ['#c8784a', '#8a2010'], mid: ['#e6a274', '#d0482a'], belly: ['#f8e0c8', '#f09070'], arms: ['#dc9066', '#c03a22'], spot: ['#a04a26', '#5a1008'] },
+  { top: ['#77705f', '#4a2a22'], mid: ['#aaa28e', '#8a5a4a'], belly: ['#e6dfce', '#c8a898'], arms: ['#a39a86', '#7a4a3c'], spot: ['#2a231b', '#1a0c08'] },
+];
+/** Sepiola: rosada, con cromatóforos que se encienden. */
+const SO_PAL: Pal = { top: ['#e2a89a', '#b8442a'], mid: ['#f4cfc2', '#e8845a'], belly: ['#fff0e8', '#ffc0a0'], arms: ['#efc1b4', '#d86a4a'], spot: ['#9a3b33', '#5a1008'] };
+
+/** Manchas de los pulpos (x, y, r) sobre el manto y la cabeza, por tipo. */
+const OC_SPOTS: readonly (readonly (readonly [number, number, number])[])[] = [
+  [[-0.2, -0.2, 0.03], [-0.1, -0.24, 0.022], [-0.06, -0.12, 0.026], [-0.22, -0.1, 0.02], [0.02, -0.03, 0.018], [-0.14, -0.06, 0.016]],
+  [[-0.22, -0.2, 0.012], [-0.16, -0.25, 0.01], [-0.08, -0.2, 0.012], [-0.04, -0.13, 0.01], [-0.18, -0.12, 0.011], [-0.26, -0.13, 0.01], [-0.1, -0.08, 0.01], [0.04, -0.04, 0.01], [-0.02, -0.22, 0.009], [0.08, -0.01, 0.009]],
+  [[-0.2, -0.19, 0.04], [-0.08, -0.22, 0.03], [-0.05, -0.1, 0.034], [-0.22, -0.08, 0.026], [0.05, -0.03, 0.024]],
+];
+
+/** Basura y tesoros del fondo: tamaño (m) con el que se dibujan. */
+const TRASH_M: Record<TrashId, number> = { bota: 0.45, lata: 0.22, botella: 0.34, bolsa: 0.42, neumatico: 0.7 };
 
 const RIG_COLS: readonly (readonly [string, string])[] = [
   ['#ff8a2a', '#b0480c'],
@@ -149,9 +217,13 @@ export class FishView {
   private glowWarm!: CanvasGradient;
   private glowRed!: CanvasGradient;
   private glowCool!: CanvasGradient;
-  private sqGrad: CanvasGradient[] = [];
-  private sqArms: string[] = [];
-  private sqSpot: string[] = [];
+  /** Calamares por paleta (SQ_PALS): degradado, brazos y manchas por nivel de excitación. */
+  private sqPal: { g: CanvasGradient[]; arms: string[]; spot: string[] }[] = [];
+  private sePal!: { g: CanvasGradient[]; arms: string[]; spot: string[] };
+  private seFringe: string[] = [];
+  private ocPal: { g: CanvasGradient[]; arms: string[]; spot: string[] }[] = [];
+  private soPal!: { g: CanvasGradient[]; arms: string[]; spot: string[] };
+  private chestGlow!: CanvasGradient;
   private fontTag = '';
   private fontScale = '';
   private tagVal = NaN;
@@ -170,17 +242,26 @@ export class FishView {
     for (let i = 0; i < N_PUFF; i++) this.puffs[i * 4 + 2] = 99;
     for (let i = 0; i < N_BUB; i++) this.bubs[i * 4 + 2] = 99;
     const ctx = this.ctx;
-    // Degradados en espacio unidad (se escalan con la transformación al pintar).
-    for (let l = 0; l <= 8; l++) {
-      const k = l / 8;
-      const g = ctx.createLinearGradient(0, -0.12, 0, 0.12);
-      g.addColorStop(0, mixHex(SQ_TOP[0], SQ_TOP[1], k));
-      g.addColorStop(0.45, mixHex(SQ_MID[0], SQ_MID[1], k));
-      g.addColorStop(1, mixHex(SQ_BELLY[0], SQ_BELLY[1], k));
-      this.sqGrad.push(g);
-      this.sqArms.push(mixHex(SQ_ARMS[0], SQ_ARMS[1], k));
-      this.sqSpot.push(mixHex(SQ_SPOT[0], SQ_SPOT[1], k));
-    }
+    // Degradados en espacio unidad (se escalan con la transformación al pintar), 9 niveles de excitación.
+    const pal = (p: Pal, y0: number, y1: number) => {
+      const o = { g: [] as CanvasGradient[], arms: [] as string[], spot: [] as string[] };
+      for (let l = 0; l <= 8; l++) {
+        const k = l / 8;
+        const g = ctx.createLinearGradient(0, y0, 0, y1);
+        g.addColorStop(0, mixHex(p.top[0], p.top[1], k));
+        g.addColorStop(0.45, mixHex(p.mid[0], p.mid[1], k));
+        g.addColorStop(1, mixHex(p.belly[0], p.belly[1], k));
+        o.g.push(g);
+        o.arms.push(mixHex(p.arms[0], p.arms[1], k));
+        o.spot.push(mixHex(p.spot[0], p.spot[1], k));
+      }
+      return o;
+    };
+    for (const p of SQ_PALS) this.sqPal.push(pal(p, -0.12, 0.12));
+    this.sePal = pal(SE_PAL, -0.17, 0.15);
+    for (let l = 0; l <= 8; l++) this.seFringe.push(mixHex(SE_FRINGE[0], SE_FRINGE[1], l / 8));
+    for (const p of OC_PALS) this.ocPal.push(pal(p, -0.3, 0.08));
+    this.soPal = pal(SO_PAL, -0.2, 0.2);
     const glow = (r: number, g: number, b: number, a: number) => {
       const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
       gr.addColorStop(0, `rgba(${r},${g},${b},${a})`);
@@ -191,6 +272,7 @@ export class FishView {
     this.glowWarm = glow(255, 236, 180, 0.9);
     this.glowRed = glow(255, 110, 70, 0.75);
     this.glowCool = glow(150, 235, 255, 0.6);
+    this.chestGlow = glow(255, 205, 90, 0.7);
   }
 
   // ---------------------------------------------------------------- cachés
@@ -490,7 +572,7 @@ export class FishView {
     ctx.textBaseline = 'alphabetic';
 
     this.hull(hx, surf + bob, dpr, night, L);
-    return { W, H, dpr, surf, bob, ppm, X, Y };
+    return { W, H, dpr, surf, bob, ppm, sc, X, Y };
   }
 
   /** Mancha de luz redonda (degradado unidad escalado). */
@@ -869,11 +951,14 @@ export class FishView {
   /**
    * Calamar visto de lado. (qx, qy) = centro; `ang` = hacia dónde apuntan los brazos; `len` en px.
    * mode: 0 nadando, 1 atacando (tentáculos lanzados), 2 clavado (brazos agarrados).
+   * pal: 0 calamar, 1 pota, 2 chipirón. fin: 0 rombo largo (calamar), 1 cola larga y fina (chipirón),
+   * 2 flecha corta y ancha en la punta (potas).
    */
-  private squid(qx: number, qy: number, len: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number) {
+  private squid(qx: number, qy: number, len: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number, pal = 0, fin: 0 | 1 | 2 = 0) {
     const ctx = this.ctx;
     const t = this.t;
     const lv = exciteLevel(excite);
+    const P = this.sqPal[pal];
     ctx.save();
     ctx.translate(qx, qy);
     if (Math.cos(ang) < 0) {
@@ -895,7 +980,7 @@ export class FishView {
     }
     ctx.globalAlpha = alpha;
     // Brazos y tentáculos (por detrás de la cabeza).
-    ctx.strokeStyle = this.sqArms[lv];
+    ctx.strokeStyle = P.arms[lv];
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(0.026, 1.4 * dpr * u);
     ctx.beginPath();
@@ -916,39 +1001,52 @@ export class FishView {
       ctx.quadraticCurveTo(0.38, k * 0.03 + w, reach, k * (mode === 1 ? 0.06 : 0.025) + w);
     }
     ctx.stroke();
-    ctx.fillStyle = this.sqArms[lv];
+    ctx.fillStyle = P.arms[lv];
     for (let k = -1; k <= 1; k += 2) {
       const w = mode === 1 ? 0 : Math.sin(t * 4 + k + ph) * 0.03;
       ctx.beginPath();
       ctx.ellipse(reach, k * (mode === 1 ? 0.06 : 0.025) + w, 0.035, 0.016, 0, 0, TAU);
       ctx.fill();
     }
-    // Aletas (rombo) en la cola, aleteando.
-    const fl = 1 + 0.22 * Math.sin(t * 7 + ph);
-    ctx.fillStyle = this.sqGrad[lv];
+    // Aletas en la cola, aleteando: rombo largo (calamar), cola fina (chipirón) o flecha corta (potas).
+    const fl = 1 + 0.22 * Math.sin(t * (fin === 2 ? 9 : 7) + ph);
+    const tail = fin === 1 ? -0.62 : -0.5;
+    ctx.fillStyle = P.g[lv];
     ctx.strokeStyle = 'rgba(30,8,16,0.55)';
     ctx.lineWidth = Math.max(0.016, 1 * dpr * u);
     ctx.beginPath();
-    ctx.moveTo(-0.52, 0);
-    ctx.lineTo(-0.36, -0.16 * fl);
-    ctx.lineTo(-0.2, 0);
-    ctx.lineTo(-0.36, 0.16 * fl);
+    if (fin === 2) {
+      ctx.moveTo(-0.53, 0);
+      ctx.lineTo(-0.42, -0.2 * fl);
+      ctx.lineTo(-0.33, 0);
+      ctx.lineTo(-0.42, 0.2 * fl);
+    } else if (fin === 1) {
+      ctx.moveTo(-0.64, 0);
+      ctx.lineTo(-0.5, -0.1 * fl);
+      ctx.lineTo(-0.3, 0);
+      ctx.lineTo(-0.5, 0.1 * fl);
+    } else {
+      ctx.moveTo(-0.52, 0);
+      ctx.lineTo(-0.36, -0.16 * fl);
+      ctx.lineTo(-0.2, 0);
+      ctx.lineTo(-0.36, 0.16 * fl);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Manto (respira al nadar).
-    const p = 1 + 0.07 * Math.sin(t * 5 + ph);
+    // Manto (respira al nadar); el de las potas, más grueso y musculoso.
+    const p = (1 + 0.07 * Math.sin(t * 5 + ph)) * (fin === 2 ? 1.12 : 1);
     ctx.beginPath();
-    ctx.moveTo(-0.5, 0);
-    ctx.bezierCurveTo(-0.42, -0.1 * p, -0.14, -0.118 * p, 0.1, -0.095 * p);
+    ctx.moveTo(tail, 0);
+    ctx.bezierCurveTo(tail + 0.08, -0.1 * p, -0.14, -0.118 * p, 0.1, -0.095 * p);
     ctx.quadraticCurveTo(0.135, 0, 0.1, 0.095 * p);
-    ctx.bezierCurveTo(-0.14, 0.118 * p, -0.42, 0.1 * p, -0.5, 0);
+    ctx.bezierCurveTo(-0.14, 0.118 * p, tail + 0.08, 0.1 * p, tail, 0);
     ctx.closePath();
     ctx.fill();
     ctx.lineWidth = Math.max(0.02, 1.3 * dpr * u);
     ctx.stroke();
     // Cromatóforos: con la excitación parpadean.
-    ctx.fillStyle = this.sqSpot[lv];
+    ctx.fillStyle = P.spot[lv];
     const fk = excite > 0.5 ? 0.6 + 0.4 * Math.sin(t * 14 + ph) : 0.7;
     ctx.globalAlpha = alpha * fk;
     ctx.beginPath();
@@ -967,7 +1065,7 @@ export class FishView {
     ctx.quadraticCurveTo(-0.12, -0.09 * p, 0.05, -0.07 * p);
     ctx.stroke();
     // Cabeza y ojo.
-    ctx.fillStyle = this.sqGrad[lv];
+    ctx.fillStyle = P.g[lv];
     ctx.beginPath();
     ctx.ellipse(0.155, 0, 0.07, 0.072, 0, 0, TAU);
     ctx.fill();
@@ -994,10 +1092,860 @@ export class FishView {
    * Calamar clavado: SIEMPRE por los brazos. Cuelga de la corona de la jibionera (jx, jy) con los brazos
    * agarrados y el manto colgando hacia abajo (con un poco de vaivén).
    */
-  private hookedSquid(jx: number, jy: number, weightG: number, excite: number, dpr: number, lean = 0, ph = 0, scale = 1) {
-    const len = squidLen(weightG) * dpr * scale;
+  private hookedSquid(jx: number, jy: number, weightG: number, excite: number, dpr: number, lean = 0, ph = 0, scale = 1, sp: SpeciesId = 'loligo') {
+    const len = creatureLen(sp, weightG) * dpr * scale;
     const ang = -Math.PI / 2 + lean + Math.sin(this.t * 2.3 + weightG) * 0.14;
-    this.squid(jx - Math.cos(ang) * len * 0.44, jy - Math.sin(ang) * len * 0.44, len, ang, excite, 1, 2, ph, dpr);
+    if (sp === 'octopus' || sp === 'eledoneCirrhosa' || sp === 'eledoneMoschata') {
+      // El pulpo cuelga abrazado a la jibionera: brazos hacia arriba y el manto colgando.
+      this.octopus(sp === 'octopus' ? 0 : sp === 'eledoneCirrhosa' ? 1 : 2, jx + Math.sin(lean) * len * 0.3, jy + len * 0.42, len, 1, 0, excite, 1, 2, ph, dpr);
+      return;
+    }
+    const off = sp === 'sepia' ? 0.5 : sp === 'sepiola' ? 0.36 : 0.44;
+    this.creature(sp, jx - Math.cos(ang) * len * off, jy - Math.sin(ang) * len * off, len, ang, excite, 1, 2, ph, dpr);
+  }
+
+  /** Dibuja cualquier especie en (x, y). ang = hacia dónde mira (los pulpos solo usan el lado). */
+  private creature(sp: SpeciesId, x: number, y: number, len: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number) {
+    switch (sp) {
+      case 'sepia':
+        return this.sepia(x, y, len, ang, excite, alpha, mode, ph, dpr);
+      case 'sepiola':
+        return this.sepiola(x, y, len, ang, excite, alpha, mode, ph, dpr);
+      case 'octopus':
+      case 'eledoneCirrhosa':
+      case 'eledoneMoschata':
+        return this.octopus(sp === 'octopus' ? 0 : sp === 'eledoneCirrhosa' ? 1 : 2, x, y, len, Math.cos(ang) >= 0 ? 1 : -1, ang, excite, alpha, mode, ph, dpr);
+      case 'todarodes':
+      case 'illex':
+        return this.squid(x, y, len, ang, excite, alpha, mode, ph, dpr, 1, 2);
+      case 'alloteuthis':
+        return this.squid(x, y, len, ang, excite, alpha, mode, ph, dpr, 2, 1);
+      default:
+        return this.squid(x, y, len, ang, excite, alpha, mode, ph, dpr);
+    }
+  }
+
+  /** Brillo rojo al excitarse o atacar (en espacio unidad, ya transformado). */
+  private exciteGlow(excite: number, alpha: number, mode: number, ph: number, sx: number, sy: number) {
+    if (excite <= 0.55 && mode !== 1) return;
+    const ctx = this.ctx;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * Math.min(1, (excite - 0.4) * 1.6 + (mode === 1 ? 0.5 : 0)) * (0.75 + 0.25 * Math.sin(this.t * 9 + ph));
+    ctx.save();
+    ctx.scale(sx, sy);
+    ctx.fillStyle = this.glowRed;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /**
+   * Sepia de perfil: cuerpo ancho y ovalado, la aleta ondulante por todo el borde, cebra en el lomo, ojo en «W»
+   * y ocho brazos cortos (los tentáculos solo salen disparados al atacar). Excitada se oscurece y le pasan nubes.
+   */
+  private sepia(qx: number, qy: number, len: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number) {
+    const ctx = this.ctx;
+    const t = this.t;
+    const lv = exciteLevel(excite);
+    const P = this.sePal;
+    ctx.save();
+    ctx.translate(qx, qy);
+    if (Math.cos(ang) < 0) {
+      ctx.scale(-1, 1);
+      ctx.rotate(Math.PI - ang);
+    } else ctx.rotate(ang);
+    ctx.scale(len, len);
+    const u = 1 / len;
+    this.exciteGlow(excite, alpha, mode, ph, 0.7, 0.45);
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    // Tentáculos (solo al atacar: salen disparados) y brazos.
+    if (mode === 1) {
+      ctx.strokeStyle = P.arms[lv];
+      ctx.lineWidth = Math.max(0.016, 1 * dpr * u);
+      ctx.beginPath();
+      ctx.moveTo(0.36, 0.01);
+      ctx.quadraticCurveTo(0.6, 0.04, 0.82, 0.03);
+      ctx.moveTo(0.36, 0.03);
+      ctx.quadraticCurveTo(0.6, 0.08, 0.82, 0.08);
+      ctx.stroke();
+      ctx.fillStyle = P.arms[lv];
+      ctx.beginPath();
+      ctx.ellipse(0.84, 0.055, 0.045, 0.03, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = P.arms[lv];
+    ctx.lineWidth = Math.max(0.03, 1.6 * dpr * u);
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const s = (k - 1.5) * 0.022;
+      const w = Math.sin(t * 4 + k * 1.4 + ph) * (mode === 2 ? 0.012 : 0.02);
+      ctx.moveTo(0.33, 0.02 + s * 0.6);
+      ctx.quadraticCurveTo(0.42, 0.02 + s * 1.2 + w * 0.5, 0.5 - Math.abs(s) * 1.5, 0.025 + s * 1.8 + w);
+    }
+    ctx.stroke();
+    // Aleta: una cinta fina por todo el borde del cuerpo que ondula (la onda viaja hacia la cola).
+    const cx = -0.08;
+    const rx = 0.36;
+    const ry = 0.15;
+    const br = 1 + 0.04 * Math.sin(t * 3 + ph);
+    ctx.fillStyle = this.seFringe[lv];
+    ctx.globalAlpha = alpha * 0.75;
+    ctx.beginPath();
+    const N = 26;
+    for (let i = 0; i <= N; i++) {
+      const th = -2.5 + (5 * i) / N;
+      const off = 0.034 + 0.016 * Math.sin(th * 7 - t * 10 + ph);
+      const x = cx - Math.cos(th) * (rx + off);
+      const y = Math.sin(th) * (ry * br + off);
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    for (let i = N; i >= 0; i--) {
+      const th = -2.5 + (5 * i) / N;
+      ctx.lineTo(cx - Math.cos(th) * rx * 0.97, Math.sin(th) * ry * br * 0.9);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    // Cuerpo.
+    ctx.fillStyle = P.g[lv];
+    ctx.strokeStyle = 'rgba(30,16,8,0.6)';
+    ctx.lineWidth = Math.max(0.02, 1.3 * dpr * u);
+    ctx.beginPath();
+    ctx.ellipse(cx, 0, rx, ry * br, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // Cebra del lomo y nubes que pasan al excitarse (recortado al cuerpo).
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = P.spot[lv];
+    ctx.lineWidth = 0.028;
+    ctx.globalAlpha = alpha * (0.35 + 0.5 * excite);
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const x = -0.4 + k * 0.075;
+      ctx.moveTo(x, -0.17);
+      ctx.quadraticCurveTo(x + 0.03, -0.09, x - 0.005, -0.02);
+    }
+    ctx.stroke();
+    if (excite > 0.45) {
+      const cxp = -0.5 + ((t * 0.9 + ph * 0.3) % 1) * 0.9;
+      ctx.globalAlpha = alpha * (excite - 0.4) * 0.9;
+      ctx.fillStyle = P.spot[lv];
+      ctx.beginPath();
+      ctx.ellipse(cxp, -0.02, 0.07, 0.2, 0.25, 0, TAU);
+      ctx.fill();
+    }
+    // Lunares claros y brillo.
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.fillStyle = '#fff4dc';
+    ctx.beginPath();
+    ctx.arc(-0.3, -0.05, 0.014, 0, TAU);
+    ctx.moveTo(-0.1, -0.06);
+    ctx.arc(-0.12, -0.06, 0.012, 0, TAU);
+    ctx.moveTo(0.08, -0.05);
+    ctx.arc(0.06, -0.05, 0.012, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = alpha;
+    // Cabeza y ojo con la pupila en «W».
+    ctx.fillStyle = P.g[lv];
+    ctx.beginPath();
+    ctx.ellipse(0.29, 0.015, 0.085, 0.08, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f4efdf';
+    ctx.beginPath();
+    ctx.arc(0.29, -0.005, 0.045, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#0a0a10';
+    ctx.lineWidth = Math.max(0.014, 1.1 * dpr * u);
+    ctx.beginPath();
+    ctx.moveTo(0.262, -0.012);
+    ctx.lineTo(0.276, 0.006);
+    ctx.lineTo(0.29, -0.006);
+    ctx.lineTo(0.304, 0.006);
+    ctx.lineTo(0.318, -0.012);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.restore();
+  }
+
+  /**
+   * Pulpo de perfil, sobre el fondo: manto redondo hacia atrás, ojos arriba y ocho brazos que ondulan y se
+   * enroscan en la punta. Cambia de color (camuflaje en calma, rojo intenso excitado). kind: 0 común,
+   * 1 blanco (punteado fino y «cuerno» sobre el ojo), 2 almizclado (gris con manchas negras).
+   * mode 1: lanza los brazos hacia `ang`; mode 2: colgado del aparejo (brazos hacia arriba).
+   */
+  private octopus(kind: 0 | 1 | 2, qx: number, qy: number, len: number, face: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number) {
+    const ctx = this.ctx;
+    const t = this.t;
+    // En calma va cambiando de tono poco a poco (camuflaje); excitado, rojo.
+    const lv = exciteLevel(Math.min(1, excite + (excite < 0.5 ? 0.12 * (1 + Math.sin(t * 0.8 + ph)) : 0)));
+    const P = this.ocPal[kind];
+    ctx.save();
+    ctx.translate(qx, qy);
+    ctx.scale(len * face, len);
+    const u = 1 / len;
+    this.exciteGlow(excite, alpha, mode, ph, 0.55, 0.45);
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = P.arms[lv];
+    const hang = mode === 2;
+    // Ángulo local hacia el objetivo (ya con el espejo aplicado).
+    const ra = face > 0 ? ang : Math.PI - ang;
+    // Brazos: curvas en «S» gruesas en la base y finas en la punta (tres trazos de la misma curva, cada uno
+    // más corto y más grueso), con la punta enroscada. Primero los del lado de atrás, más oscuros.
+    for (let side = 0; side < 2; side++) {
+      for (let pass = 0; pass < 3; pass++) {
+        const tk = pass === 0 ? 1 : pass === 1 ? 0.62 : 0.32;
+        ctx.lineWidth = pass === 0 ? Math.max(0.03, 1.4 * dpr * u) : pass === 1 ? Math.max(0.055, 2.6 * dpr * u) : Math.max(0.085, 3.8 * dpr * u);
+        ctx.strokeStyle = P.arms[side === 0 ? Math.min(8, lv + 3) : lv];
+        ctx.globalAlpha = alpha * (side === 0 ? 0.85 : 1);
+        ctx.beginPath();
+        for (let i = side; i < 8; i += 2) {
+          const s = i < 4 ? 1 : -1;
+          const k = i & 3;
+          const w = Math.sin(t * (hang ? 3.4 : 2.2) + i * 1.3 + ph);
+          let x0: number;
+          let y0: number;
+          let c1x: number;
+          let c1y: number;
+          let c2x: number;
+          let c2y: number;
+          let ex: number;
+          let ey: number;
+          let curl = true;
+          if (hang) {
+            // Cinco abrazan la jibionera (arriba) y tres se retuercen sueltos.
+            const free = i === 3 || i === 6 || i === 7;
+            x0 = s * 0.03 * (k + 1) * 0.6;
+            y0 = -0.02;
+            if (free) {
+              c1x = s * 0.12;
+              c1y = 0.02;
+              c2x = s * (0.26 + 0.04 * w);
+              c2y = -0.04 + 0.08 * w;
+              ex = s * (0.3 + 0.05 * w);
+              ey = 0.1 + 0.1 * w;
+            } else {
+              c1x = s * (0.1 + 0.03 * k) + 0.03 * w;
+              c1y = -0.14;
+              c2x = s * (0.02 + 0.02 * k) - 0.03 * w;
+              c2y = -0.3;
+              ex = s * 0.015 * k;
+              ey = -0.44 + 0.015 * w;
+              curl = false;
+            }
+          } else {
+            x0 = s * 0.025 * k;
+            y0 = 0.04;
+            c1x = s * (0.03 + 0.04 * k);
+            c1y = 0.22;
+            c2x = s * (0.14 + 0.08 * k) + w * 0.03;
+            c2y = 0.14 + 0.03 * w;
+            ex = s * (0.24 + 0.1 * k) + w * 0.035;
+            ey = 0.18 - 0.012 * k;
+            if (mode === 1 && s > 0 && k < 2) {
+              // Al atacar, dos brazos se lanzan a por la jibionera.
+              const rr = 0.58 - 0.08 * k;
+              ex = Math.cos(ra) * rr;
+              ey = Math.sin(ra) * rr;
+              c1x = ex * 0.25;
+              c1y = ey * 0.25 + 0.1;
+              c2x = ex * 0.7;
+              c2y = ey * 0.7 + 0.05;
+            }
+          }
+          ctx.moveTo(x0, y0);
+          if (tk >= 1) {
+            ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+            if (curl) ctx.quadraticCurveTo(ex + s * 0.06, ey - 0.005, ex + s * 0.045, ey - 0.055);
+          } else {
+            // Tramo inicial de la curva (de Casteljau a tk).
+            const ax = x0 + (c1x - x0) * tk;
+            const ay = y0 + (c1y - y0) * tk;
+            const bx = c1x + (c2x - c1x) * tk;
+            const by = c1y + (c2y - c1y) * tk;
+            const cx2 = c2x + (ex - c2x) * tk;
+            const cy2 = c2y + (ey - c2y) * tk;
+            const dx = ax + (bx - ax) * tk;
+            const dy = ay + (by - ay) * tk;
+            const fx = bx + (cx2 - bx) * tk;
+            const fy = by + (cy2 - by) * tk;
+            ctx.bezierCurveTo(ax, ay, dx, dy, dx + (fx - dx) * tk, dy + (fy - dy) * tk);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = alpha;
+    // Ventosas: puntitos claros bajo los brazos de delante.
+    if (!hang) {
+      ctx.fillStyle = 'rgba(255,240,228,0.8)';
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const x = 0.07 + i * 0.055;
+        const y = 0.2 - i * 0.004;
+        ctx.moveTo(x + 0.011, y);
+        ctx.arc(x, y, 0.011, 0, TAU);
+        ctx.moveTo(-x + 0.011, y);
+        ctx.arc(-x, y, 0.011, 0, TAU);
+      }
+      ctx.fill();
+    }
+    // Manto grande y blando (hacia atrás y arriba), cuello y cabeza con los ojos: una sola silueta
+    // (trazo y luego relleno, sin líneas por dentro).
+    const br = 1 + 0.05 * Math.sin(t * 2.2 + ph);
+    const mx = hang ? 0 : -0.16;
+    const my = hang ? 0.22 : -0.19;
+    const mrx = (hang ? 0.14 : 0.21) * br;
+    const mry = (hang ? 0.2 : 0.15) * br;
+    const mrot = hang ? Math.sin(t * 1.8 + ph) * 0.15 : -0.6;
+    ctx.beginPath();
+    ctx.ellipse(mx, my, mrx, mry, mrot, 0, TAU);
+    ctx.moveTo(0.12, 0);
+    ctx.ellipse(0.02, 0, 0.1, 0.08, 0, 0, TAU);
+    ctx.moveTo(hang ? 0.1 : 0.06, hang ? 0.08 : -0.08);
+    ctx.ellipse(hang ? 0 : -0.04, hang ? 0.08 : -0.08, 0.1, 0.08, 0, 0, TAU);
+    ctx.strokeStyle = 'rgba(30,8,16,0.6)';
+    ctx.lineWidth = Math.max(0.04, 2.6 * dpr * u);
+    ctx.stroke();
+    ctx.fillStyle = P.g[lv];
+    ctx.fill();
+    // Manchas (según la especie).
+    const SP = OC_SPOTS[kind];
+    ctx.fillStyle = P.spot[lv];
+    ctx.globalAlpha = alpha * (kind === 2 ? 0.85 : 0.6);
+    ctx.beginPath();
+    for (let i = 0; i < SP.length; i++) {
+      const s = SP[i];
+      const sx = hang ? s[0] * 0.6 + 0.04 : s[0];
+      const sy = hang ? -s[1] * 0.9 + 0.02 : s[1];
+      ctx.moveTo(sx + s[2], sy);
+      ctx.arc(sx, sy, s[2], 0, TAU);
+    }
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    // Brillo del manto.
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = Math.max(0.014, 0.9 * dpr * u);
+    ctx.beginPath();
+    if (hang) ctx.ellipse(mx - 0.04, my, mrx * 0.6, mry * 0.7, 0, Math.PI * 1.1, Math.PI * 1.5);
+    else ctx.ellipse(mx, my, mrx * 0.75, mry * 0.7, mrot, Math.PI * 1.05, Math.PI * 1.55);
+    ctx.stroke();
+    // Ojo con pupila de barra (y el «cuerno» del pulpo blanco).
+    const ex0 = 0.07;
+    const ey0 = -0.065;
+    if (kind === 1) {
+      ctx.fillStyle = P.g[lv];
+      ctx.beginPath();
+      ctx.moveTo(ex0 - 0.025, ey0 - 0.02);
+      ctx.lineTo(ex0 + 0.005, ey0 - 0.075);
+      ctx.lineTo(ex0 + 0.03, ey0 - 0.02);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f6f0dc';
+    ctx.beginPath();
+    ctx.ellipse(ex0, ey0, 0.046, 0.038, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30,8,16,0.6)';
+    ctx.lineWidth = Math.max(0.012, 0.9 * dpr * u);
+    ctx.stroke();
+    ctx.fillStyle = '#0a0a10';
+    ctx.fillRect(ex0 - 0.032, ey0 - 0.009, 0.064, 0.018);
+    // Sifón.
+    if (!hang) {
+      ctx.fillStyle = P.g[lv];
+      ctx.beginPath();
+      ctx.ellipse(-0.08, 0.05, 0.035, 0.018, 0.5, 0, TAU);
+      ctx.fill();
+    }
+    ctx.lineCap = 'butt';
+    ctx.restore();
+  }
+
+  /** Sepiola (canana): diminuta y redondita, con dos aletas como orejas y un ojo enorme. */
+  private sepiola(qx: number, qy: number, len: number, ang: number, excite: number, alpha: number, mode: 0 | 1 | 2, ph: number, dpr: number) {
+    const ctx = this.ctx;
+    const t = this.t;
+    const lv = exciteLevel(excite);
+    const P = this.soPal;
+    ctx.save();
+    ctx.translate(qx, qy);
+    if (Math.cos(ang) < 0) {
+      ctx.scale(-1, 1);
+      ctx.rotate(Math.PI - ang);
+    } else ctx.rotate(ang);
+    ctx.scale(len, len);
+    const u = 1 / len;
+    this.exciteGlow(excite, alpha, mode, ph, 0.7, 0.6);
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = P.arms[lv];
+    ctx.lineWidth = Math.max(0.05, 1.3 * dpr * u);
+    ctx.beginPath();
+    for (let k = -1; k <= 1; k++) {
+      const w = Math.sin(t * 5 + k + ph) * 0.03;
+      ctx.moveTo(0.2, k * 0.04);
+      ctx.quadraticCurveTo(0.32, k * 0.06 + w, mode === 1 ? 0.6 : 0.42, k * 0.08 + w);
+    }
+    ctx.stroke();
+    // Aletas redondas que baten (orejitas).
+    const fl = 0.75 + 0.25 * Math.sin(t * 11 + ph);
+    ctx.fillStyle = P.g[lv];
+    ctx.strokeStyle = 'rgba(30,8,16,0.5)';
+    ctx.lineWidth = Math.max(0.03, 1 * dpr * u);
+    ctx.beginPath();
+    ctx.ellipse(-0.08, -0.2 * fl, 0.11, 0.08 * fl, 0, 0, TAU);
+    ctx.moveTo(0.03, 0.2 * fl);
+    ctx.ellipse(-0.08, 0.2 * fl, 0.11, 0.08 * fl, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(-0.06, 0, 0.24, 0.19, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = P.spot[lv];
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.beginPath();
+    ctx.arc(-0.14, -0.06, 0.03, 0, TAU);
+    ctx.moveTo(0.0, -0.1);
+    ctx.arc(-0.03, -0.1, 0.025, 0, TAU);
+    ctx.moveTo(-0.17, 0.06);
+    ctx.arc(-0.2, 0.06, 0.025, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#eaf6ff';
+    ctx.beginPath();
+    ctx.arc(0.12, -0.02, 0.09, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#0a1220';
+    ctx.beginPath();
+    ctx.arc(0.135, -0.015, 0.058, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0.115, -0.04, 0.022, 0, TAU);
+    ctx.fill();
+    ctx.lineCap = 'butt';
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------- tesoros y basura del fondo
+
+  /**
+   * Una pieza del fondo en espacio unidad (1 = su ancho), apoyada en (0, 0) y hacia arriba (y negativa).
+   * Contorno de tinta como el resto de la escena.
+   */
+  private lootShape(trash: TrashId | undefined, relic: RelicId | undefined, lw: number) {
+    const ctx = this.ctx;
+    const t = this.t;
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
+    const fs = (fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.stroke();
+    };
+    const id = relic ?? trash;
+    switch (id) {
+      case 'bota':
+        ctx.beginPath();
+        ctx.moveTo(-0.24, -0.78);
+        ctx.lineTo(0.06, -0.78);
+        ctx.lineTo(0.06, -0.3);
+        ctx.quadraticCurveTo(0.08, -0.2, 0.3, -0.17);
+        ctx.quadraticCurveTo(0.46, -0.14, 0.46, -0.04);
+        ctx.lineTo(0.46, 0);
+        ctx.lineTo(-0.24, 0);
+        ctx.closePath();
+        fs('#3f8452');
+        ctx.fillStyle = '#1d2b20';
+        ctx.fillRect(-0.25, -0.07, 0.72, 0.07);
+        ctx.fillStyle = '#7cc08a';
+        ctx.fillRect(-0.2, -0.72, 0.22, 0.05);
+        ctx.fillRect(-0.2, -0.6, 0.05, 0.5);
+        return;
+      case 'lata':
+        ctx.beginPath();
+        ctx.roundRect(-0.45, -0.42, 0.9, 0.42, 0.06);
+        fs('#c8402f');
+        ctx.fillStyle = '#d8dde0';
+        ctx.fillRect(-0.45, -0.42, 0.08, 0.42);
+        ctx.fillRect(0.37, -0.42, 0.08, 0.42);
+        ctx.fillStyle = '#f3e3c8';
+        ctx.fillRect(-0.28, -0.28, 0.5, 0.08);
+        return;
+      case 'botella':
+        ctx.beginPath();
+        ctx.roundRect(-0.45, -0.3, 0.62, 0.3, 0.1);
+        ctx.roundRect(0.15, -0.23, 0.22, 0.16, 0.04);
+        ctx.globalAlpha = 0.85;
+        fs('#bfe3ec');
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.roundRect(0.36, -0.25, 0.09, 0.2, 0.02);
+        fs('#2f7de1');
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.fillRect(-0.38, -0.26, 0.4, 0.04);
+        return;
+      case 'bolsa': {
+        const w = Math.sin(t * 1.4) * 0.05;
+        ctx.beginPath();
+        ctx.moveTo(-0.42, 0);
+        ctx.bezierCurveTo(-0.5, -0.3, -0.3 + w, -0.6, -0.18 + w, -0.66);
+        ctx.quadraticCurveTo(-0.22 + w, -0.8, -0.1 + w, -0.8);
+        ctx.quadraticCurveTo(0 + w, -0.78, -0.04 + w, -0.62);
+        ctx.quadraticCurveTo(0.08 + w, -0.6, 0.14 + w, -0.66);
+        ctx.quadraticCurveTo(0.2 + w, -0.82, 0.3 + w, -0.76);
+        ctx.bezierCurveTo(0.4 + w, -0.6, 0.5, -0.3, 0.42, 0);
+        ctx.closePath();
+        ctx.globalAlpha = 0.85;
+        fs('#eef2f4');
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = 'rgba(120,150,170,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(-0.25, -0.3);
+        ctx.quadraticCurveTo(0, -0.22, 0.25, -0.32);
+        ctx.stroke();
+        return;
+      }
+      case 'neumatico':
+        ctx.beginPath();
+        ctx.arc(0, -0.4, 0.42, 0, TAU);
+        fs('#2a2a2e');
+        ctx.beginPath();
+        ctx.arc(0, -0.4, 0.19, 0, TAU);
+        fs('#123147');
+        ctx.strokeStyle = '#45454b';
+        ctx.setLineDash([0.06, 0.06]);
+        ctx.beginPath();
+        ctx.arc(0, -0.4, 0.31, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        return;
+      case 'cofre':
+        ctx.beginPath();
+        ctx.moveTo(-0.5, -0.4);
+        ctx.lineTo(-0.5, -0.5);
+        ctx.quadraticCurveTo(0, -0.86, 0.5, -0.5);
+        ctx.lineTo(0.5, -0.4);
+        ctx.closePath();
+        fs('#6b3f1c');
+        ctx.beginPath();
+        ctx.roundRect(-0.5, -0.42, 1, 0.42, 0.04);
+        fs('#7a4a22');
+        ctx.strokeStyle = '#4e2c12';
+        ctx.lineWidth = lw * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-0.5, -0.28);
+        ctx.lineTo(0.5, -0.28);
+        ctx.moveTo(-0.5, -0.14);
+        ctx.lineTo(0.5, -0.14);
+        ctx.stroke();
+        ctx.fillStyle = '#3a3a40';
+        ctx.fillRect(-0.42, -0.72, 0.08, 0.72);
+        ctx.fillRect(0.34, -0.72, 0.08, 0.72);
+        ctx.fillStyle = '#ffcf4a';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.roundRect(-0.08, -0.5, 0.16, 0.18, 0.03);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#3a2508';
+        ctx.fillRect(-0.015, -0.44, 0.03, 0.07);
+        return;
+      case 'anfora':
+        // De pie (base en punta en el origen); se tumba al dibujarla en el fondo.
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-0.34, -0.22, -0.3, -0.52);
+        ctx.quadraticCurveTo(-0.26, -0.72, -0.09, -0.76);
+        ctx.lineTo(-0.065, -0.92);
+        ctx.lineTo(-0.1, -0.96);
+        ctx.lineTo(0.1, -0.96);
+        ctx.lineTo(0.065, -0.92);
+        ctx.lineTo(0.09, -0.76);
+        ctx.quadraticCurveTo(0.26, -0.72, 0.3, -0.52);
+        ctx.quadraticCurveTo(0.34, -0.22, 0, 0);
+        ctx.closePath();
+        fs('#c0703f');
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = lw * 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-0.07, -0.88);
+        ctx.quadraticCurveTo(-0.26, -0.9, -0.2, -0.7);
+        ctx.moveTo(0.07, -0.88);
+        ctx.quadraticCurveTo(0.26, -0.9, 0.2, -0.7);
+        ctx.stroke();
+        ctx.strokeStyle = '#a35a2e';
+        ctx.lineWidth = lw * 1.2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,200,150,0.6)';
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(-0.18, -0.62);
+        ctx.quadraticCurveTo(-0.22, -0.4, -0.12, -0.2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(90,40,15,0.5)';
+        ctx.beginPath();
+        ctx.moveTo(-0.27, -0.56);
+        ctx.quadraticCurveTo(0, -0.6, 0.27, -0.56);
+        ctx.stroke();
+        ctx.fillStyle = '#e8e0cc';
+        ctx.beginPath();
+        ctx.arc(0.12, -0.32, 0.04, 0, TAU);
+        ctx.moveTo(0.21, -0.42);
+        ctx.arc(0.18, -0.42, 0.03, 0, TAU);
+        ctx.fill();
+        return;
+      case 'ancla':
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.1 + lw;
+        ctx.beginPath();
+        ctx.moveTo(-0.4, -0.1);
+        ctx.lineTo(0.32, -0.1);
+        ctx.moveTo(-0.3, -0.36);
+        ctx.lineTo(-0.3, 0);
+        ctx.moveTo(0.32, -0.1);
+        ctx.quadraticCurveTo(0.46, -0.12, 0.46, -0.4);
+        ctx.stroke();
+        ctx.strokeStyle = '#56626e';
+        ctx.lineWidth = 0.1 - lw * 0.6;
+        ctx.stroke();
+        ctx.lineWidth = lw * 1.4;
+        ctx.strokeStyle = '#56626e';
+        ctx.beginPath();
+        ctx.arc(-0.47, -0.1, 0.06, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0.38, -0.36);
+        ctx.lineTo(0.46, -0.52);
+        ctx.lineTo(0.54, -0.36);
+        ctx.closePath();
+        ctx.fillStyle = '#56626e';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = lw;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(160,82,45,0.8)';
+        ctx.beginPath();
+        ctx.arc(-0.05, -0.1, 0.03, 0, TAU);
+        ctx.moveTo(0.22, -0.08);
+        ctx.arc(0.2, -0.1, 0.025, 0, TAU);
+        ctx.fill();
+        ctx.lineCap = 'butt';
+        return;
+      case 'mensaje':
+        ctx.beginPath();
+        ctx.roundRect(-0.45, -0.3, 0.6, 0.3, 0.12);
+        ctx.roundRect(0.13, -0.23, 0.22, 0.16, 0.04);
+        ctx.globalAlpha = 0.85;
+        fs('#3f8f5c');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#b98b55';
+        ctx.fillRect(0.34, -0.24, 0.1, 0.18);
+        ctx.fillStyle = '#f3e3b5';
+        ctx.beginPath();
+        ctx.roundRect(-0.36, -0.22, 0.42, 0.14, 0.07);
+        ctx.fill();
+        ctx.fillStyle = '#c0392b';
+        ctx.fillRect(-0.17, -0.22, 0.04, 0.14);
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.fillRect(-0.38, -0.28, 0.36, 0.035);
+        return;
+      case 'casco':
+        ctx.beginPath();
+        ctx.roundRect(-0.46, -0.2, 0.92, 0.2, 0.05);
+        fs('#b8862f');
+        ctx.beginPath();
+        ctx.arc(0, -0.5, 0.36, 0, TAU);
+        fs('#c9973a');
+        ctx.beginPath();
+        ctx.arc(0.08, -0.5, 0.16, 0, TAU);
+        ctx.fillStyle = '#6fb6c9';
+        ctx.fill();
+        ctx.strokeStyle = '#7a5a1c';
+        ctx.lineWidth = lw * 2.2;
+        ctx.stroke();
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(-0.08, -0.5);
+        ctx.lineTo(0.24, -0.5);
+        ctx.moveTo(0.08, -0.66);
+        ctx.lineTo(0.08, -0.34);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,240,200,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(-0.14, -0.7, 0.1, 0.04, -0.5, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#7a5a1c';
+        ctx.beginPath();
+        for (let k = -3; k <= 3; k += 2) {
+          ctx.moveTo(k * 0.12 + 0.03, -0.1);
+          ctx.arc(k * 0.12, -0.1, 0.03, 0, TAU);
+        }
+        ctx.fill();
+        return;
+      case 'brujula':
+        ctx.beginPath();
+        ctx.arc(0, -0.4, 0.4, 0, TAU);
+        fs('#b8862f');
+        ctx.beginPath();
+        ctx.arc(0, -0.4, 0.3, 0, TAU);
+        ctx.fillStyle = '#f6ecd2';
+        ctx.fill();
+        {
+          const a = Math.sin(t * 1.3) * 0.25;
+          const cx = Math.cos(a - Math.PI / 2) * 0.24;
+          const cy = Math.sin(a - Math.PI / 2) * 0.24;
+          ctx.lineWidth = lw * 2;
+          ctx.strokeStyle = '#c0392b';
+          ctx.beginPath();
+          ctx.moveTo(0, -0.4);
+          ctx.lineTo(cx, -0.4 + cy);
+          ctx.stroke();
+          ctx.strokeStyle = '#2b5d8a';
+          ctx.beginPath();
+          ctx.moveTo(0, -0.4);
+          ctx.lineTo(-cx, -0.4 - cy);
+          ctx.stroke();
+        }
+        return;
+      case 'catalejo':
+        ctx.beginPath();
+        ctx.roundRect(-0.5, -0.24, 0.38, 0.24, 0.03);
+        fs('#6b3f1c');
+        ctx.beginPath();
+        ctx.roundRect(-0.12, -0.21, 0.34, 0.19, 0.03);
+        fs('#c9973a');
+        ctx.beginPath();
+        ctx.roundRect(0.22, -0.17, 0.28, 0.13, 0.03);
+        fs('#d8aa4a');
+        ctx.fillStyle = '#6fb6c9';
+        ctx.fillRect(0.46, -0.15, 0.04, 0.09);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillRect(-0.08, -0.18, 0.26, 0.03);
+        return;
+    }
+  }
+
+  /** Tamaño (px) de una pieza del fondo según su tamaño real, exagerado para que se lea. */
+  private lootPx(trash: TrashId | undefined, relic: RelicId | undefined, sc: number, dpr: number): number {
+    const m = relic ? RELICS[relic].sizeM : TRASH_M[trash ?? 'lata'];
+    const lo = relic === 'cofre' ? 32 : relic ? 24 : 16;
+    const hi = relic === 'cofre' ? 48 : 40;
+    return Math.max(lo * dpr, Math.min(hi * dpr, m * sc * 1.7));
+  }
+
+  /** Lo que hay en el fondo: basura, objetos raros y cofres, medio enterrados. Los tesoros brillan un poco. */
+  private drawLoot(s: FishingSession, f: Frame) {
+    const list = s.loot;
+    if (!list || !list.length) return;
+    const ctx = this.ctx;
+    const { dpr } = f;
+    for (const it of list) {
+      const px = f.X(it.x);
+      if (px < -60 * dpr || px > f.W + 60 * dpr) continue;
+      const py = f.Y(s.spot.depth(it.x)) + 2 * dpr;
+      const size = this.lootPx(it.trash, it.relic, f.sc, dpr);
+      const treasure = !!it.relic;
+      // El cofre se nota: un halo dorado que respira.
+      if (it.relic === 'cofre') {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.3 + 0.15 * Math.sin(this.t * 2 + it.v * 9);
+        this.blob(this.chestGlow, px, py - size * 0.3, size * 1.1);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.save();
+      ctx.translate(px, py);
+      // El ánfora queda tumbada (apoyada en la panza); lo pesado y plano, casi recto.
+      ctx.rotate(it.relic === 'anfora' ? 1.15 + it.tilt * 0.3 : it.tilt * (it.trash === 'neumatico' || it.relic === 'cofre' || it.relic === 'casco' ? 0.3 : 1));
+      ctx.scale(size, size);
+      const u = 1 / size;
+      this.lootShape(it.trash, it.relic, Math.max(0.02, 1.3 * dpr * u));
+      ctx.restore();
+      // Medio enterrado: un montoncito del propio fondo por delante (sin girar con la pieza).
+      ctx.fillStyle = BOTTOM_SKIN[s.spot.bottom(it.x)];
+      ctx.beginPath();
+      ctx.ellipse(px + (it.relic === 'anfora' ? size * 0.35 : 0), py + size * 0.03, size * (it.relic === 'anfora' ? 0.8 : 0.62), size * 0.1, 0, 0, TAU);
+      ctx.fill();
+      // Destello de vez en cuando en los tesoros.
+      if (treasure) {
+        const g = (this.t * 0.55 + it.v * 7) % 2.2;
+        if (g < 0.5) this.sparkle(px + size * (0.2 - it.v * 0.3), py - size * 0.55, size * 0.35 * Math.sin((g / 0.5) * Math.PI), dpr);
+      }
+    }
+  }
+
+  /** Destello de cuatro puntas (tesoros). */
+  private sparkle(x: number, y: number, r: number, dpr: number) {
+    if (r <= 0.5) return;
+    const ctx = this.ctx;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(255,240,190,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x, y, x + r * 0.28, y);
+    ctx.quadraticCurveTo(x, y, x, y + r);
+    ctx.quadraticCurveTo(x, y, x - r * 0.28, y);
+    ctx.quadraticCurveTo(x, y, x, y - r);
+    ctx.moveTo(x - r * 0.7, y);
+    ctx.quadraticCurveTo(x, y, x, y - r * 0.2);
+    ctx.quadraticCurveTo(x, y, x + r * 0.7, y);
+    ctx.quadraticCurveTo(x, y, x, y + r * 0.2);
+    ctx.quadraticCurveTo(x, y, x - r * 0.7, y);
+    ctx.fill();
+    ctx.globalAlpha = 0.6;
+    this.blob(this.glowWarm, x, y, r * 0.9 + 2 * dpr);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** La pieza enganchada sube colgando del aparejo (con vaivén y algo de arena que se suelta). */
+  private hangLoot(lo: { trash?: TrashId; relic?: RelicId; v: number }, cx: number, cy: number, f: Frame, dt: number) {
+    const ctx = this.ctx;
+    const { dpr } = f;
+    const size = this.lootPx(lo.trash, lo.relic, f.sc, dpr) * 1.1;
+    const sw = Math.sin(this.t * 1.7) * 0.14;
+    // Dentro del panel siempre: si el anzuelo queda pegado a un borde, el objeto se separa y el hilo lo sigue.
+    const m = size * 0.7;
+    const ox = Math.min(Math.max(cx, m - size * 0.4), f.W - m - size * 0.4) - cx;
+    const oy = Math.min(cy, f.H - size * 1.9) - cy;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(240,250,255,0.8)';
+    ctx.lineWidth = 1 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.translate(ox, oy);
+    ctx.rotate(sw);
+    // Cuelga un poco hacia fuera del aparejo (que no quede tapado ni cortado por el borde).
+    ctx.lineTo(size * 0.4, size * 0.3);
+    ctx.stroke();
+    if (lo.relic === 'cofre') {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.4;
+      this.blob(this.chestGlow, size * 0.4, size * 0.75, size);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.translate(size * 0.4, size * 1.1);
+    ctx.scale(size, size);
+    this.lootShape(lo.trash, lo.relic, Math.max(0.02, 1.3 * dpr / size));
+    ctx.restore();
+    // Arena que se desprende al subir.
+    this.bubT -= dt;
+    if (this.bubT <= 0) {
+      this.bubT = 0.22;
+      this.emitBub(cx + ox + size * 0.4 + (Math.random() - 0.5) * size * 0.6, cy + oy + size * 0.9, (0.8 + Math.random() * 1.2) * dpr);
+    }
   }
 
   /** Etiqueta (píldora) con la profundidad del señuelo. Solo rehace el texto si cambia el número. */
@@ -1111,6 +2059,8 @@ export class FishView {
     const f = this.frame(s.spot, Math.max(14, s.jig.x + 6), dt, night);
     const { dpr, surf, bob, X, Y } = f;
     const ctx = this.ctx;
+    // Lo que hay en el fondo (basura, objetos raros, cofres).
+    this.drawLoot(s, f);
     if (this.pull >= 0 && this.pull < 0.97) this.incoming(s, f);
     // Caña y sedal.
     const tipPx = X(s.tip.x);
@@ -1157,7 +2107,11 @@ export class FishView {
       this.egi(jx, jy, ang, len, RIG_COLS[0], dpr, glow);
       const cx = jx - Math.cos(ang) * len * 1.05;
       const cy = jy - Math.sin(ang) * len * 1.05;
-      if (fv && s.fight && !s.fight.trash) this.fightSquid(s, cx, cy, dpr, 0.25, dt);
+      if (fv && s.fight) {
+        const lo = s.hookedLoot;
+        if (lo) this.hangLoot(lo, cx, cy, f, dt);
+        else this.fightSquid(s, cx, cy, dpr, 0.25, dt);
+      }
       this.fx(dt, surf, dpr);
       this.tag(jx, jy, s.jig.y, s.jig.x, f.W, dpr);
       return;
@@ -1206,9 +2160,13 @@ export class FishView {
     this.sinker(jx, jy + 4 * dpr, dpr);
     // Clavados (por los brazos): el primero en la jibionera de abajo y, si hay doblete o triplete, en las otras.
     if (fv && s.fight) {
-      if (!s.fight.trash) this.fightSquid(s, c0x, c0y, dpr, 0.25, dt);
+      const lo = s.hookedLoot;
+      if (lo) this.hangLoot(lo, c0x, c0y, f, dt);
+      else this.fightSquid(s, c0x, c0y, dpr, 0.25, dt);
+      // Doblete o triplete: de la misma especie que el primero (calamares y potas van en banco).
+      const sp2 = s.fight.squid.species;
       for (let i = 0; i < s.extraHooked.length && i < 2; i++) {
-        this.hookedSquid(i ? c2x : c1x, i ? c2y : c1y, s.extraHooked[i], 0.6, dpr, i % 2 ? 0.35 : -0.15, i + 3);
+        this.hookedSquid(i ? c2x : c1x, i ? c2y : c1y, s.extraHooked[i], 0.6, dpr, i % 2 ? 0.35 : -0.15, i + 3, 1, sp2);
       }
     }
     this.fx(dt, surf, dpr);
@@ -1230,7 +2188,7 @@ export class FishView {
     else if (st === 'tinta') ex = 0.9;
     else if (st === 'agotado') ex = 0.15;
     else if (st === 'viene') ln = lean - 0.2;
-    const len = squidLen(sq.weightG) * dpr * 1.2;
+    const len = creatureLen(sq.species, sq.weightG) * dpr * 1.2;
     const ang0 = -Math.PI / 2 + ln;
     // Halo frío detrás del calamar de la pelea: que se lea sobre la hierba o la piedra.
     this.ctx.globalCompositeOperation = 'lighter';
@@ -1238,7 +2196,7 @@ export class FishView {
     this.blob(this.glowCool, cx - Math.cos(ang0) * len * 0.45, cy - Math.sin(ang0) * len * 0.45, len * 0.85);
     this.ctx.globalAlpha = 1;
     this.ctx.globalCompositeOperation = 'source-over';
-    this.hookedSquid(cx, cy, sq.weightG, ex, dpr, ln, 1, 1.2);
+    this.hookedSquid(cx, cy, sq.weightG, ex, dpr, ln, 1, 1.2, sq.species);
     // Cola del calamar (por donde sale el chorro y la tinta).
     const ang = -Math.PI / 2 + ln;
     const tx = cx - Math.cos(ang) * len * 0.95;
@@ -1279,11 +2237,16 @@ export class FishView {
       const qx = f.X(q.x);
       const qy = f.Y(q.y);
       if (qx < -60 || qx > f.W + 60) continue;
-      const len = squidLen(q.weightG) * f.dpr;
-      const ang = this.squidAngle(q, qx, qy, jx, jy, s.phase !== 'idle');
+      const len = creatureLen(q.species, q.weightG) * f.dpr;
+      let ang = this.squidAngle(q, qx, qy, jx, jy, s.phase !== 'idle');
+      // La sepia va casi siempre horizontal (aunque mire la jibionera).
+      if (q.species === 'sepia' && q.state !== 'grab') {
+        const tilt = Math.max(-0.45, Math.min(0.45, Math.atan2(Math.sin(ang), Math.abs(Math.cos(ang)))));
+        ang = Math.cos(ang) >= 0 ? tilt : Math.PI - tilt;
+      }
       const grab = q.state === 'grab';
       if (grab) this.strikeRings(qx + Math.cos(ang) * len * 0.4, qy + Math.sin(ang) * len * 0.4, len * 0.7, f.dpr);
-      this.squid(qx, qy, len, ang, q.excite, q.state === 'hooked' ? 1 : 0.95, grab ? 1 : 0, q.id * 1.7, f.dpr);
+      this.creature(q.species, qx, qy, len, ang, q.excite, q.state === 'hooked' ? 1 : 0.95, grab ? 1 : 0, q.id * 1.7, f.dpr);
     }
   }
 

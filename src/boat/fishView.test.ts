@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hash1, squidLen, exciteLevel, mixHex, dayMix } from './fishView';
+import { hash1, squidLen, exciteLevel, mixHex, dayMix, creatureLen } from './fishView';
 
 describe('vista de pesca (lógica pura)', () => {
   it('el ruido del fondo es estable y está en 0..1', () => {
@@ -23,6 +23,17 @@ describe('vista de pesca (lógica pura)', () => {
     expect(exciteLevel(2)).toBe(8);
     expect(exciteLevel(-1)).toBe(0);
     expect(exciteLevel(0.5)).toBe(4);
+  });
+
+  it('cada especie con su tamaño: la sepiola diminuta, potas y pulpos grandes, siempre con tope', () => {
+    expect(creatureLen('sepiola', 6)).toBeLessThan(creatureLen('alloteuthis', 14));
+    expect(creatureLen('alloteuthis', 14)).toBeLessThan(creatureLen('loligo', 14));
+    expect(creatureLen('todarodes', 1500)).toBeGreaterThan(creatureLen('loligo', 300));
+    expect(creatureLen('octopus', 2000)).toBeGreaterThan(creatureLen('eledoneMoschata', 300));
+    for (const sp of ['loligo', 'alloteuthis', 'sepia', 'octopus', 'todarodes', 'illex', 'eledoneCirrhosa', 'eledoneMoschata', 'sepiola'] as const) {
+      expect(creatureLen(sp, 1e6)).toBeLessThanOrEqual(62);
+      expect(creatureLen(sp, 0)).toBeGreaterThan(10);
+    }
   });
 
   it('mezcla colores de la luz del día', () => {

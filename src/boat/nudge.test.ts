@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { idleSteer, nudgeSpeed, NUDGE_V, IDLE_TURN } from './nudge';
+import { idleSteer, nudgeSpeed, NUDGE_V, IDLE_TURN, viewToWorld, worldToView, squidAhead } from './nudge';
 
 const run = (h: number, v: number, sx: number, sy: number, secs: number) => {
   let st = { heading: h, speed: v, dir: 0 as -1 | 0 | 1 };
@@ -36,5 +36,39 @@ describe('moverse pescando con el mando del barco', () => {
     expect(st.speed).toBe(0);
     expect(st.dir).toBe(0);
     expect(idleSteer(0, 0.5, 0.05, 0.05, 0.1).speed).toBeCloseTo(nudgeSpeed(0.5, 0, 0.1));
+  });
+});
+
+describe('flechas de la ventana de pesca', () => {
+  it('la derecha de la ventana es el costado de estribor (rumbo + 90°)', () => {
+    // Barco al norte (rumbo 0): la ventana mira al este (+x).
+    const e = viewToWorld(Math.PI / 2, 5);
+    expect(e.dx).toBeCloseTo(5, 6);
+    expect(e.dz).toBeCloseTo(0, 6);
+    // Barco al este: la ventana mira al sur (-z).
+    const s = viewToWorld(Math.PI, 2);
+    expect(s.dx).toBeCloseTo(0, 6);
+    expect(s.dz).toBeCloseTo(-2, 6);
+    // Hacia la izquierda, al revés.
+    expect(viewToWorld(Math.PI / 2, -3).dx).toBeCloseTo(-3, 6);
+  });
+
+  it('ida y vuelta: lo que se mueve el barco en el mundo es lo que se mueve en la ventana', () => {
+    for (const side of [0, 0.7, 2.1, -1.3]) {
+      const w = viewToWorld(side, 4.2);
+      expect(worldToView(side, w.dx, w.dz)).toBeCloseTo(4.2, 6);
+      // Avanzar por la proa no mueve nada en la ventana.
+      const bow = side - Math.PI / 2;
+      expect(worldToView(side, Math.sin(bow) * 3, Math.cos(bow) * 3)).toBeCloseTo(0, 6);
+    }
+  });
+
+  it('avisa de los calamares que se ven más allá del aparejo, no de los que ya están a tiro', () => {
+    expect(squidAhead([2, 3], 1, 14)).toBe(false);
+    expect(squidAhead([2, 9], 1, 14)).toBe(true);
+    // Fuera de la ventana no cuentan.
+    expect(squidAhead([30], 1, 14)).toBe(false);
+    // Con el aparejo lanzado lejos, lo que queda cerca de él no está «más allá».
+    expect(squidAhead([12], 10, 16)).toBe(false);
   });
 });

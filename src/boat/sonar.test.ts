@@ -40,3 +40,19 @@ describe('sonda', () => {
     expect(visibleCols(10, 150)).toBeGreaterThanOrEqual(24);
   });
 });
+
+describe('sonda en una franja baja', () => {
+  it('las marcas de la escala no se amontonan aunque el ecograma sea bajo', () => {
+    for (const r of [5, 10, 15, 20, 30, 50]) {
+      for (const px of [56, 70, 90, 140]) {
+        const st = gridStep(r, px);
+        expect((st / r) * px).toBeGreaterThanOrEqual(17);
+        // Siempre queda al menos una marca dentro.
+        expect(st).toBeLessThan(r);
+      }
+    }
+  });
+  it('con alto de sobra, el paso es el de siempre', () => {
+    for (const r of [5, 10, 15, 20, 30, 50, 80]) expect(gridStep(r, 400)).toBe(gridStep(r));
+  });
+});

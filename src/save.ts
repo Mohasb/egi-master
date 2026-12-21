@@ -9,6 +9,7 @@ import { START_DOBLONES, starterBox } from './data/economy';
 import type { AchState, DailyState, FeatStats } from './features/state';
 import type { Buff, Cookbook, Records } from './features/cooking';
 import { readSave } from './saveMigrate';
+import type { RelicId } from './data/relics';
 
 export interface Settings {
   music: boolean;
@@ -65,6 +66,10 @@ export interface SaveData {
   gear?: string[];
   /** Barco: mejoras del astillero, encargos del puerto y tutorial (src/boat/progress.ts). */
   boat?: BoatSave;
+  /** Vitrina de tesoros del fondo (barco): objeto raro o cofre → veces sacado. Partidas viejas: no está. */
+  relics?: Partial<Record<RelicId, number>>;
+  /** Doblones que han dado los cofres en total (para la vitrina). */
+  chestCoins?: number;
   /** Cuándo se guardó por última vez (ms). Sirve para decidir entre la partida local y la de la nube. */
   savedAt?: number;
 }

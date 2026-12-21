@@ -97,6 +97,8 @@ export class BoatHud {
   /** Velocidad pedida al carrete (0..1.4) mientras se toca la barra (prototipo sin kit). */
   reel = 0;
   reelHeld = false;
+  /** Flechas de la ventana de pesca (mantener pulsada): 1 = hacia la derecha de la vista, -1 = hacia la izquierda. */
+  slideDir: -1 | 0 | 1 = 0;
 
   onBack: (() => void) | null = null;
   onAnchor: (() => void) | null = null;
@@ -106,6 +108,8 @@ export class BoatHud {
   onJerk: (() => void) | null = null;
   onLift: (() => void) | null = null;
   onLamp: (() => void) | null = null;
+  /** Abrir el carrete para que el montaje vuelva a bajar al fondo. */
+  onSpool: (() => void) | null = null;
   onKeep: (() => void) | null = null;
   onCurry: (() => void) | null = null;
   onCurryStop: (() => void) | null = null;
@@ -168,7 +172,9 @@ export class BoatHud {
   private curryable = false;
   private ctx: { key: string; label: string; cb: (() => void) | null; gold: boolean } | null = null;
   private lampUi: LampUi = { show: false, on: 0, cool: 0, big: false, hot: false, color: '#ffe08a' };
-  private fish = { phase: 'idle', snag: false };
+  private fish = { phase: 'idle', snag: false, spool: false };
+  private arrows: HTMLButtonElement[] = [];
+  private slideKey = '';
   private onLand: (() => void) | null = null;
   private onBreak: (() => void) | null = null;
   private charge = { on: false, t0: 0, slot: -1 };
@@ -261,10 +267,37 @@ export class BoatHud {
     const panel = el('div', 'bm-panel bm-instp', this.inst);
     const fp = el('div', 'bm-fishpane', panel);
     fp.appendChild(this.fishView.el);
+    // Flechas junto al barco dibujado: mantener pulsada arrima el barco hacia lo que se ve a la derecha de la
+    // ventana (o lo aparta hacia la izquierda), al ralentí, y al soltar se vuelve a fondear.
+    for (const dir of [1, -1] as const) {
+      const a = el('button', `bm-fv-arrow bm-hidden ${dir > 0 ? 'bm-fv-fwd' : 'bm-fv-back'}`, fp);
+      a.innerHTML = dir > 0 ? BI.chevR : BI.chevL;
+      a.title = dir > 0 ? tx('Arrimar el barco hacia la derecha (mantén pulsado)', 'Move the boat to the right (hold)') : tx('Apartar el barco hacia la izquierda (mantén pulsado)', 'Move the boat to the left (hold)');
+      a.setAttribute('aria-label', a.title);
+      let ap = -1;
+      a.addEventListener('pointerdown', (e) => {
+        if (ap !== -1) return;
+        ap = e.pointerId;
+        a.setPointerCapture?.(ap);
+        e.preventDefault();
+        this.slideDir = dir;
+        a.classList.add('bm-press');
+      });
+      const up = (e: PointerEvent) => {
+        if (e.pointerId !== ap) return;
+        ap = -1;
+        if (this.slideDir === dir) this.slideDir = 0;
+        a.classList.remove('bm-press');
+      };
+      a.addEventListener('pointerup', up);
+      a.addEventListener('pointercancel', up);
+      a.addEventListener('contextmenu', (e) => e.preventDefault());
+      this.arrows.push(a);
+    }
     const son = el('div', 'bm-sonar', panel);
     son.appendChild(this.sonar.el);
-    // Lecturas: en navegación, una fila encima de la sonda; fondeado y al curry, la cabecera de la columna de
-    // la sonda (profundidad grande, tipo de fondo con su color y temperatura del agua).
+    // Lecturas: bloque a la izquierda de la franja de la sonda (profundidad grande; navegando, la velocidad;
+    // fondeado y al curry, el tipo de fondo con su color y la temperatura del agua).
     const rd = el('div', 'bm-read', son);
     const kr = el('span', 'bm-read-k', rd);
     el('span', '', kr, tx('Fondo', 'Depth'));
@@ -546,6 +579,8 @@ export class BoatHud {
         return this.onLand?.();
       case 'cut':
         return this.onBreak?.();
+      case 'spool':
+        return this.onSpool?.();
       case 'ctx':
         return this.ctx?.cb?.();
     }
@@ -598,9 +633,27 @@ export class BoatHud {
       out[0] = { id: 'jerk', icon: 'jerk', label: tx('Tirón', 'Jerk'), tone: 'blue', kind: 'down', why: ph === 'casting' ? tx('Espera a que caiga', 'Wait for it to land') : '' };
       out[1] = lamp;
       out[2] = lift;
+      // Aparejo despegado del fondo: abrir el carrete para que vuelva a bajar.
+      if (ph === 'fishing' && this.fish.spool) out[3] = { id: 'spool', icon: 'spool', label: tx('Soltar', 'Free spool'), tone: 'teal' };
     }
     // En la pelea (y con la ficha de captura) no hay botones: manda el carrete.
     return out;
+  }
+
+  /**
+   * Flechas de la ventana de pesca: `show` las enseña (fondeado, sin pelea y con el timón en tu mano) y `hot`
+   * hace latir la de la derecha (hay calamares a la vista más allá de lo que alcanza el aparejo).
+   */
+  setSlideUi(show: boolean, hot: boolean) {
+    const key = `${show ? 1 : 0}${hot ? 1 : 0}`;
+    if (key === this.slideKey) return;
+    this.slideKey = key;
+    for (const a of this.arrows) a.classList.toggle('bm-hidden', !show);
+    this.arrows[0]?.classList.toggle('bm-hot', show && hot);
+    if (!show) {
+      this.slideDir = 0;
+      for (const a of this.arrows) a.classList.remove('bm-press');
+    }
   }
 
   /** Repinta la botonera solo si ha cambiado algo. */
@@ -678,7 +731,9 @@ export class BoatHud {
     this.sonar.clear();
     this.hideCard();
     this.bigMap.classList.add('bm-hidden');
-    this.fish = { phase: 'idle', snag: false };
+    this.fish = { phase: 'idle', snag: false, spool: false };
+    this.slideDir = 0;
+    this.setSlideUi(false, false);
     this.renderDock();
     this.placeRingIdle();
   }
@@ -884,11 +939,12 @@ export class BoatHud {
   }
 
   /** Estado de la pesca fondeado (para la botonera y el carrete del prototipo). */
-  fishControls(o: { phase: string; snag: boolean; onLand: () => void; onBreak: () => void; zone: { lo: number; hi: number } | null }) {
+  fishControls(o: { phase: string; snag: boolean; spool?: boolean; onLand: () => void; onBreak: () => void; zone: { lo: number; hi: number } | null }) {
     this.onLand = o.onLand;
     this.onBreak = o.onBreak;
-    if (o.phase !== this.fish.phase || o.snag !== this.fish.snag) {
-      this.fish = { phase: o.phase, snag: o.snag };
+    const spool = !!o.spool;
+    if (o.phase !== this.fish.phase || o.snag !== this.fish.snag || spool !== this.fish.spool) {
+      this.fish = { phase: o.phase, snag: o.snag, spool };
       this.renderDock();
     }
     if (this.root.classList.contains('bm-kit')) return;

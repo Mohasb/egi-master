@@ -70,3 +70,30 @@ function approach(cur: number, target: number, a: number): number {
   if (Math.abs(target - cur) <= a) return target;
   return cur + Math.sign(target - cur) * a;
 }
+
+// ---------------------------------------------------------------- flechas de la ventana de pesca
+
+/**
+ * La ventana de pesca mira por el costado de estribor: su eje x (metros desde el barco hacia la derecha)
+ * apunta al rumbo `side` (= rumbo del barco + 90°, norte arriba, x = sin, z = cos). Desplazamiento en el mundo
+ * que corresponde a moverse `d` metros hacia la derecha de la ventana (negativo: hacia la izquierda).
+ */
+export function viewToWorld(side: number, d: number): { dx: number; dz: number } {
+  return { dx: Math.sin(side) * d, dz: Math.cos(side) * d };
+}
+
+/** Cuánto se ha movido el barco a lo largo del eje de la ventana (proyección del desplazamiento en el mundo). */
+export function worldToView(side: number, dx: number, dz: number): number {
+  return dx * Math.sin(side) + dz * Math.cos(side);
+}
+
+/** Metros por delante del aparejo a partir de los cuales un calamar se ve «más allá» (fuera de su alcance). */
+export const FAR_AHEAD = 4;
+
+/**
+ * ¿Se ven calamares en la ventana más a la derecha de lo que alcanza el aparejo? `xs` = posición (m) de cada
+ * calamar libre, `jigX` = dónde está el aparejo, `viewX` = metros que abarca la ventana.
+ */
+export function squidAhead(xs: readonly number[], jigX: number, viewX: number): boolean {
+  return xs.some((x) => x > jigX + FAR_AHEAD && x <= viewX + 1);
+}

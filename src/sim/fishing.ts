@@ -2,7 +2,9 @@ import { Rng, clamp } from './rng';
 import { TRASH, pickTrash, type TrashId } from '../data/economy';
 import type { Conditions } from './conditions';
 import type { Spot, BottomType } from './spot';
-import { SquidPopulation, type JigSense, type Squid, MAX_ATTACK_SPEED } from './squid';
+import { SquidPopulation, type JigSense, type Squid, MAX_ATTACK_SPEED, SQUIDLIKE } from './squid';
+import { RELICS, relicCoins, type RelicId } from '../data/relics';
+import { lootHookRate, type BottomLoot } from './loot';
 import { speciesActivity, onshoreWind } from './activity';
 import { colorMatch, type Tackle } from '../data/tackle';
 import { SPECIES, mantleCmFromWeight, type SpeciesId } from '../data/species';
@@ -24,6 +26,10 @@ export interface Catch {
   species: SpeciesId;
   /** Si no es un cefalópodo sino basura del fondo (bota, lata...). */
   trash?: TrashId;
+  /** Objeto raro o cofre sacado del fondo (barco). No es un cefalópodo: no va a las capturas. */
+  relic?: RelicId;
+  /** Doblones que trae (cofre) o que paga el anticuario (objeto raro). */
+  relicCoins?: number;
   weightG: number;
   mantleCm: number;
   x: number;
@@ -65,7 +71,7 @@ export type SimEvent =
   | { type: 'jerk'; strength: number; effective: number }
   | { type: 'slackJerk' }
   | { type: 'bite'; weightG: number }
-  | { type: 'hooked'; auto: boolean; trash?: TrashId; boss?: boolean; count?: number; species?: SpeciesId }
+  | { type: 'hooked'; auto: boolean; trash?: TrashId; relic?: RelicId; boss?: boolean; count?: number; species?: SpeciesId }
   | { type: 'bossInk' }
   | { type: 'trashLost' }
   | { type: 'missed' }
@@ -149,6 +155,8 @@ export interface FightView {
   boss: boolean;
   bossPhase: 0 | 1 | 2 | 3;
   trash: boolean;
+  /** Tesoro del fondo enganchado (cofre o reliquia): la barra de la pelea lo anuncia. */
+  relic?: RelicId;
   /** Peso estimado (redondeado y con error) para el suspense en Lobo de Mar. */
   estG: number;
   /** Extra al contrato: la red de seguridad está activa (cámara lenta y rótulo). */
@@ -235,6 +243,10 @@ interface Fight {
   landT: number;
   /** Basura enganchada: peso muerto, ni corre ni se raja. */
   trash?: TrashId;
+  /** Objeto raro o cofre enganchado: peso muerto como la basura. */
+  relic?: RelicId;
+  /** La pieza del fondo que se ha enganchado (vuelve a su sitio si se suelta). */
+  loot?: BottomLoot;
   /** Lo bien clavado que está (1 = firme, 0 = se suelta). */
   hold: number;
   lastBad: 'tear' | 'unhooked';
@@ -361,6 +373,13 @@ export class FishingSession {
    * posidonia) o un pulpo (piedra). Probabilidad por picada; null = nunca (costa).
    */
   benthic: number | null = null;
+  /**
+   * Barco: piezas que hay en el fondo a la vista (basura, objetos raros, cofres). Se enganchan al pasar el
+   * aparejo por encima. null = no hay fondo a la vista (costa): ahí la basura sale al azar arrastrando.
+   */
+  loot: BottomLoot[] | null = null;
+  /** Clave de la última pieza del fondo sacada (para no volver a sembrarla). */
+  lastLootKey: string | null = null;
   private arcadeSpawned = false;
   /** Arcade: si aparece el calamar «regalado» en cada lance (en barco, solo si hay calamar debajo). */
   arcadeSpawn = true;
@@ -509,6 +528,29 @@ export class FishingSession {
     return true;
   }
 
+  /**
+   * Barco fondeado: ¿se puede abrir el carrete para que el montaje vuelva a bajar? Solo pescando, sin nada
+   * clavado ni enganchado, con el carrete cerrado y el aparejo despegado del fondo más de medio metro.
+   */
+  get canFreeSpool(): boolean {
+    if (this.phase !== 'fishing' || this.freeSpool || this.grab || this.snag) return false;
+    return this.spot.depth(this.jig.x) - this.jig.y > 0.5;
+  }
+
+  /**
+   * Abre el carrete (barco fondeado): el montaje vuelve a bajar solo hasta el fondo, como al principio.
+   * Al tocar fondo o al recoger se cierra otra vez. Devuelve false si no se puede ahora.
+   */
+  freeSpoolDown(): boolean {
+    if (!this.canFreeSpool) return false;
+    this.freeSpool = true;
+    this.L = Math.max(this.L, this.dist() + 0.3);
+    this.fallT = 0;
+    this.touchedBottom = false;
+    this.onBottom = false;
+    return true;
+  }
+
   jerk(strength: number) {
     strength = clamp(strength, 0, 1);
     // Con el calamar clavado el tirón no hace nada (el botón está oculto en la pelea).
@@ -566,12 +608,16 @@ export class FishingSession {
     const p = method === 'salabre' ? 0.96 : W <= 0.25 ? 0.97 : clamp(0.97 - (W - 0.25) * 0.9, 0.15, 0.97);
     const sq = f.squid;
     const trash = f.trash;
+    const relic = f.relic;
     const boss = f.boss;
     this.pop.remove(sq);
     this.fight = null;
     if (this.rng.chance(p)) {
+      if (f.loot) this.lastLootKey = f.loot.key;
       const c: Catch = {
         trash,
+        relic,
+        relicCoins: relic ? relicCoins(relic, this.rng.next(), this.rng.next()) : undefined,
         species: sq.species,
         weightG: sq.weightG,
         mantleCm: mantleCmFromWeight(sq.species, sq.weightG),
@@ -588,10 +634,11 @@ export class FishingSession {
         extra: this.extraHooked.length ? this.extraHooked.slice() : undefined,
       };
       this.pendingCatch = c;
-      if (!trash) this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
+      if (!trash && !relic) this.marks.push({ x: c.x, depth: c.depth, weightG: c.weightG, species: c.species });
       this.phase = 'result';
       this.emit({ type: 'landed', catch: c });
     } else {
+      this.dropLoot(f, this.tip.x + 1);
       this.emit({ type: 'landFail' });
       this.toIdle();
     }
@@ -674,16 +721,19 @@ export class FishingSession {
     const boss = !this.forgiving && !sq.tutorial && sq.species === 'loligo' && this.rng.chance(this.bossChance * this.spotBonus);
     let W = sq.weightG / 1000;
     // Montaje de varias jibioneras: a veces entran otros calamares del banco en las demás (doblete, triplete).
+    // Solo calamares y potas (van en banco); el peso, dentro de lo que da su especie.
     this.extraHooked = [];
-    if (this.rigJigs > 1 && !boss && !sq.tutorial && !this.forgiving) {
+    if (this.rigJigs > 1 && !boss && !sq.tutorial && !this.forgiving && SQUIDLIKE.has(sq.species)) {
       const p = clamp(0.1 + 0.2 * (this.spotBonus - 0.5), 0.06, 0.38);
+      const [lo, hi] = SPECIES[sq.species].weightG;
       for (let k = 1; k < this.rigJigs; k++) {
         if (!this.rng.chance(k === 1 ? p : p * 0.55)) break;
-        this.extraHooked.push(Math.round(clamp(sq.weightG * this.rng.range(0.6, 1.3), 60, 1400)));
+        this.extraHooked.push(Math.round(clamp(sq.weightG * this.rng.range(0.6, 1.3), Math.max(lo, sq.species === 'loligo' ? 60 : lo), Math.min(hi, 1400))));
       }
     }
-    // Junto al fondo, en barco: sepia en arena o pradera, pulpo en piedra.
-    if (!boss && this.benthic && !sq.tutorial && this.jig.y > this.spot.depth(this.jig.x) - 1.3 && this.rng.chance(this.benthic)) {
+    // Junto al fondo, en barco: sepia en arena o pradera, pulpo en piedra. Con la población de barco
+    // (sepias y pulpos de verdad en el fondo) ya no hace falta: lo que se clava es lo que se ve.
+    if (!boss && this.benthic && this.spot.kind !== 'barco' && !sq.tutorial && this.jig.y > this.spot.depth(this.jig.x) - 1.3 && this.rng.chance(this.benthic)) {
       const rock = this.spot.bottom(this.jig.x) === 'roca';
       sq.species = rock ? 'octopus' : 'sepia';
       sq.weightG = Math.round(rock ? this.rng.range(600, 2800) : this.rng.range(250, 1500));
@@ -719,8 +769,42 @@ export class FishingSession {
     this.nextFightState(f, this.tune);
   }
 
-  private hookTrash() {
-    const id = pickTrash(this.rng.next());
+  /** Barco: pieza del fondo al alcance del aparejo (o null). */
+  private nearLoot(): BottomLoot | null {
+    const list = this.loot;
+    if (!list || !list.length) return null;
+    let best: BottomLoot | null = null;
+    for (const it of list) if (!best || Math.abs(it.x - this.jig.x) < Math.abs(best.x - this.jig.x)) best = it;
+    return best;
+  }
+
+  /** Engancha una pieza del fondo (basura, objeto raro o cofre): peso muerto, como la basura. */
+  private hookLoot(it: BottomLoot) {
+    this.loot = this.loot!.filter((o) => o !== it);
+    if (it.trash) return this.hookTrash(it.trash, it);
+    const r = RELICS[it.relic!];
+    const W = r.weightG / 1000;
+    const dummy: Squid = {
+      id: -1, species: 'loligo', x: this.jig.x, y: this.jig.y, vx: 0, vy: 0, homeX: 0, homeY: 0, wx: 0, wy: 0, wt: 0,
+      weightG: r.weightG, state: 'hooked', interest: 0, stateT: 0, aggression: 0, cooldown: 0, excite: 0, tooFastT: 0,
+    };
+    this.lastHookX = Math.round(this.jig.x * 10) / 10;
+    this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
+    const lineBreak = Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg);
+    this.extraHooked = [];
+    this.fight = this.newFight(dummy, W, Math.max(0.6, lineBreak * 0.5), { relic: r.id, loot: it, first: false, stateT: 1e9, estG: r.weightG });
+    this.phase = 'fight';
+    this.emit({ type: 'hooked', auto: true, relic: r.id });
+  }
+
+  /** La pieza enganchada se suelta: vuelve al fondo donde cae. */
+  private dropLoot(f: Fight, x: number) {
+    if (!f.loot || !this.loot) return;
+    this.loot.push({ ...f.loot, x: Math.max(0.4, Math.round(x * 100) / 100) });
+  }
+
+  private hookTrash(pick?: TrashId, loot?: BottomLoot) {
+    const id = pick ?? pickTrash(this.rng.next());
     const t = TRASH[id];
     const W = t.weightG / 1000;
     const dummy: Squid = {
@@ -731,7 +815,7 @@ export class FishingSession {
     this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
     const lineBreak = Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg);
     // Peso muerto que se arrastra: no estira ni se raja; si lo dejas mucho rato flojo, se desprende.
-    this.fight = this.newFight(dummy, W, Math.max(0.6, lineBreak * 0.5), { trash: id, first: false, stateT: 1e9, estG: t.weightG });
+    this.fight = this.newFight(dummy, W, Math.max(0.6, lineBreak * 0.5), { trash: id, loot, first: false, stateT: 1e9, estG: t.weightG });
     this.phase = 'fight';
     this.emit({ type: 'hooked', auto: true, trash: id });
   }
@@ -765,11 +849,14 @@ export class FishingSession {
     const px = this.jig.x;
     const py = this.jig.y;
 
+    const lol = speciesActivity(SPECIES.loligo, this.cond, this.spot) * this.spotBonus;
     const env = {
       spot: this.spot,
       activity: {
-        loligo: speciesActivity(SPECIES.loligo, this.cond, this.spot) * this.spotBonus,
+        loligo: lol,
         alloteuthis: speciesActivity(SPECIES.alloteuthis, this.cond, this.spot) * this.cond.night * this.spotBonus,
+        // En barco salen más especies (según el fondo y la hora, ver squid.ts): pican al ritmo del calamar.
+        ...(this.spot.kind === 'barco' ? { sepia: lol, octopus: lol, eledoneCirrhosa: lol, eledoneMoschata: lol, sepiola: lol, todarodes: lol, illex: lol } : {}),
       },
       night: this.cond.night,
       clarity: this.cond.clarity,
@@ -931,7 +1018,18 @@ export class FishingSession {
 
     this.checkSnag(dt);
     // Arrastrando por el fondo a veces sube basura (bota, lata, bolsa...).
-    if (!this.snag && this.onBottom && this.reel > 0.05 && !this.forgiving && this.rng.chance(0.02 * (1 + 0.5 * this.assist) * dt)) {
+    if (this.loot) {
+      // Barco: solo lo que se ve en el fondo, al pasar el aparejo por encima o junto a ello.
+      const it = !this.snag && !this.forgiving ? this.nearLoot() : null;
+      if (it) {
+        const above = this.spot.depth(this.jig.x) - this.jig.y;
+        const rate = lootHookRate({ dx: this.jig.x - it.x, above, dragging: this.onBottom && this.reel > 0.05, moving: this.speed > 0.08, onBottom: this.onBottom, assist: this.assist });
+        if (rate > 0 && this.rng.chance(rate * dt)) {
+          this.hookLoot(it);
+          return;
+        }
+      }
+    } else if (!this.snag && this.onBottom && this.reel > 0.05 && !this.forgiving && this.rng.chance(0.02 * (1 + 0.5 * this.assist) * dt)) {
       this.hookTrash();
       return;
     }
@@ -1197,7 +1295,7 @@ export class FishingSession {
 
   /** Flanco del dedo: suelta perfecta (al final del aviso de arrancada) o agarre perfecto (al final del aviso de que viene). */
   private onReelEdge(f: Fight, held: boolean, P: FightTune) {
-    if (f.trash || f.perfectDone) return;
+    if (f.trash || f.relic || f.perfectDone) return;
     if (!held) {
       const ok = (f.state === 'avisoJet' && f.stateT <= P.perfectWin) || (f.state === 'arrancada' && f.stateEl <= 0.12);
       if (!ok) return;
@@ -1243,7 +1341,7 @@ export class FishingSession {
     }
 
     // 1) Máquina de estados.
-    if (!f.trash) {
+    if (!(f.trash || f.relic)) {
       f.stateT -= dt;
       f.stateEl += dt;
       if (f.stateT <= 0) this.nextFightState(f, P);
@@ -1268,10 +1366,10 @@ export class FishingSession {
     }
 
     // 2) Tensión (normalizada).
-    const row = FIGHT_TAU[f.trash ? 'basura' : f.state];
+    const row = FIGHT_TAU[(f.trash || f.relic) ? 'basura' : f.state];
     let tt = H ? row[0] : row[1];
     const dragN = f.dragN;
-    if (H && !this.arcade && !f.trash) {
+    if (H && !this.arcade && !(f.trash || f.relic)) {
       tt *= 0.55 + 0.65 * s;
       // Recoger en plena arrancada en Lobo de Mar: el freno decide cuánto sufre la carne.
       if (f.state === 'arrancada') tt = clamp(0.8 + 0.5 * dragN, 0.9, 1.3);
@@ -1306,18 +1404,18 @@ export class FishingSession {
 
     // 4) Energía del calamar: se cansa en la zona dorada.
     const inSweet = f.tau >= f.sweet[0] && f.tau <= f.sweet[1];
-    if (inSweet && !f.trash) f.E -= (0.06 / (0.6 + W)) * (f.boss ? 0.5 : 1) * this.energyDrainMul * dt;
+    if (inSweet && !(f.trash || f.relic)) f.E -= (0.06 / (0.6 + W)) * (f.boss ? 0.5 : 1) * this.energyDrainMul * dt;
     if (f.bossPhase === 1) f.E = Math.max(f.E, 0.6);
     f.E = Math.max(0, f.E);
-    if (!f.trash && f.E <= 0.18 && f.state !== 'agotado' && f.state !== 'arrancada' && f.state !== 'tinta' && f.chain === 0 && (!f.boss || f.bossPhase === 3)) {
+    if (!(f.trash || f.relic) && f.E <= 0.18 && f.state !== 'agotado' && f.state !== 'arrancada' && f.state !== 'tinta' && f.chain === 0 && (!f.boss || f.bossPhase === 3)) {
       this.enterState(f, 'agotado', 1e9);
       this.emit({ type: 'exhausted' });
     }
 
     // 5) Agarre, zonas y castigos.
     const red = f.tau > f.good[1];
-    let slack = !f.trash && f.tau < f.good[0];
-    if (f.trash) {
+    let slack = !(f.trash || f.relic) && f.tau < f.good[0];
+    if (f.trash || f.relic) {
       // La basura no se raja: solo se desprende si la dejas mucho rato sin recoger.
       f.idleT = H ? 0 : f.idleT + dt;
       slack = f.idleT > 6;
@@ -1350,7 +1448,7 @@ export class FishingSession {
     } else f.breakT = 0;
     // Red de seguridad (Arcade): una vez por pelea, cámara lenta y rótulo con lo que hay que hacer.
     if (f.rescueT > 0) f.rescueT -= dt;
-    if (this.arcade && !f.trash && !f.rescueUsed && (f.hold < 0.25 || (f.torn && f.overAcc > P.tearLose - 0.5))) {
+    if (this.arcade && !(f.trash || f.relic) && !f.rescueUsed && (f.hold < 0.25 || (f.torn && f.overAcc > P.tearLose - 0.5))) {
       f.rescueUsed = true;
       f.rescueT = RESCUE_DUR;
       const jetty = red || f.state === 'avisoJet' || f.state === 'arrancada';
@@ -1375,6 +1473,7 @@ export class FishingSession {
     const f = this.fight!;
     this.pop.remove(f.squid);
     this.lostJigs++;
+    this.dropLoot(f, this.jig.x);
     this.emit({ type: 'lineBreak' });
     this.toIdle();
   }
@@ -1385,7 +1484,8 @@ export class FishingSession {
     this.pop.flee(f.squid);
     f.squid.state = 'flee';
     this.fight = null;
-    this.emit(f.trash ? { type: 'trashLost' } : { type: kind });
+    this.dropLoot(f, this.jig.x);
+    this.emit(f.trash || f.relic ? { type: 'trashLost' } : { type: kind });
     // La jibionera queda libre donde estaba: se sigue pescando.
     this.phase = 'fishing';
     this.vel = { x: 0, y: 0 };
@@ -1416,7 +1516,8 @@ export class FishingSession {
     v.torn = f.torn;
     v.boss = !!f.boss;
     v.bossPhase = f.bossPhase;
-    v.trash = !!f.trash;
+    v.trash = !!(f.trash || f.relic);
+    v.relic = f.relic;
     v.estG = f.estG;
     v.rescue = f.rescueT > 0;
     v.held = f.prevH;
@@ -1432,7 +1533,7 @@ export class FishingSession {
   get fightCue(): -1 | 0 | 1 {
     const f = this.fight;
     if (!f || this.phase !== 'fight') return 0;
-    return !f.trash && (f.state === 'avisoJet' || f.state === 'arrancada') ? -1 : 1;
+    return !(f.trash || f.relic) && (f.state === 'avisoJet' || f.state === 'arrancada') ? -1 : 1;
   }
 
   /** Agarre del calamar en la pelea (1 firme, 0 se suelta). */
@@ -1450,6 +1551,13 @@ export class FishingSession {
 
   get isBoss(): boolean {
     return !!this.fight?.boss;
+  }
+
+  /** Pieza del fondo enganchada ahora mismo (para dibujarla colgando del aparejo), o null. */
+  get hookedLoot(): { trash?: TrashId; relic?: RelicId; v: number } | null {
+    const f = this.fight;
+    if (!f || !(f.trash || f.relic)) return null;
+    return f.loot ?? { trash: f.trash, relic: f.relic, v: 0.5 };
   }
 
   /** Tensión normalizada 0..1+ respecto a lo que aguanta el calamar (τ). */

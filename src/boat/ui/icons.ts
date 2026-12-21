@@ -27,6 +27,11 @@ export const BI = {
   troll: svg('<path d="M10 7.5h11.5l-2 4h-8z"/><path d="M15 7.5V4.5h3"/><path d="M11.5 11.5C8 14 5 15.5 2.5 16"/><path d="M2.5 16l1.5 3.5M2.5 16l3.6-.9" /><path d="M1 13.5h3M14 15h8" opacity=".55"/>'),
   /** Recoger el hilo (curry): carrete con flecha. */
   reel: svg('<circle cx="11" cy="13" r="7"/><circle cx="11" cy="13" r="2.2"/><path d="M11 6V2.5M16.5 2.5l-2 3.5M20.5 9.5V4.5h-5"/>'),
+  /** Soltar hilo (carrete abierto): bobina y el hilo bajando con su flecha. */
+  spool: svg('<circle cx="9" cy="8.5" r="5.5"/><circle cx="9" cy="8.5" r="1.8"/><path d="M14.5 8.5h3.5v12"/><path d="M15 17.5l3 3 3-3"/>'),
+  /** Flecha de la ventana de pesca: arrimar el barco hacia allí. */
+  chevR: svg('<path d="M9 5l7 7-7 7"/>', 3.4),
+  chevL: svg('<path d="M15 5l-7 7 7 7"/>', 3.4),
   /** Nevera. */
   cooler: svg('<rect x="3.5" y="8.5" width="17" height="12" rx="2.2"/><path d="M3.5 12.5h17M9 8.5V6a3 3 0 0 1 6 0v2.5M10.5 16h3"/>'),
   /** Reloj. */

@@ -23,5 +23,6 @@ export function readSave(raw: string | null, d: SaveData): SaveData {
     buff: s.buff && typeof s.buff === 'object' && s.buff.left > 0 ? s.buff : null,
     records: s.records && typeof s.records === 'object' ? s.records : {},
     flags: { ...(s.flags ?? {}) },
+    relics: s.relics && typeof s.relics === 'object' ? s.relics : {},
   };
 }

@@ -1408,10 +1408,11 @@
   --gb-md: 60px;
 }
 .bm-hud.bm-m-anchor {
-  --inst-h: min(34vh, 290px);
+  /* Lo que deja libre la columna de botones encima del carrete (ver la botonera fondeado). */
+  --inst-h: clamp(196px, calc(100vh - var(--st) - var(--sb) - 422px), 340px);
 }
 .bm-hud.bm-m-curry {
-  --inst-h: min(24vh, 190px);
+  --inst-h: clamp(170px, 30vh, 260px);
 }
 
 /* ---------------------------------------------------------------- arriba */
@@ -1675,6 +1676,84 @@
   height: 100%;
   display: block;
 }
+/* Flechas junto al barco dibujado: mantener pulsada arrima el barco hacia lo que se ve a la derecha (o lo
+   aparta hacia la izquierda). El barco de la vista tiene la proa en x = 12 % y la flotación a un 15 % del alto. */
+.bm-fv-arrow {
+  appearance: none;
+  position: absolute;
+  z-index: 2;
+  top: max(3px, calc(15% - 26px));
+  left: calc(12% + 22px);
+  width: 34px;
+  height: 27px;
+  padding: 4px 7px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 2.5px solid var(--bm-ink);
+  color: #4a2a00;
+  background: radial-gradient(circle at 50% 28%, #fff0b8, #f6bd45 62%, #c97a16);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 3px 0 rgba(5, 7, 13, 0.75);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  transition: transform 0.08s, box-shadow 0.08s, opacity 0.2s;
+}
+/* Zona de toque más grande que el dibujo. */
+.bm-fv-arrow::before {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+.bm-fv-arrow svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.bm-fv-back {
+  left: 6px;
+  top: calc(15% + 20px);
+  width: 30px;
+  height: 26px;
+  padding: 4px 6px;
+  color: #e6f1fa;
+  background: radial-gradient(circle at 50% 28%, #8fa9bf, #48637b 62%, #22384b);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 3px 0 rgba(5, 7, 13, 0.75);
+  opacity: 0.7;
+}
+.bm-fv-arrow.bm-press {
+  transform: translateY(2px) scale(0.94);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 1px 0 rgba(5, 7, 13, 0.75);
+  opacity: 1;
+}
+/* Calamares a la vista más allá del aparejo: la flecha late y se asoma hacia ellos. */
+.bm-fv-arrow.bm-hot:not(.bm-press) {
+  animation: bm-fv-hot 1.4s ease-in-out infinite;
+}
+@keyframes bm-fv-hot {
+  0%,
+  100% {
+    transform: translateX(0);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 3px 0 rgba(5, 7, 13, 0.75), 0 0 0 0 rgba(255, 214, 110, 0);
+  }
+  50% {
+    transform: translateX(4px);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 3px 0 rgba(5, 7, 13, 0.75), 0 0 0 5px rgba(255, 214, 110, 0.35), 0 0 18px rgba(255, 200, 80, 0.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-fv-arrow.bm-hot:not(.bm-press) {
+    animation: none;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 3px 0 rgba(5, 7, 13, 0.75), 0 0 0 4px rgba(255, 214, 110, 0.45);
+  }
+}
+body.fighting .bm-fv-arrow {
+  display: none;
+}
 /* Sombra interior: la ventana submarina tiene marco y profundidad. */
 .bm-fishpane::after {
   content: '';
@@ -1684,54 +1763,69 @@
   box-shadow: inset 0 0 22px rgba(0, 6, 18, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.08);
 }
 .bm-sonar {
+  --son-side: 112px;
   position: relative;
   flex: 1;
   min-width: 0;
   background: #030c22;
 }
-/* Fondeado / curry: columna de sonda a la derecha, con cabecera de datos grandes y el ecograma debajo. */
+/* Fondeado / curry: una sola ventana a todo el ancho. Arriba la vista de pesca (unos 2/3) y debajo, separada
+   por una línea horizontal, la franja de la sonda: lecturas a la izquierda y el ecograma a la derecha. */
+.bm-m-anchor .bm-instp,
+.bm-m-curry .bm-instp {
+  flex-direction: column;
+}
 .bm-m-anchor .bm-sonar,
 .bm-m-curry .bm-sonar {
-  --son-head: 64px;
+  --son-side: 104px;
   flex: none;
-  width: clamp(104px, 31%, 150px);
-  border-left: 3px solid var(--bm-ink);
+  height: clamp(62px, 33%, 112px);
+  border-top: 3px solid var(--bm-ink);
+  box-shadow: inset 0 1.5px 0 rgba(242, 179, 61, 0.45);
+  container-type: size;
 }
+/* Ecograma: a la derecha del bloque de lecturas, sin que este tape los ecos. */
 .bm-sonar-cv {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  top: 0;
+  left: var(--son-side);
+  width: calc(100% - var(--son-side));
   height: 100%;
   display: block;
 }
-.bm-m-anchor .bm-sonar-cv,
-.bm-m-curry .bm-sonar-cv {
-  top: var(--son-head);
-  height: calc(100% - var(--son-head));
-}
-/* Lecturas encima de la sonda (navegando): profundidad grande, velocidad y fondo. */
+/* Lecturas: bloque a la izquierda de la franja (profundidad grande y, debajo, lo demás). */
 .bm-read {
   position: absolute;
   left: 0;
   top: 0;
-  right: 22px;
+  bottom: 0;
+  width: var(--son-side);
+  box-sizing: border-box;
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 5px 10px 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 10px 6px;
+  overflow: hidden;
   font-size: 12px;
   font-weight: 800;
   color: #b9d3e2;
-  background: linear-gradient(180deg, rgba(3, 12, 28, 0.88), rgba(3, 12, 28, 0));
+  background: linear-gradient(180deg, #123250, #08192d);
+  border-right: 2px solid var(--bm-ink);
+  box-shadow: inset -1px 0 0 rgba(242, 179, 61, 0.45);
   pointer-events: none;
   white-space: nowrap;
 }
 .bm-read b {
   color: #fff;
-  font-size: 20px;
+  font-size: 25px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.bm-read-d {
+  line-height: 1;
 }
 .bm-read-d small {
   font-size: 13px;
@@ -1739,7 +1833,7 @@
   color: #b9d3e2;
 }
 .bm-read-v b {
-  font-size: 15px;
+  font-size: 14px;
 }
 .bm-read-k {
   display: none;
@@ -1748,8 +1842,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #ffd56a;
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 1.2;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -1773,84 +1871,13 @@
   background: #5ee07a;
 }
 .bm-son-tag {
-  position: absolute;
-  left: 8px;
-  bottom: 4px;
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(242, 179, 61, 0.8);
-  pointer-events: none;
-}
-/* Navegando: bloque de lecturas a la izquierda (sin tapar los ecos) y el ecograma a la derecha. */
-.bm-m-sail .bm-sonar {
-  --son-side: 112px;
-}
-.bm-m-sail .bm-sonar-cv {
-  left: var(--son-side);
-  width: calc(100% - var(--son-side));
-}
-.bm-m-sail .bm-read {
-  right: auto;
-  bottom: 0;
-  width: var(--son-side);
-  box-sizing: border-box;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
-  padding: 4px 10px 14px;
-  background: linear-gradient(180deg, #123250, #08192d);
-  border-right: 2px solid var(--bm-ink);
-  box-shadow: inset -1px 0 0 rgba(242, 179, 61, 0.45);
-}
-.bm-m-sail .bm-read-d b {
-  font-size: 25px;
-}
-.bm-m-sail .bm-read-v b {
-  font-size: 14px;
-}
-.bm-m-sail .bm-read-b {
-  font-size: 10px;
-}
-.bm-m-sail .bm-son-tag {
   display: none;
 }
-/* Cabecera de la columna (fondeado / curry): «FONDO · 19°C», la profundidad en grande y el tipo de fondo. */
+/* Fondeado / curry: profundidad, tipo de fondo con su punto y temperatura del agua (sin la velocidad). */
 .bm-m-anchor .bm-read,
 .bm-m-curry .bm-read {
-  right: 0;
-  height: var(--son-head);
-  box-sizing: border-box;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 1px;
-  padding: 4px 8px 5px;
-  background: linear-gradient(180deg, #123250, #08192d);
-  border-bottom: 2px solid var(--bm-ink);
-  box-shadow: inset 0 -1px 0 rgba(242, 179, 61, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-.bm-m-anchor .bm-read-k,
-.bm-m-curry .bm-read-k {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 9.5px;
-  font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--bm-amber);
-}
-.bm-read-t {
-  color: #8fd3ff;
-  letter-spacing: 0.02em;
-}
-.bm-m-anchor .bm-read-d,
-.bm-m-curry .bm-read-d {
-  line-height: 1;
+  gap: 3px;
+  padding: 4px 9px 5px;
 }
 .bm-m-anchor .bm-read b,
 .bm-m-curry .bm-read b {
@@ -1863,14 +1890,46 @@
 }
 .bm-m-anchor .bm-read-b,
 .bm-m-curry .bm-read-b {
-  font-size: 10px;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  order: 2;
 }
-.bm-m-anchor .bm-son-tag,
-.bm-m-curry .bm-son-tag {
+.bm-m-anchor .bm-read-k,
+.bm-m-curry .bm-read-k {
+  display: block;
+  order: 3;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.bm-read > * {
+  flex: none;
+}
+/* Franja muy baja (móvil pequeño, curry): las lecturas se compactan para que quepan las tres. */
+@container (max-height: 78px) {
+  .bm-read {
+    gap: 1px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .bm-m-anchor .bm-read b,
+  .bm-m-curry .bm-read b {
+    font-size: 22px;
+  }
+  .bm-read-d small {
+    font-size: 12px;
+  }
+  .bm-read-b,
+  .bm-m-anchor .bm-read-k,
+  .bm-m-curry .bm-read-k {
+    font-size: 9.5px;
+  }
+}
+/* De la cabecera solo la temperatura (la etiqueta «Fondo» sobra junto a la profundidad). */
+.bm-read-k > span:first-child {
   display: none;
+}
+.bm-read-t {
+  color: #8fd3ff;
+  letter-spacing: 0.02em;
 }
 .bm-son-alert {
   top: 30px;
@@ -1879,8 +1938,10 @@
 }
 .bm-m-anchor .bm-son-alert,
 .bm-m-curry .bm-son-alert {
-  right: 2px;
-  font-size: 15px;
+  top: 50%;
+  margin-top: -12px;
+  right: 34px;
+  font-size: 17px;
   white-space: nowrap;
 }
 .bm-instp:has(.bm-son-alert.bm-on) {
@@ -2452,6 +2513,56 @@ body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
     left: calc(var(--sl) + 96px);
   }
 }
+/* Fondeado en vertical, como en el boceto: el grande abajo, centrado entre el timón (≈110 px) y el carrete
+   (≈148 px); los demás en columna a la derecha encima del carrete (el cuarto, a la izquierda del primero), sin
+   tocar la ventana (que se ajusta a lo que deja libre la columna, ver --inst-h). La botonera ocupa todo el ancho
+   para colocar cada botón respecto a la pantalla. */
+@media (orientation: portrait) {
+  .bm-kit.bm-m-anchor .bm-dock {
+    left: var(--sl);
+    right: var(--sr);
+    bottom: var(--sb);
+    width: auto;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > .bm-gb {
+    left: auto;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='0'] {
+    right: calc(148px + max(4px, (100% - 110px - 148px - var(--gb-xl)) / 2));
+    bottom: 26px;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'],
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+    right: 16px;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
+    bottom: 174px;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+    bottom: 266px;
+  }
+  .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+    right: calc(42px + var(--gb-md));
+    bottom: 174px;
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock {
+    left: var(--sl);
+    right: var(--sr);
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > .bm-gb {
+    right: auto;
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='0'] {
+    left: calc(148px + max(4px, (100% - 110px - 148px - var(--gb-xl)) / 2));
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'],
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
+    left: 16px;
+  }
+  body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
+    left: calc(42px + var(--gb-md));
+  }
+}
 /* Prototipo (sin kit): el carrete propio es una barra a la derecha. */
 .bm-hud:not(.bm-kit).bm-m-anchor .bm-dock {
   right: calc(var(--sr) + 100px);
@@ -2567,9 +2678,12 @@ body.zurdo .bm-curry .bm-stickzone {
     --gb-xl: 78px;
     --gb-md: 54px;
   }
-  .bm-hud.bm-m-anchor,
+  /* La ventana baja hasta justo encima del timón (fondeado, más pequeño; al curry, entero). */
+  .bm-hud.bm-m-anchor {
+    --inst-h: calc(100vh - var(--st) - var(--sb) - 62px - 118px);
+  }
   .bm-hud.bm-m-curry {
-    --inst-h: calc(100vh - var(--st) - var(--sb) - 62px - 150px);
+    --inst-h: calc(100vh - var(--st) - var(--sb) - 62px - 134px);
   }
   .bm-inst {
     right: auto;
@@ -2625,22 +2739,26 @@ body.zurdo .bm-curry .bm-stickzone {
     bottom: 6px;
   }
   .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
-    right: calc(var(--gb-xl) + 12px);
+    right: calc(var(--gb-xl) + 20px);
+  }
+  /* Separados lo justo para que las etiquetas largas («Linterna») quepan sin tocarse. */
+  .bm-kit.bm-m-anchor .bm-dock > .bm-gb-md .bm-gb-lb {
+    max-width: calc(var(--gb-md) + 32px);
   }
   .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
-    right: calc(var(--gb-xl) + var(--gb-md) + 30px);
+    right: calc(var(--gb-xl) + var(--gb-md) + 50px);
   }
   .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
-    right: calc(var(--gb-xl) + 2 * var(--gb-md) + 48px);
+    right: calc(var(--gb-xl) + 2 * var(--gb-md) + 80px);
   }
   body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='1'] {
-    left: calc(var(--gb-xl) + 12px);
+    left: calc(var(--gb-xl) + 20px);
   }
   body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='2'] {
-    left: calc(var(--gb-xl) + var(--gb-md) + 30px);
+    left: calc(var(--gb-xl) + var(--gb-md) + 50px);
   }
   body.zurdo .bm-kit.bm-m-anchor .bm-dock > [data-slot='3'] {
-    left: calc(var(--gb-xl) + 2 * var(--gb-md) + 48px);
+    left: calc(var(--gb-xl) + 2 * var(--gb-md) + 80px);
   }
   /* En la pelea, la ventana de pesca baja justo debajo de la barra del calamar (no queda tapada). */
   body.fighting .bm-hud {

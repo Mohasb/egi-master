@@ -32,13 +32,16 @@ export function sonarRange(maxDepth: number): number {
   return Math.max(5, Math.ceil((Math.max(0, maxDepth) * 1.15) / 5) * 5);
 }
 
-/** Paso de la rejilla de profundidad (m) para que quepan unas 3-5 marcas legibles. */
-export function gridStep(range: number): number {
-  if (range <= 6) return 1;
-  if (range <= 12) return 2;
-  if (range <= 25) return 5;
-  if (range <= 60) return 10;
-  return 20;
+const STEPS = [1, 2, 5, 10, 20, 50] as const;
+
+/**
+ * Paso de la rejilla de profundidad (m) para que quepan unas 3-5 marcas legibles. Con `px` (alto del
+ * ecograma en px CSS) se abre más si las marcas quedarían a menos de `minPx` (franja baja: números sin amontonar).
+ */
+export function gridStep(range: number, px = Infinity, minPx = 17): number {
+  let i = range <= 6 ? 0 : range <= 12 ? 1 : range <= 25 ? 2 : range <= 60 ? 3 : 4;
+  while (i < STEPS.length - 1 && (STEPS[i] / range) * px < minPx) i++;
+  return STEPS[i];
 }
 
 /** Cuántas columnas se ven: unas 2,2 px (CSS) por ping, para que los ecos no se apelotonen en la sonda estrecha. */
@@ -111,8 +114,8 @@ export class Sonar {
     g.addColorStop(0.5, '#061838');
     g.addColorStop(1, '#030c22');
     this.bg = g;
-    this.fontScale = `800 ${Math.round(10 * dpr)}px system-ui, sans-serif`;
-    this.fontTag = `900 ${Math.round(10.5 * dpr)}px system-ui, sans-serif`;
+    this.fontScale = `800 ${Math.round(11 * dpr)}px system-ui, sans-serif`;
+    this.fontTag = `900 ${Math.round(11 * dpr)}px system-ui, sans-serif`;
     return W > 2 && H > 2;
   }
 
@@ -120,7 +123,7 @@ export class Sonar {
     if (!this.resize()) return;
     const { w: W, h: H, dpr } = this;
     const ctx = this.ctx;
-    const gut = Math.round(22 * dpr); // canal de la escala, a la derecha
+    const gut = Math.round(24 * dpr); // canal de la escala, a la derecha
     const PW = W - gut; // ancho del historial
     const n = Math.min(this.cols.length, visibleCols(PW / dpr, this.maxCols));
     const nMax = visibleCols(PW / dpr, this.maxCols);
@@ -158,7 +161,7 @@ export class Sonar {
     }
 
     // Rejilla de profundidad.
-    const step = gridStep(S);
+    const step = gridStep(S, (H - top) / dpr);
     ctx.strokeStyle = 'rgba(160,210,255,0.16)';
     ctx.lineWidth = Math.max(1, dpr * 0.75);
     ctx.setLineDash([3 * dpr, 4 * dpr]);

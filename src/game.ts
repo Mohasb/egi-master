@@ -26,7 +26,7 @@ import { CoastMap } from './ui/coastMap';
 import type { SceneKind } from './render/world';
 import { Hud } from './ui/hud';
 import { Tutorial } from './ui/tutorial';
-import { Menu, showCatchCard, showTrashCard } from './ui/menu';
+import { Menu, showCatchCard, showTrashCard, showRelicCard } from './ui/menu';
 import { TRASH, jigKey, ownedKeys, parseKey } from './data/economy';
 import { applyBuff, catchOffer, decideCatch, shouldInvite, type BuffMemo } from './features/cooking';
 import { showProInvite, syncBuffChip } from './ui/catchCard';
@@ -732,6 +732,21 @@ export class Game {
       document.body.classList.remove('boat-card');
       done();
     };
+    if (c.relic) {
+      // Tesoro del fondo: doblones (cofre o anticuario) y a la vitrina del cuaderno. No es una captura.
+      const id = c.relic;
+      const relics = (this.save.relics ??= {});
+      const nth = (relics[id] ?? 0) + 1;
+      showRelicCard(c, nth, () => {
+        relics[id] = nth;
+        const coins = c.relicCoins ?? 0;
+        if (id === 'cofre') this.save.chestCoins = (this.save.chestCoins ?? 0) + coins;
+        if (coins > 0) this.earn(coins, id === 'cofre' ? tx('cofre del fondo', 'sunken chest') : tx('tesoro del fondo', 'sunken treasure'));
+        writeSave(this.save);
+        finish();
+      });
+      return;
+    }
     if (c.trash) {
       const t = TRASH[c.trash];
       showTrashCard(c, () => {

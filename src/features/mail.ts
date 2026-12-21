@@ -37,6 +37,15 @@ const IC: Record<MailItem['ic'], string> = {
 /** Cartas de la v1.0, de la más nueva a la más vieja. */
 export const MAIL: MailItem[] = [
   {
+    id: 'v13-update',
+    ic: 'boat',
+    t: ['¡Cofres en el fondo! (v1.3)', 'Chests on the seabed! (v1.3)'],
+    p: [
+      'Grumete, abre bien los ojos. La ventana de pesca y la sonda van ahora <b>una encima de otra</b>, y los botones ya no se pisan. Si ves bichos más adelante, mantén la <b>flechita junto al barco</b> y te acercas sin perder el fondeo. Si subes la potera y te arrepientes, toca <b>Soltar</b> y vuelve al fondo. Ahí abajo ya no solo hay calamares: <b>sepias, pulpos, potas</b> y compañía. Y entre la posidonia hay trastos raros y <b>cofres con doblones</b>. Arrástrales la potera por encima, a ver si muerden.',
+      'Deckhand, keep your eyes peeled. The fishing window and the sonar now sit <b>one above the other</b>, and the buttons no longer step on each other. Spot critters further ahead? Hold the <b>little arrow by the boat</b> and close in without losing your anchorage. Reeled the jig up and regret it? Tap <b>Free spool</b> and it drops back to the bottom. Down there it is not only squid any more: <b>cuttlefish, octopus, flying squid</b> and friends. And among the seagrass lie odd relics and <b>chests full of doubloons</b>. Drag your jig over them and see if they bite.',
+    ],
+  },
+  {
     id: 'v12-update',
     ic: 'boat',
     t: ['¡Sonda nueva y puerto a estrenar! (v1.2)', 'New sonar and a fresh harbour! (v1.2)'],

@@ -198,7 +198,7 @@ export function applyEvent(b: BoatSave, e: OutingEvent): number[] {
       else if (m.kind === 'cast' && c.method === 'lance') add = n;
       else if (m.kind === 'rig' && c.method === 'fondo') add = n;
       else if (m.kind === 'night' && e.night) add = n;
-      else if (m.kind === 'benthic' && (c.species === 'sepia' || c.species === 'octopus')) add = 1;
+      else if (m.kind === 'benthic' && (c.species === 'sepia' || c.species === 'octopus' || c.species === 'eledoneCirrhosa' || c.species === 'eledoneMoschata')) add = 1;
     }
     if (!add) return;
     b.prog[i] = Math.min(m.n, b.prog[i] + add);

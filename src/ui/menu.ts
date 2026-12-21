@@ -7,7 +7,8 @@ import type { SaveData } from '../save';
 import type { Catch, CatchMethod } from '../sim/fishing';
 import { GAME, versionLabel } from '../config/game';
 import { egiSvg } from './egiArt';
-import { speciesArt, trashArt } from './art';
+import { speciesArt, trashArt, relicArt } from './art';
+import { RELICS, RELIC_ORDER, CHEST_JACKPOT, bottleNote } from '../data/relics';
 import { CAPTAIN, COIN, ICON } from './icons';
 import { installState, promptInstall } from './install';
 import '../styles/menu.css';
@@ -408,13 +409,13 @@ export class Menu {
     body.querySelector('#btnTut')!.addEventListener('click', () => (this.close(), this.a.onRestartTutorial()));
   }
 
-  /** Sepia y pulpo aún sin pescar: lámina en negro con la pista de dónde salen (en barco, a fondo). */
+  /** Especies de barco aún sin pescar: lámina en negro con la pista de dónde salen. */
   private nextPlates() {
     const got = new Set(this.a.save.catches.map((c) => c.species));
-    const ids = (['sepia', 'octopus'] as SpeciesId[]).filter((id) => !got.has(id));
+    const ids = (Object.keys(NEXT_HINT) as SpeciesId[]).filter((id) => !got.has(id));
     if (!ids.length) return '';
     return `<h3>${tx('Por descubrir', 'Yet to discover')}</h3><div class="plates next">${ids
-      .map((id) => `<div class="plate locked">${speciesArt(id)}<b>${SPECIES[id].common}</b><i>${SPECIES[id].latin}</i><small>${tx('En barco · pegado al fondo', 'By boat · right on the bottom')}</small></div>`)
+      .map((id) => `<div class="plate locked">${speciesArt(id)}<b>${SPECIES[id].common}</b><i>${SPECIES[id].latin}</i><small>${NEXT_HINT[id]}</small></div>`)
       .join('')}</div>`;
   }
 
@@ -427,7 +428,7 @@ export class Menu {
         <div class="me-cap">${CAPTAIN}</div>
         <div class="me-say"><b>${who}</b><p>${tx('¡Este cuaderno está más vacío que la bodega de un pirata sin suerte! Lanza la jibionera y aquí apuntaremos cada calamar: especie, peso y dónde picó.', 'This logbook is emptier than an unlucky pirate\'s hold! Cast your jig and we will note every squid here: species, weight and where it bit.')}</p></div>
         ${sv.cleaned ? `<div class="me-clean">${tx('Puerto más limpio: has sacado', 'Cleaner harbour: you have removed')} <b>${sv.cleaned}</b> ${tx('piezas de basura.', 'pieces of rubbish.')}</div>` : ''}
-      </div>${recipeBookHtml(sv)}${this.nextPlates()}`;
+      </div>${recipeBookHtml(sv)}${relicShelf(sv)}${this.nextPlates()}`;
       return;
     }
     const best = c.reduce((a, b) => (b.weightG > a.weightG ? b : a));
@@ -449,6 +450,7 @@ export class Menu {
         })
         .join('')}</div>
       ${recipeBookHtml(sv)}
+      ${relicShelf(sv)}
       ${this.nextPlates()}
       <div class="log">${[...c]
         .reverse()
@@ -472,6 +474,17 @@ export class Menu {
   }
 }
 
+/** Especies que salen en barco y aún no tienes: dónde buscarlas (cuaderno, «Por descubrir»). */
+const NEXT_HINT: Partial<Record<SpeciesId, string>> = {
+  sepia: tx('En barco · pegada al fondo de arena o pradera', 'By boat · right on sand or seagrass'),
+  octopus: tx('En barco · a fondo, entre piedras', 'By boat · on the bottom, among rocks'),
+  eledoneMoschata: tx('En barco · arena, poco fondo', 'By boat · sand, shallow'),
+  eledoneCirrhosa: tx('En barco · fondo blando, más de 12 m', 'By boat · soft bottom, over 12 m'),
+  illex: tx('En barco · más de 10 m, mejor de noche', 'By boat · over 10 m, best at night'),
+  todarodes: tx('En barco · de noche, más de 16 m', 'By boat · at night, over 16 m'),
+  sepiola: tx('En barco · arena, de noche (rarísima)', 'By boat · sand, at night (very rare)'),
+};
+
 /** Cómo se pescó cada captura (cuaderno). */
 const HOW: Record<CatchMethod, string> = {
   costa: tx('Desde costa', 'From the shore'),
@@ -483,6 +496,79 @@ const HOW: Record<CatchMethod, string> = {
 
 /** Ficha de la captura con tres destinos: vive en ./catchCard (WP3). */
 export { showCatchCard } from './catchCard';
+
+/**
+ * Ficha de un tesoro del fondo (barco). El cofre se abre con un toque y enseña los doblones; los objetos raros
+ * van a la vitrina del cuaderno y el anticuario del puerto paga algo por verlos. `nth` = veces que lo llevas.
+ */
+export function showRelicCard(c: Catch, nth: number, onDone: () => void) {
+  const modal = document.getElementById('catchCard')!;
+  const panel = document.getElementById('catchPanel')!;
+  const r = RELICS[c.relic!];
+  const coins = c.relicCoins ?? 0;
+  const chest = r.id === 'cofre';
+  const big = chest && coins >= CHEST_JACKPOT[0];
+  const note = r.id === 'mensaje' ? `<p class="ck-note">${bottleNote((coins * 7919) % 1000 / 1000)}</p>` : '';
+  const say = chest
+    ? tx('¡Por las barbas de Neptuno! Un cofre de verdad. Ábrelo, grumete, que me tiemblan las rodillas.', 'By Neptune\'s beard! A real chest. Open it, deckhand, my knees are shaking.')
+    : nth > 1
+      ? tx('Otro más para la vitrina. A este paso abrimos un museo.', 'Another one for the cabinet. At this rate we will open a museum.')
+      : tx('¡Esto no es un calamar, pero vale su peso en historias! A la vitrina.', 'That is no squid, but it is worth its weight in stories! Into the cabinet.');
+  panel.innerHTML = `
+    <div class="ck-artwrap relic${chest ? ' chest' : ''}">${chest ? '<div class="ck-rays"></div>' : ''}<div class="card-art">${relicArt(r.id)}</div><span class="ck-class c-relic">${chest ? tx('Cofre del fondo', 'Sunken chest') : tx('Tesoro del fondo', 'Sunken treasure')}</span></div>
+    <h2>${r.name}</h2>
+    <p class="latin">${r.tag}</p>
+    <p class="legal">${r.text}</p>${note}
+    <div class="ck-say"><span class="ck-say-av">${CAPTAIN}</span><p>${say}</p></div>
+    <p class="legal ck-relic-pay">${chest ? tx('¿Qué habrá dentro?', 'What could be inside?') : `${tx('El anticuario del puerto paga', 'The harbour antique dealer pays')} ${coin(coins)} ${tx('por echarle un ojo.', 'for a look.')} ${nth > 1 ? `${tx('Llevas', 'You have')} ${nth}.` : tx('¡Nuevo en tu vitrina!', 'New in your cabinet!')}`}</p>
+    <div class="row" style="margin-top:12px"><button id="btnRelic">${chest ? tx('Abrir el cofre', 'Open the chest') : `${tx('A la vitrina', 'Into the cabinet')} ${coin(coins)}`}</button></div>`;
+  modal.classList.remove('hidden');
+  fxHideQuip();
+  const stamp = panel.querySelector<HTMLElement>('.ck-class')!;
+  setTimeout(() => stamp.isConnected && stamp.classList.add('in'), 450);
+  const btn = panel.querySelector<HTMLButtonElement>('#btnRelic')!;
+  let opened = !chest;
+  let done = false;
+  btn.addEventListener('click', (ev) => {
+    if (done) return;
+    const [x, y] = fxCenter(ev.currentTarget as Element);
+    if (!opened) {
+      // Se abre: el oro brilla y aparece el premio.
+      opened = true;
+      const art = panel.querySelector<HTMLElement>('.card-art')!;
+      art.innerHTML = relicArt('cofre', true);
+      art.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18) rotate(-3deg)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 480, easing: 'ease-out' });
+      const [ax, ay] = fxCenter(art);
+      fxBurst(ax, ay, 'star', big ? 26 : 14, big ? 160 : 110);
+      panel.querySelector('.ck-relic-pay')!.innerHTML = big
+        ? `<b class="ck-jackpot">${tx('¡TESORO PIRATA!', 'PIRATE TREASURE!')}</b> ${coin(coins)}`
+        : `${tx('Dentro hay', 'Inside there are')} ${coin(coins)}`;
+      btn.innerHTML = `${tx('¡Al bolsillo!', 'Pocket it!')} ${coin(coins)}`;
+      return;
+    }
+    done = true;
+    fxBurst(x, y, 'star', 10, 90);
+    const art = panel.querySelector<HTMLElement>('.card-art');
+    art?.animate([{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.05)', offset: 0.3 }, { transform: 'translateY(110px) scale(.4)', opacity: 0 }], { duration: 420, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => {
+      modal.classList.add('hidden');
+      onDone();
+    }, 400);
+  });
+}
+
+/** Vitrina del cuaderno: los tesoros del fondo sacados (y los que faltan, en sombra). */
+function relicShelf(sv: SaveData): string {
+  const got = sv.relics ?? {};
+  const any = RELIC_ORDER.some((id) => (got[id] ?? 0) > 0);
+  if (!any) return '';
+  return `<h3>${tx('Vitrina: tesoros del fondo', 'Cabinet: sunken treasures')}</h3><div class="plates relics">${RELIC_ORDER.map((id) => {
+    const n = got[id] ?? 0;
+    return n > 0
+      ? `<div class="plate">${relicArt(id, id === 'cofre')}<b>${RELICS[id].name}</b><small>×${n}${id === 'cofre' && sv.chestCoins ? ` · ${sv.chestCoins} ${tx('doblones', 'doubloons')}` : ''}</small></div>`
+      : `<div class="plate locked">${relicArt(id)}<b>???</b><small>${tx('En barco · en el fondo', 'By boat · on the bottom')}</small></div>`;
+  }).join('')}</div>`;
+}
 
 /** Ficha de basura sacada del fondo: al contenedor y unos doblones por limpiar el puerto. */
 export function showTrashCard(c: Catch, onDone: () => void) {

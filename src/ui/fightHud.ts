@@ -187,7 +187,7 @@ export class FightHud {
       c.root = rootCls;
       this.root.className = rootCls;
     }
-    const name = v.trash ? tx('¿Basura?', 'Rubbish?') : v.boss ? tx('Kraken', 'Kraken') : o.arcade ? tx('Calamar', 'Squid') : '¿?';
+    const name = v.relic === 'cofre' ? tx('¿Un cofre?!', 'A chest?!') : v.relic ? tx('¿Algo antiguo?', 'Something old?') : v.trash ? tx('¿Basura?', 'Rubbish?') : v.boss ? tx('Kraken', 'Kraken') : o.arcade ? tx('Calamar', 'Squid') : '¿?';
     if (name !== c.name) this.nameEl.textContent = c.name = name;
     const est = !o.arcade && !v.boss && !v.trash ? `~${v.estG} g` : '';
     if (est !== c.est) this.estEl.textContent = c.est = est;
