@@ -1,28 +1,38 @@
 /**
- * Salida con amigos en barco (API pública).
+ * Pescar con amigos (API pública).
  *
- *   initOuting({ launch })   — una vez al arrancar (main.ts). `launch()` abre el modo barco y devuelve
- *                              el BoatMode (o null si no se pudo).
- *   openOutingLobby(code?)   — abre el lobby (botón «Salir con amigos» del puerto).
- *   joinOuting(code)         — unirse a la salida de un amigo (Tripulación > Amigos).
- *   inviteFriend(uid, name)  — invitar a un amigo conectado a mi salida (le sale un aviso).
+ *   initOuting({ launch, save }) — una vez al arrancar (main.ts). `launch()` abre el modo barco y devuelve el
+ *                                  BoatMode (o null si no se pudo).
+ *   boatSailed(boat)             — main.ts avisa de que se ha salido en barco con ¡A Pescar!.
+ *   openOutingLobby()            — abre el panel «Pescar con amigos» (botón del puerto y pestaña Amigos).
  *
- * Transporte: Supabase Realtime (broadcast + presence) en el canal «egi-outing-<código>», sin tablas.
- * Pruebas: `?debug&mpuser=<nombre>` entra sin cuenta (cliente anónimo) y `&mpnet=local` usa
- * BroadcastChannel entre pestañas (sin red). `&mplag=<ms>` simula latencia (solo con mpnet=local).
+ * Cómo funciona (todo con Supabase Realtime, sin tablas):
+ * - Canal global «egi-lobby»: cada jugador con sesión publica dónde está (barco, costa o puerto, zona, su
+ *   salida y cuántos van). Es la lista «Pescando ahora» y el chat de todos.
+ * - Cada jugador con sesión que sale en barco abre su salida («egi-outing-<código fijo de su cuenta>»). Solo,
+ *   se juega igual que siempre (reloj libre y barcos de la IA). Los demás le ven en la lista y, al tocarle:
+ *   «Subir a su barco» (él lleva el timón) o «Ir en mi barco» (mismo mar, misma hora, mismos bancos).
+ * - Si se recarga la página o se sale y se vuelve, se retoma la salida (localStorage). Si al patrón se le cae
+ *   la conexión, sus tripulantes le esperan SKIPPER_GRACE s antes de quedarse con su barca.
+ *
+ * Pruebas: ver net.ts (?debug&mpuser=<nombre>&mpnet=local&mplag=<ms>).
  */
 import './mp.css';
 import { tx } from '../../i18n';
-import { makeCode, normOutingCode, outingCodeOk } from './logic';
-import { Lobby } from './lobby';
+import { normOutingCode, outingCodeOk, type Member } from './logic';
+import { FriendsPanel, type PanelState } from './lobby';
 import { OutingRoom } from './room';
-import { localTransport, supabaseTransport, type Transport } from './transport';
-import type { BoatMpApi, BoatMpHooks } from './types';
-import type { MpLink } from './link';
-import { initAccount, onProfile, profile } from '../../cloud/account';
-import { cloudHint, supabase, SUPABASE_URL, SUPABASE_KEY } from '../../cloud/client';
-import { S as crewS, setOutingTag, inviteToOuting, onOutingInvite } from '../../crew/live';
+import { LobbyNet } from './players';
+import { ChatUI } from './chat';
+import { MpLink } from './link';
+import { codeFor, parseSaved, resumeRole, RESUME_WAIT, type Player, type Where } from './social';
+import { keyFor, savedKey, transportFor, whoAmI, whoNow, type Who } from './net';
+import type { BoatMpHooks, BoatMpApi } from './types';
+import type { SaveData } from '../../save';
+import { onProfile, signInGoogle } from '../../cloud/account';
 import { shareInvite, readInvite, consumeInvite } from '../../share';
+import { HARBOUR, ISLAND, inPort, seaDist } from '../coast';
+import { COAST_PLACES, PLACES } from '../../sim/quay';
 
 /** Lo que hace falta del modo barco (BoatMode lo cumple). */
 export interface MpBoat {
@@ -30,94 +40,136 @@ export interface MpBoat {
   mpApi(): BoatMpApi;
 }
 
-interface Who {
-  u: string;
-  n: string;
-  /** cuenta de pruebas (sin sesión): cliente anónimo de Supabase */
-  test?: boolean;
-}
-
 let launch: (() => MpBoat | null) | null = null;
+let save: SaveData | null = null;
+let boat: MpBoat | null = null;
 let room: OutingRoom | null = null;
 let link: MpLink | null = null;
-let lobby: Lobby | null = null;
 let offRoom: (() => void) | null = null;
+let lobby: LobbyNet | null = null;
+let lobbyWho: string | null = null;
+let panel: FriendsPanel | null = null;
+let chat: ChatUI | null = null;
+let busy: string | null = null;
+let panelErr: string | null = null;
+let invite: { code: string; n: string } | null = null;
+/** Cada intento de unirse/volver: si cambia, el anterior se abandona. */
+let attempt = 0;
 
-const params = () => new URLSearchParams(location.search);
-const debugOn = () => import.meta.env.DEV || params().has('debug');
+const $ = (id: string) => document.getElementById(id);
+const visible = (id: string) => {
+  const e = $(id);
+  return !!e && !e.classList.contains('hidden');
+};
+const atSea = () => !!boat && visible('boatScreen');
 
-/** Quién soy: la cuenta (solo el nombre de usuario) o el jugador de pruebas de ?debug&mpuser=. */
-async function whoAmI(): Promise<Who | null> {
-  const fake = debugOn() ? params().get('mpuser') : null;
-  if (fake) {
-    const n = fake.replace(/[^a-z0-9_]/gi, '').slice(0, 20) || 'grumete';
-    let id = sessionStorage.getItem('egi-mp-test-id');
-    if (!id) sessionStorage.setItem('egi-mp-test-id', (id = `t-${n}-${Math.random().toString(36).slice(2, 8)}`));
-    return { u: id, n, test: true };
-  }
-  try {
-    let p = profile();
-    if (!p && cloudHint()) p = await initAccount();
-    return p ? { u: p.id, n: p.username } : null;
-  } catch {
-    return null;
-  }
+/* ------------------------------------------------------------------ dónde estoy */
+
+function boatZone(x: number, z: number): string {
+  if (inPort(x, z) || Math.hypot(x - HARBOUR.x, z - HARBOUR.z) < 60) return tx('Puerto', 'Harbour');
+  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 70) return tx('La isla', 'The island');
+  if (seaDist(x, z) > 230) return tx('Mar adentro', 'Open sea');
+  if (x < -170) return tx('Poniente', 'West coast');
+  if (x > 170) return tx('Levante', 'East coast');
+  return tx('La bahía', 'The bay');
 }
 
-let anon: Promise<import('@supabase/supabase-js').SupabaseClient> | null = null;
-function transportFor(code: string, who: Who): Transport {
-  const q = params();
-  if (debugOn() && q.get('mpnet') === 'local') return localTransport(code, who.u, Number(q.get('mplag')) || 0);
-  if (who.test) {
-    // Jugador de pruebas: cliente anónimo aparte (sin tocar la sesión guardada del navegador).
-    anon ??= import('@supabase/supabase-js')
-      .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'egi-mp-anon' } }))
-      .catch((e: unknown) => {
-        anon = null; // sin red: se vuelve a intentar en el siguiente reintento
-        throw e;
-      });
-    return supabaseTransport(code, who.u, () => anon!);
+function where(): Where {
+  if (atSea()) return 'barco';
+  if (visible('home') || visible('start') || visible('loadScreen') || visible('setup') || visible('feat')) return 'puerto';
+  return 'costa';
+}
+
+let since = Date.now();
+let lastWhere: Where | null = null;
+function trackMe() {
+  if (!lobby) return;
+  const w = where();
+  if (w !== lastWhere) {
+    lastWhere = w;
+    since = Date.now();
   }
-  return supabaseTransport(code, who.u, supabase);
+  let z: string | undefined;
+  if (w === 'barco' && boat) {
+    const p = boat.mpApi().pose;
+    z = boatZone(p.x, p.z);
+  }
+  else if (w === 'costa') {
+    const id = save?.placeId;
+    z = id ? (PLACES.find((p) => p.id === id) ?? COAST_PLACES.find((p) => p.id === id))?.name : undefined;
+  }
+  const r = w === 'barco' && link ? room : null;
+  const sk = r?.skipper ? r.member(r.skipper)?.n : undefined;
+  lobby.track({ w, z, o: r?.code, k: r ? Math.max(1, r.members.length) : undefined, sk, t: since });
+  chat?.setEnabled(w === 'barco' && !!link, w === 'puerto');
+  if (w === 'barco' && link) chat?.attachBoat();
+  else chat?.detachBoat();
+}
+
+/* ------------------------------------------------------------------ canal global */
+
+async function ensureLobby() {
+  const who = await whoAmI();
+  if (!who) {
+    if (lobby) {
+      void lobby.close();
+      lobby = null;
+      lobbyWho = null;
+    }
+    chat?.setEnabled(false, false);
+    refreshAll();
+    return null;
+  }
+  if (lobby && lobbyWho === who.u) return lobby;
+  if (lobby) void lobby.close();
+  const l = new LobbyNet(who, transportFor('egi-lobby', who));
+  lobby = l;
+  lobbyWho = who.u;
+  l.seed(chatUi().store.all);
+  l.on((e) => {
+    if (lobby !== l) return;
+    if (e.k === 'chat') chatUi().incoming('all', e.m);
+    else refreshAll();
+  });
+  l.open();
+  trackMe();
+  return l;
+}
+
+function refreshAll() {
+  panel?.refresh();
+  chat?.refresh();
 }
 
 /* ------------------------------------------------------------------ sala */
 
-const PENDING_KEY = 'egi-mp-pending';
-async function enter(code: string): Promise<OutingRoom | null> {
-  const who = await whoAmI();
-  if (!who) {
-    // Se recuerda la salida para después de entrar (la vuelta de Google recarga la página).
-    try {
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ c: code, t: Date.now() }));
-    } catch {
-      /* sin almacenamiento */
-    }
-    ui().show({ k: 'login' });
-    return null;
-  }
-  try {
-    localStorage.removeItem(PENDING_KEY);
-  } catch {
-    /* sin almacenamiento */
-  }
-  if (room?.code === code) return room;
-  await leave();
-  const r = new OutingRoom(code, who, transportFor(code, who));
+/** Entra en una sala (dejando la anterior). */
+function enterRoom(code: string, who: Who): OutingRoom {
+  if (room?.code === code && !room.isClosed) return room;
+  void leave();
+  const r = new OutingRoom(code, who, transportFor(`egi-outing-${code}`, who));
+  r.chat = chatUi().savedRoom(code);
   room = r;
   offRoom = r.on((e) => {
-    if (e.k === 'full') {
+    if (room !== r) return;
+    if (e.k === 'full' && !link) {
       void leave();
-      ui().show({ k: 'start', err: tx('Esa salida está completa (6 como mucho). Crea la tuya.', 'That trip is full (6 max). Start your own.') });
+      panelErr = tx('Esa salida está completa (6 como mucho).', 'That trip is full (6 max).');
+      busy = null;
+      refreshAll();
       return;
     }
-    if (e.k === 'members' || e.k === 'status') lobby?.refresh();
+    if (e.k === 'chat') return chatUi().incoming('room', e.m);
+    if (e.k === 'members' || e.k === 'status' || e.k === 'joined' || e.k === 'left') {
+      trackMe();
+      refreshAll();
+    }
   });
   r.open();
-  void tagPresence(code);
   return r;
 }
 
+/** Deja la salida (y suelta el barco del enlace, sin salir del mar). */
 async function leave() {
   const r = room;
   room = null;
@@ -125,215 +177,379 @@ async function leave() {
   offRoom = null;
   const l = link;
   link = null;
-  l?.dispose();
-  void tagPresence(null);
+  if (l) {
+    if (boat?.mp === l) boat.mp = null;
+    l.dispose();
+  }
+  trackMe();
   if (r) await r.close();
 }
 
-/** Que los amigos vean en «Pescando ahora» que estoy en una salida (para unirse). */
-function tagPresence(code: string | null) {
-  try {
-    setOutingTag(code);
-  } catch {
-    /* sin tripulación */
-  }
-}
-
-/* ------------------------------------------------------------------ lobby */
-
-function ui(): Lobby {
-  lobby ??= new Lobby({
-    create: () => void create(),
-    join: (c) => void joinOuting(c),
-    leave: () => {
-      void leave();
-      void showStart();
-    },
-    share: () => void share(),
-    copy: () => void copy(),
-    role: (sk) => {
-      if (!room) return;
-      room.setRole(sk ? 'aboard' : 'own', sk ?? undefined);
-      lobby?.refresh();
-    },
-    sail: () => sail(),
-    login: () => {
-      lobby?.hide();
-      void import('../../cloud/view').then((m) => m.openAccount());
-    },
-    close: () => {
-      lobby?.hide();
-      // Cerrar el lobby sin zarpar: se sale de la sala (no se queda nadie «en el muelle» para siempre).
-      if (room && !link) void leave();
-    },
+/** Espera a que la presencia de la sala diga quién hay (o se acabe el tiempo). */
+function waitOthers(r: OutingRoom, ms: number): Promise<Member[]> {
+  return new Promise((res) => {
+    const others = () => r.members.filter((m) => m.u !== r.me.u);
+    if (r.status === 'ok' && others().length) return res(others());
+    const off = r.on((e) => {
+      if ((e.k === 'members' || e.k === 'status') && r.status === 'ok' && others().length) {
+        // Un instante más para que lleguen todos los de la primera sincronía.
+        setTimeout(() => {
+          off();
+          clearTimeout(t);
+          res(others());
+        }, 250);
+      }
+    });
+    const t = setTimeout(() => {
+      off();
+      res(others());
+    }, ms);
   });
-  return lobby;
 }
 
-function friendsOut(): { u: string; n: string; code?: string }[] {
-  return crewS.fishing.filter((f) => f.o).map((f) => ({ u: f.u, n: f.n, code: f.o }));
+/** Engancha el barco a la sala (abre el barco si hace falta). */
+function attach(r: OutingRoom, opts: { resume?: ReturnType<typeof parseSaved>; midTrip?: boolean } = {}): boolean {
+  let b = atSea() ? boat : null;
+  if (!b) {
+    b = launch?.() ?? null;
+    if (!b) return false;
+    boat = b;
+  }
+  if (link) {
+    if (b.mp === link) b.mp = null;
+    const old = link;
+    link = null;
+    old.dispose();
+  }
+  const l = new MpLink(r, b.mpApi(), () => {
+    // Al volver a puerto (o desmontarse el barco) se deja la salida.
+    if (link !== l) return;
+    link = null;
+    boat = null;
+    if (room === r) void leave();
+    chat?.detachBoat();
+    trackMe();
+  });
+  link = l;
+  b.mp = l;
+  l.begin({ resume: opts.resume ?? null, midTrip: opts.midTrip });
+  trackMe();
+  return true;
 }
 
-async function showStart(err?: string) {
+/** Salgo yo en barco (¡A Pescar! o «Zarpar y que se unan»): abro mi salida para que se puedan unir. */
+async function hostMine(b: MpBoat) {
   const who = await whoAmI();
-  if (!who) return ui().show({ k: 'login' });
-  ui().show({ k: 'start', err, friends: friendsOut() });
+  if (!who || boat !== b || !atSea() || link) return;
+  void ensureLobby();
+  const r = enterRoom(codeFor(who.u), who);
+  attach(r);
 }
 
-async function create() {
-  ui().show({ k: 'start', busy: true });
-  const r = await enter(makeCode());
-  if (r) ui().show({ k: 'room', room: r });
+/** Unirse a la salida de un código (desde la lista o un enlace). */
+async function joinCode(code: string, aboard: boolean, target?: { u: string; n: string }) {
+  const who = await whoAmI();
+  if (!who) return showPanel();
+  const my = ++attempt;
+  const name = target?.n ?? invite?.n ?? '';
+  // Ya voy en esa salida: solo cambio de barco (subirme al suyo / volver al mío).
+  if (link && room?.code === code) {
+    room.setRole(aboard ? 'aboard' : 'own', aboard ? (target?.u ?? room.master?.u) : undefined);
+    panel?.hide();
+    return;
+  }
+  busy = aboard ? tx(`Subiendo al barco de ${name || 'tu amigo'}...`, `Boarding ${name || 'your friend'}'s boat...`) : tx(`Saliendo en tu barco hacia ${name || 'tu amigo'}...`, `Sailing your boat to ${name || 'your friend'}...`);
+  panelErr = null;
+  showPanel();
+  const mid = atSea();
+  if (room) await leave();
+  const r = enterRoom(code, who);
+  const others = await waitOthers(r, RESUME_WAIT);
+  if (my !== attempt || room !== r) return;
+  busy = null;
+  if (!others.length) {
+    void leave();
+    panelErr = tx(`${name || 'Esa salida'} ya no está en el mar.`, `${name || 'That trip'} is no longer at sea.`);
+    invite = null;
+    refreshAll();
+    return;
+  }
+  // A bordo de quién: el que he tocado (o el dueño de la salida, si vengo por un enlace).
+  const sk = aboard ? (target?.u ?? others.find((m) => codeFor(m.u) === code)?.u ?? r.master?.u ?? others[0].u) : undefined;
+  r.setRole(aboard ? 'aboard' : 'own', sk);
+  invite = null;
+  if (!attach(r, { midTrip: mid })) {
+    void leave();
+    panelErr = tx('Este móvil no ha podido abrir el barco.', 'This phone could not open the boat.');
+    refreshAll();
+    return;
+  }
+  panel?.hide();
+}
+
+/* ------------------------------------------------------------------ volver tras recargar */
+
+let resumeEl: HTMLDivElement | null = null;
+function resumeCard(text: string | null) {
+  resumeEl?.remove();
+  resumeEl = null;
+  if (!text) return;
+  const el = document.createElement('div');
+  el.className = 'mp-invite mp-resume';
+  el.innerHTML = `<p><i class="mp-spin"></i>${text}</p><div><button class="mp-btn sm" data-a="no">${tx('Cancelar', 'Cancel')}</button></div>`;
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.querySelector('[data-a=no]')!.addEventListener('click', () => {
+    attempt++;
+    try {
+      localStorage.removeItem(savedKey());
+    } catch {
+      /* sin almacenamiento */
+    }
+    void leave();
+    resumeCard(null);
+  });
+  document.body.appendChild(el);
+  resumeEl = el;
+}
+
+let resumed = false;
+async function tryResume() {
+  if (resumed) return;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(savedKey());
+  } catch {
+    /* sin almacenamiento */
+  }
+  const sv = parseSaved(raw);
+  if (!sv) return;
+  const who = await whoAmI();
+  if (!who || !visible('home') || atSea()) return;
+  resumed = true;
+  const my = ++attempt;
+  resumeCard(tx(`Volviendo a la salida${sv.hn ? ` con <b>${sv.hn}</b>` : ''}...`, `Rejoining the trip${sv.hn ? ` with <b>${sv.hn}</b>` : ''}...`));
+  const r = enterRoom(sv.c, who);
+  const others = await waitOthers(r, RESUME_WAIT);
+  if (my !== attempt || room !== r) return;
+  resumeCard(null);
+  const role = resumeRole(sv, others);
+  if (!role) {
+    void leave();
+    try {
+      localStorage.removeItem(savedKey());
+    } catch {
+      /* sin almacenamiento */
+    }
+    panelErr = tx(`La salida${sv.hn ? ` con ${sv.hn}` : ''} ha terminado: ya no queda nadie en el mar.`, `The trip${sv.hn ? ` with ${sv.hn}` : ''} is over: nobody is left at sea.`);
+    showPanel();
+    return;
+  }
+  r.setRole(role.skipper ? 'aboard' : 'own', role.skipper ?? undefined);
+  if (!attach(r, { resume: sv })) void leave();
+}
+
+/* ------------------------------------------------------------------ panel y chat */
+
+function panelState(): PanelState {
+  const who = whoNow();
+  const r = link ? room : null;
+  return {
+    login: !who,
+    status: lobby?.status ?? 'joining',
+    players: lobby?.players ?? [],
+    atSea: atSea(),
+    myCode: r?.code ?? null,
+    myCount: r ? r.members.length : 1,
+    busy,
+    err: panelErr,
+    invite,
+  };
+}
+
+function showPanel() {
+  panel ??= new FriendsPanel(
+    {
+      join: (p: Player, aboard) => {
+        if (p.o) void joinCode(p.o, aboard, p);
+      },
+      joinCode: (code, aboard) => void joinCode(code, aboard),
+      sail: () => {
+        panel?.hide();
+        const b = launch?.() ?? null;
+        if (!b) {
+          panelErr = tx('Este móvil no ha podido abrir el barco.', 'This phone could not open the boat.');
+          return showPanel();
+        }
+        boat = b;
+        void hostMine(b);
+      },
+      share: () => void share(),
+      login: () => {
+        signInGoogle().catch(() => void import('../../cloud/view').then((m) => m.openAccount()));
+      },
+      loginOther: () => {
+        panel?.hide();
+        void import('../../cloud/view').then((m) => m.openAccount());
+      },
+      chat: () => {
+        panel?.hide();
+        chatUi().openWin();
+      },
+      cancel: () => {
+        attempt++;
+        busy = null;
+        if (!link) void leave();
+        refreshAll();
+      },
+      close: () => {
+        panel?.hide();
+        panelErr = null;
+      },
+    },
+    panelState,
+  );
+  panel.show();
+  void ensureLobby();
+}
+
+function chatUi(): ChatUI {
+  chat ??= new ChatUI({
+    me: () => whoNow(),
+    room: () => {
+      const r = link ? room : null;
+      if (!r || !r.together) return null;
+      return { code: r.code, chat: r.chat, count: r.members.length, send: (m) => r.sendChat(m) };
+    },
+    all: () => (lobby ? { chat: lobby.chat, online: lobby.players.length + 1, send: (m) => lobby?.sendChat(m) } : null),
+    people: () => showPanel(),
+    login: () => showPanel(),
+  });
+  return chat;
 }
 
 async function share() {
-  if (!room) return;
+  const who = await whoAmI();
+  if (!who) return;
+  const code = codeFor(who.u);
   void shareInvite({
     kind: 'salida',
-    code: room.code,
-    title: tx('Salida de calamar', 'Squid trip'),
-    text: tx(`Sal a pescar calamar en barco conmigo en Egi Master. Código ${room.code}`, `Come squid fishing by boat with me in Egi Master. Code ${room.code}`),
-    stats: [
-      { label: tx('Código', 'Code'), value: room.code },
-      { label: tx('A bordo', 'Aboard'), value: `${room.members.length}/6` },
-    ],
-  });
-}
-
-async function copy() {
-  if (!room) return;
-  try {
-    await navigator.clipboard.writeText(room.code);
-    lobby?.refresh(tx('Código copiado', 'Code copied'));
-  } catch {
-    lobby?.refresh(tx('No se ha podido copiar', 'Could not copy'));
-  }
-}
-
-/** Zarpar: abre el modo barco y lo engancha a la sala. */
-function sail() {
-  const r = room;
-  if (!r || !launch) return;
-  const boat = launch();
-  if (!boat) {
-    lobby?.refresh(tx('Este móvil no ha podido abrir el barco.', 'This phone could not open the boat.'));
-    return;
-  }
-  lobby?.hide();
-  void import('./link').then(({ MpLink }) => {
-    if (room !== r) return;
-    const l = new MpLink(r, boat.mpApi(), () => {
-      // Al salir del barco (volver al puerto) se deja la salida.
-      if (link === l) {
-        link = null;
-        if (room === r) void leave();
-      }
-    });
-    link = l;
-    boat.mp = l;
-    l.begin();
+    code,
+    title: tx(`Pesca con ${who.n}`, `Fish with ${who.n}`),
+    text: tx(`Sal a pescar calamar conmigo en Egi Master. Entra con tu cuenta, abre «Pescar con amigos» y búscame: soy ${who.n}.`, `Come squid fishing with me in Egi Master. Sign in, open "Fish with friends" and look for me: I am ${who.n}.`),
+    stats: [{ label: tx('Jugador', 'Player'), value: who.n }],
   });
 }
 
 /* ------------------------------------------------------------------ API */
 
-export async function openOutingLobby(code?: string) {
-  if (code) return joinOuting(code);
-  if (room && !link) return ui().show({ k: 'room', room });
-  return showStart();
+export function openOutingLobby() {
+  panelErr = null;
+  showPanel();
 }
 
-export async function joinOuting(code: string) {
-  const c = normOutingCode(code);
-  if (!outingCodeOk(c)) return showStart(tx('Ese código no vale. Son 5 letras y números.', 'That code is not valid. It is 5 letters and numbers.'));
-  // Estoy pescando en otra: primero se vuelve a puerto.
-  if (link && room?.code !== c) return showStart(tx('Ya estás en una salida. Vuelve a puerto para cambiar.', 'You are already on a trip. Go back to port to switch.'));
-  // Cierra Tripulación si estaba abierta.
-  document.querySelector<HTMLElement>('#feat:not(.hidden) .ft-close, #feat:not(.hidden) [data-act="close"]')?.click();
-  ui().show({ k: 'start', busy: true });
-  const r = await enter(c);
-  if (r) ui().show({ k: 'room', room: r });
-}
-
-export async function inviteFriend(uid: string, name: string) {
-  if (!room) {
-    const r = await enter(makeCode());
-    if (!r) return;
-  }
-  const r = room!;
-  let sent = false;
-  try {
-    sent = inviteToOuting(uid, r.code);
-  } catch {
-    /* sin presencia */
-  }
-  document.querySelector<HTMLElement>('#feat:not(.hidden) .ft-close, #feat:not(.hidden) [data-act="close"]')?.click();
-  ui().show({ k: 'room', room: r, note: sent ? tx(`Invitación enviada a ${name}. Si no la ve, mándale el enlace.`, `Invite sent to ${name}. If they do not see it, send them the link.`) : tx(`${name} no está conectado: mándale el enlace por WhatsApp.`, `${name} is not online: send them the link via WhatsApp.`) });
+/** main.ts: se ha salido en barco con ¡A Pescar! (con sesión, se abre la salida para que se unan). */
+export function boatSailed(b: MpBoat) {
+  boat = b;
+  void hostMine(b);
 }
 
 export const currentOutingCode = () => room?.code ?? null;
 
-/** Aviso de invitación de un amigo (en el puerto o donde esté). */
-function inviteCard(i: { n: string; code: string }) {
-  if (room?.code === i.code) return;
-  document.getElementById('mpInvite')?.remove();
-  const el = document.createElement('div');
-  el.id = 'mpInvite';
-  el.className = 'mp-invite';
-  el.innerHTML = `<p><b>${i.n.replace(/[<>&"'`]/g, '')}</b> ${tx('te invita a su salida en barco', 'invites you on their boat trip')}</p><div><button class="mp-btn sm" data-a="no">${tx('Ahora no', 'Not now')}</button><button class="mp-btn sm amber" data-a="yes">${tx('Unirme', 'Join')}</button></div>`;
-  el.addEventListener('pointerdown', (e) => e.stopPropagation());
-  el.addEventListener('click', (e) => {
-    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a;
-    if (!a) return;
-    el.remove();
-    if (a === 'yes') void joinOuting(i.code);
-  });
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 30000);
-}
-
-export function initOuting(o: { launch: () => MpBoat | null }) {
+const PENDING_KEY = keyFor('egi-mp-pending');
+export function initOuting(o: { launch: () => MpBoat | null; save?: SaveData }) {
   launch = o.launch;
-  const btn = document.getElementById('hbFriends');
+  save = o.save ?? null;
+  const ui = chatUi();
+  ui.mountHome(document.querySelector('#home .hb-right'));
+  ui.setEnabled(false, false);
+  const btn = $('hbFriends');
   if (btn) {
     btn.querySelector('.hb-fric')!.innerHTML =
       '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2.5 19c.6-3.4 2.9-5.3 5.5-5.3s4.9 1.9 5.5 5.3zM13.6 19c-.2-1.6-.8-3-1.7-4 1.1-.9 2.4-1.3 3.6-1.3 2.3 0 4.2 1.6 4.7 5.3z"/></svg>';
-    btn.addEventListener('click', () => void openOutingLobby());
+    btn.addEventListener('click', () => openOutingLobby());
   }
-  // Invitación por enlace (?salida=CODIGO): en cuanto se ve el puerto, se abre el lobby.
-  {
-    const inv = readInvite();
-    if (inv?.kind !== 'salida') return finishInit();
-    consumeInvite();
-    const home = document.getElementById('home');
-    const go = () => {
-      if (!home || home.classList.contains('hidden')) return false;
-      setTimeout(() => void joinOuting(inv.code), 600);
-      return true;
-    };
-    if (go()) return finishInit();
-    const mo = new MutationObserver(() => go() && mo.disconnect());
-    if (home) mo.observe(home, { attributes: true, attributeFilter: ['class'] });
-  }
-  finishInit();
-}
+  document.querySelectorAll<HTMLElement>('[data-friends]').forEach((b) => b.addEventListener('click', () => openOutingLobby()));
 
-let inited = false;
-function finishInit() {
-  if (inited) return;
-  inited = true;
-  onOutingInvite((i) => inviteCard(i));
-  // Venía a una salida y tuvo que entrar con su cuenta: en cuanto hay sesión, se une.
-  onProfile((p) => {
-    if (!p || room) return;
+  // Dónde estoy (para la lista): al cambiar de pantalla y cada poco (zona del barco).
+  const mo = new MutationObserver(() => trackMe());
+  for (const id of ['boatScreen', 'home', 'start', 'loadScreen', 'setup', 'feat']) {
+    const e = $(id);
+    if (e) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
+  }
+  setInterval(() => trackMe(), 15000);
+  setInterval(() => paintTab(), 5000);
+
+  // Con sesión: lista de conectados, chat y vuelta a la salida si se recargó.
+  const onHome = (fn: () => void) => {
+    const home = $('home');
+    if (visible('home')) return void setTimeout(fn, 400);
+    const m = new MutationObserver(() => {
+      if (!visible('home')) return;
+      m.disconnect();
+      setTimeout(fn, 400);
+    });
+    if (home) m.observe(home, { attributes: true, attributeFilter: ['class'] });
+  };
+  const start = () => {
+    void ensureLobby().then((l) => {
+      trackMe();
+      if (l) onHome(() => void tryResume());
+    });
+  };
+  onProfile(() => start());
+  start();
+
+  // Invitación por enlace (?salida=CODIGO): en cuanto se ve el puerto, el panel con la invitación.
+  const inv = readInvite();
+  if (inv?.kind === 'salida') {
+    consumeInvite();
+    const code = normOutingCode(inv.code);
+    if (outingCodeOk(code)) {
+      try {
+        localStorage.setItem(PENDING_KEY, JSON.stringify({ c: code, t: Date.now() }));
+      } catch {
+        /* sin almacenamiento */
+      }
+    }
+  }
+  const pending = () => {
     try {
       const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as { c?: string; t?: number } | null;
-      localStorage.removeItem(PENDING_KEY);
-      if (raw?.c && Date.now() - (raw.t ?? 0) < 36e5) setTimeout(() => void joinOuting(raw.c!), 800);
+      if (!raw?.c || Date.now() - (raw.t ?? 0) > 36e5) return null;
+      return raw.c;
     } catch {
-      /* sin almacenamiento */
+      return null;
     }
+  };
+  onHome(() => {
+    const c = pending();
+    if (!c) return;
+    void whoAmI().then((who) => {
+      if (who) localStorage.removeItem(PENDING_KEY);
+      // Quién invita: si está conectado, su nombre.
+      const host = lobby?.players.find((p) => p.o === c);
+      invite = who ? { code: c, n: host?.n ?? '' } : null;
+      showPanel();
+    });
   });
-  // Cerrar la pestaña: aviso de que me voy (los demás no esperan a que caduque la presencia).
-  addEventListener('pagehide', () => void room?.close());
+
+  // Cerrar la pestaña: aviso de que me voy. Volver del historial (bfcache): se recarga para reconectar.
+  addEventListener('pagehide', () => {
+    void room?.close();
+    void lobby?.close();
+  });
+  addEventListener('pageshow', (e) => {
+    if ((e as PageTransitionEvent).persisted) location.reload();
+  });
 }
+
+/** Pestaña «Amigos» del puerto: cuántos hay en el mar y punto de no leídos. */
+function paintTab() {
+  const n = lobby?.players.filter((p) => p.w === 'barco').length ?? 0;
+  const b = $('hbFriendsN');
+  if (b) {
+    b.textContent = n > 9 ? '9+' : String(n);
+    b.classList.toggle('hidden', n <= 0);
+  }
+}
+

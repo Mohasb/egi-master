@@ -3,11 +3,21 @@
  * instancias de una malla por combinación (sin mallas nuevas por barco), con su patrón, bombillas
  * (material propio de los rivales, no el de tu luz), estela en el agua (los dos más cercanos, como los
  * rivales) y una etiqueta con el nombre encima. Si no llega su casco, un llaüt con una librea de amigo.
+ *
+ * Para que no se confundan con los barcos de la IA (que no llevan nada de esto): etiqueta verde con un
+ * muñeco y el nombre, un rombo de luz verde flotando sobre el barco, los amigos que lleva a bordo y, si
+ * el barco queda fuera de la pantalla, una flecha en el borde con su nombre y la distancia (tocarla lo
+ * marca como destino).
  */
-import { Matrix, TransformNode, Vector3, type InstancedMesh, type Mesh } from '@babylonjs/core';
+import { Color3, MeshBuilder, StandardMaterial, TransformNode, Vector3, type InstancedMesh, type Mesh } from '@babylonjs/core';
 import { buildLlaut, buildLampMesh, buildPlayerBoat, LIVERY, type Livery } from '../gfx/llaut';
 import { HULLS, DECOR } from '../catalog';
 import type { BoatScene } from '../scene';
+import { MATE_SLOTS, PERSON_SVG, mateSource, projector } from './mates';
+
+/** Color de los amigos (etiquetas, rombo, minimapa): verde, que no lo usa nadie más en el mar. */
+export const FRIEND_COLOR = '#3fdc7e';
+const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m / 10) * 10} m`);
 
 /** Libreas de los amigos (distintas de la tuya y de los rivales de la IA). */
 const FRIEND_LIVERIES: Livery[] = [
@@ -36,6 +46,10 @@ export interface RemoteView {
   age: number;
   /** texto pequeño bajo el nombre (piezas, «fondeado», tripulantes...) */
   sub: string;
+  /** amigos que lleva a bordo (su librea, para la ropa) */
+  crew?: number[];
+  /** marcado como destino («Ir hacia») */
+  pin?: boolean;
 }
 
 interface Src {
@@ -55,6 +69,14 @@ interface Boat {
   key: string;
   lv: number;
   tag: HTMLDivElement;
+  edge: HTMLButtonElement;
+  marker: InstancedMesh;
+  crew: InstancedMesh[];
+  crewSig: string;
+  skPos: Vector3;
+  name: string;
+  pin: boolean;
+  dist: number;
   ph: number;
   sig: string;
   /** pose pintada (suavizada: las correcciones de la red no dan tirones) */
@@ -67,10 +89,15 @@ export class RemoteBoats {
   private boats = new Map<string, Boat>();
   private src = new Map<string, Src>();
   private lampSrc: Mesh | null = null;
+  private markerSrc: Mesh | null = null;
   private tags: HTMLDivElement;
-  private out = new Vector3();
   private tmp = new Vector3();
   private t = 0;
+  private proj: ReturnType<typeof projector>;
+  private hudT = 0;
+  private hudTop = 0;
+  /** Tocar la flecha del borde (o la etiqueta) de un amigo. */
+  onPick: ((u: string) => void) | null = null;
 
   constructor(
     private bs: BoatScene,
@@ -80,6 +107,24 @@ export class RemoteBoats {
     this.tags = document.createElement('div');
     this.tags.className = 'mp-tags';
     host.appendChild(this.tags);
+    this.proj = projector(bs, canvas);
+  }
+
+  /** Rombo de luz verde sobre los barcos de los amigos (los de la IA no lo llevan). */
+  private marker(): Mesh {
+    if (this.markerSrc) return this.markerSrc;
+    const s = this.bs.scene;
+    const m = MeshBuilder.CreatePolyhedron('friendMarkerSrc', { type: 1, size: 0.55 }, s);
+    m.scaling.y = 1.6;
+    const mat = new StandardMaterial('friendMarkerM', s);
+    mat.disableLighting = true;
+    mat.emissiveColor = Color3.FromHexString(FRIEND_COLOR);
+    mat.fogEnabled = false;
+    m.material = mat;
+    m.isVisible = false;
+    m.isPickable = false;
+    this.markerSrc = m;
+    return m;
   }
 
   /** Qué barco pintar: su casco de la tienda (validado) o, si no lo hay, una librea de amigo. */
@@ -144,11 +189,47 @@ export class RemoteBoats {
       skipper.position.copyFrom(src.skPos);
       skipper.isPickable = false;
     }
+    const marker = this.marker().createInstance(`friendM-${v.u}`);
+    marker.parent = node;
+    marker.position.set(0, 6.2, 0);
+    marker.isPickable = false;
     const tag = document.createElement('div');
-    tag.className = 'mp-tag';
+    tag.className = 'mp-tag mp-friend';
     tag.style.setProperty('--c', LIVERY_TAG[v.lv % LIVERY_TAG.length]);
+    tag.addEventListener('pointerdown', (e) => e.stopPropagation());
+    tag.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onPick?.(v.u);
+    });
     this.tags.appendChild(tag);
-    return { node, body, lamp, skipper, key, lv: v.lv, tag, ph: this.boats.size * 1.7, sig: '', x: v.x, z: v.z, h: v.h };
+    const edge = document.createElement('button');
+    edge.className = 'mp-edge';
+    edge.hidden = true;
+    edge.addEventListener('pointerdown', (e) => e.stopPropagation());
+    edge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onPick?.(v.u);
+    });
+    this.tags.appendChild(edge);
+    return { node, body, lamp, skipper, key, lv: v.lv, tag, edge, marker, crew: [], crewSig: '', skPos: src.skPos.clone(), name: v.n, pin: false, dist: 0, ph: this.boats.size * 1.7, sig: '', x: v.x, z: v.z, h: v.h };
+  }
+
+  /** Los amigos que lleva a bordo (figuras con su ropa, junto al patrón). */
+  private setCrew(b: Boat, crew: number[]) {
+    const sig = crew.join(',');
+    if (sig === b.crewSig) return;
+    b.crewSig = sig;
+    for (const m of b.crew) m.dispose();
+    b.crew = crew.slice(0, MATE_SLOTS.length).map((lv, i) => {
+      const m = mateSource(this.bs.scene, lv).createInstance(`friendC-${b.node.name}-${i}`);
+      m.parent = b.node;
+      const s = MATE_SLOTS[i];
+      const base = b.skPos.lengthSquared() > 0 ? b.skPos : new Vector3(0.05, 0.75, -2.3);
+      m.position.set(base.x + s.x, base.y + s.z * 0.04, base.z + s.z);
+      m.rotation.y = s.yaw;
+      m.isPickable = false;
+      return m;
+    });
   }
 
   private drop(u: string) {
@@ -157,8 +238,11 @@ export class RemoteBoats {
     b.body.dispose();
     b.lamp.dispose();
     b.skipper?.dispose();
+    b.marker.dispose();
+    for (const m of b.crew) m.dispose();
     b.node.dispose();
     b.tag.remove();
+    b.edge.remove();
     this.boats.delete(u);
   }
 
@@ -193,11 +277,22 @@ export class RemoteBoats {
       const sk = Math.min(1, Math.abs(v.v) / 6);
       b.node.position.set(b.x, 0.02 + Math.sin(t * 1.5 + b.ph) * 0.05, b.z);
       b.node.rotation.set(Math.sin(t * 1.1 + b.ph) * 0.02 - sk * 0.05, b.h, Math.sin(t * 1.3 + b.ph * 2) * 0.03);
-      const sig = `${v.n}|${v.sub}|${v.age > 6 ? 1 : 0}`;
+      b.marker.rotation.y = t * 1.6;
+      b.marker.position.y = 6.2 + Math.sin(t * 2.2 + b.ph) * 0.25;
+      this.setCrew(b, v.crew ?? []);
+      b.name = v.n;
+      b.pin = !!v.pin;
+      b.dist = Math.hypot(v.x - me.x, v.z - me.z);
+      const far = b.dist > 150 ? fmtDist(b.dist) : '';
+      const sig = `${v.n}|${v.sub}|${v.age > 6 ? 1 : 0}|${fmtDist(b.dist)}|${b.pin ? 1 : 0}`;
       if (sig !== b.sig) {
         b.sig = sig;
-        b.tag.innerHTML = `<b>${v.n}</b>${v.sub ? `<small>${v.sub}</small>` : ''}`;
+        const sub = [v.sub, far].filter(Boolean).join(' · ');
+        b.tag.innerHTML = `<b><i>${PERSON_SVG}</i>${v.n}</b>${sub ? `<small>${sub}</small>` : ''}`;
         b.tag.classList.toggle('stale', v.age > 6);
+        b.tag.classList.toggle('pin', b.pin);
+        b.edge.classList.toggle('pin', b.pin);
+        b.edge.innerHTML = `<i class="mp-edge-ar"></i><span><b>${v.n}</b><small>${fmtDist(b.dist)}</small></span>`;
       }
     }
     for (const u of [...this.boats.keys()]) if (!seen.has(u)) this.drop(u);
@@ -215,31 +310,60 @@ export class RemoteBoats {
   }
 
   private placeTags() {
-    const eng = this.bs.engine;
-    const cam = this.bs.camera;
-    const w = eng.getRenderWidth();
-    const h = eng.getRenderHeight();
-    if (!w || !h) return;
-    const cw = this.canvas.clientWidth;
-    const ch = this.canvas.clientHeight;
     const r = this.canvas.getBoundingClientRect();
-    const vp = cam.viewport.toGlobal(w, h);
-    const m = this.bs.scene.getTransformMatrix();
+    if (!r.width || !r.height) return;
+    const cam = this.bs.camera;
+    const cp = cam.globalPosition;
+    const fwd = cam.getForwardRay(1).direction;
+    const fl = Math.hypot(fwd.x, fwd.z) || 1;
+    // Las flechas van por un óvalo que no baja hasta los mandos (el timón y la botonera están abajo).
+    // Lo de arriba lo tapa el HUD (barra, sonda, minimapa; fondeado, la ventana del fondo): debajo de eso.
+    if (--this.hudT <= 0) {
+      this.hudT = 30;
+      const inst = document.querySelector<HTMLElement>('.bm-hud .bm-inst');
+      let b = inst && inst.offsetParent !== null ? inst.getBoundingClientRect().bottom : 0;
+      const hint = document.querySelector<HTMLElement>('.bm-hud .bm-hint.bm-on');
+      if (hint && hint.offsetHeight) b = Math.max(b, hint.getBoundingClientRect().bottom);
+      this.hudTop = Math.max(r.top + 60, Math.min(r.top + r.height * 0.55, b + 8));
+    }
+    const cx = r.left + r.width / 2;
+    const top = this.hudTop + 26;
+    const bottom = Math.max(top + 40, r.top + r.height * 0.62);
+    const cy = (top + bottom) / 2;
+    const rx = r.width / 2 - 56;
+    const ry = (bottom - top) / 2;
     for (const b of this.boats.values()) {
-      this.tmp.set(b.node.position.x, 5.2, b.node.position.z);
-      const dist = Vector3.Distance(this.tmp, cam.globalPosition);
-      Vector3.ProjectToRef(this.tmp, Matrix.IdentityReadOnly, m, vp, this.out);
-      const vis = this.out.z > 0 && this.out.z < 1 && dist < 420;
-      if (!vis) {
-        if (!b.tag.hidden) b.tag.hidden = true;
+      // Se ve el barco (no solo la etiqueta) fuera del HUD: etiqueta encima (sin meterse bajo el HUD).
+      this.tmp.set(b.node.position.x, 1, b.node.position.z);
+      const hull = this.proj(this.tmp);
+      const seen = !!hull && hull.x > r.left + 20 && hull.x < r.right - 20 && hull.y > this.hudTop + 12 && hull.y < r.bottom - 8;
+      this.tmp.y = 7.4;
+      const p = seen ? this.proj(this.tmp) : null;
+      if (seen && hull) {
+        b.tag.hidden = false;
+        b.edge.hidden = true;
+        const s = Math.max(0.72, Math.min(1, 160 / hull.dist));
+        const x = p?.x ?? hull.x;
+        const y = Math.min(hull.y - 6, Math.max(p?.y ?? hull.y - 40, this.hudTop + 44));
+        b.tag.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
         continue;
       }
-      b.tag.hidden = false;
-      const x = r.left + (this.out.x * cw) / w;
-      const y = r.top + (this.out.y * ch) / h;
-      const s = Math.max(0.7, Math.min(1, 140 / dist));
-      b.tag.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
+      b.tag.hidden = true;
+      b.edge.hidden = false;
+      // Rumbo hacia el amigo respecto a donde mira la cámara (0 = de frente, + = a la derecha).
+      const dx = b.node.position.x - cp.x;
+      const dz = b.node.position.z - cp.z;
+      const a = Math.atan2(fwd.x / fl * dz - fwd.z / fl * dx, (fwd.x / fl) * dx + (fwd.z / fl) * dz);
+      const ex = cx - Math.sin(a) * rx;
+      const ey = cy - Math.cos(a) * ry;
+      b.edge.style.transform = `translate3d(${ex.toFixed(1)}px,${ey.toFixed(1)}px,0) translate(-50%,-50%)`;
+      b.edge.style.setProperty('--a', `${(-a).toFixed(3)}rad`);
     }
+  }
+
+  /** Dónde está cada amigo (para el minimapa). */
+  positions(): { u: string; x: number; z: number; n: string; pin: boolean }[] {
+    return [...this.boats.entries()].map(([u, b]) => ({ u, x: b.x, z: b.z, n: b.name, pin: b.pin }));
   }
 
   dispose() {
@@ -251,6 +375,8 @@ export class RemoteBoats {
     this.src.clear();
     this.lampSrc?.dispose();
     this.lampSrc = null;
+    this.markerSrc?.dispose();
+    this.markerSrc = null;
     this.tags.remove();
     this.bs.setWake(0, 0, 0, 0, -1);
     this.bs.setWake(1, 0, 0, 0, -1);

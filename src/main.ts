@@ -16,7 +16,7 @@ import { safeReload } from './gfxRecovery';
 import { compactGeometry } from './memory';
 import { autoQuality, slowNetwork, gfxIsManual, gfxDowngraded, setGfxDowngraded } from './device';
 import { blockZoom } from './noZoom';
-import { initOuting } from './boat/mp';
+import { initOuting, boatSailed } from './boat/mp';
 
 translateDom();
 blockZoom();
@@ -407,7 +407,10 @@ document.querySelectorAll<HTMLElement>('.hb-mode').forEach((b) =>
 $('hbPlay').addEventListener('click', () => {
   rememberHomeMode();
   if (homeMode === 'costa') return void startFishing();
-  if (!launchBoat()) return openSoon('barco');
+  const b = launchBoat();
+  if (!b) return openSoon('barco');
+  // Con sesión, la salida queda abierta para que los amigos se unan (src/boat/mp).
+  boatSailed(b);
 });
 /** Abre el modo barco a pantalla completa (lo usan ¡A Pescar! y la salida con amigos). */
 function launchBoat(): BoatMode | null {
@@ -421,7 +424,7 @@ function launchBoat(): BoatMode | null {
   return boat;
 }
 // Salida con amigos en barco (src/boat/mp): botón del puerto, invitaciones y lobby.
-initOuting({ launch: launchBoat });
+initOuting({ launch: launchBoat, save });
 // Barco: su lienzo vive en la pantalla del barco (se cambia por uno nuevo al desmontar la escena).
 let boatCanvas = $('boatCanvas') as HTMLCanvasElement;
 function disposeBoat() {

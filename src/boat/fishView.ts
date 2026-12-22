@@ -187,6 +187,8 @@ export class FishView {
   /** Tinta: x, y (px), edad (s), tamaño. */
   private puffs = new Float32Array(N_PUFF * 4);
   private puffI = 0;
+  /** Tiempo (de la sesión) del último calamar del montaje que soltó tinta al escaparse (para soltarla una vez). */
+  private extraPuffT = -1;
   private puffT = 0;
   /** Burbujas: x, y (px), edad (s), tamaño. */
   private bubs = new Float32Array(N_BUB * 4);
@@ -333,7 +335,7 @@ export class FishView {
   // ---------------------------------------------------------------- escena común
 
   /** Fondo común: cielo, agua, luz, partículas, fondo con relieve, superficie y casco. */
-  private frame(prof: Profile, wantX: number, dt: number, night: boolean, maxD = 40): Frame {
+  private frame(prof: Profile, wantX: number, dt: number, night: boolean, maxD = 40, x0k = 0.12): Frame {
     this.t += dt;
     const t = this.t;
     const cv = this.el;
@@ -351,7 +353,7 @@ export class FishView {
     this.viewX += (wantX - this.viewX) * Math.min(1, dt * 2);
     this.viewD += (wantD - this.viewD) * Math.min(1, dt * 2);
     const surf = Math.round(H * 0.15);
-    const x0 = W * 0.12;
+    const x0 = W * x0k;
     const sx = (W - x0 - 8 * dpr) / this.viewX;
     const sy = (H - surf - 6 * dpr) / this.viewD;
     const sc = Math.min(sx, sy * 1.8);
@@ -2056,7 +2058,9 @@ export class FishView {
 
   /** Fondeado: el montaje (3 jibioneras y el plomo al final) colgando del costado, o la jibionera lanzada. */
   draw(s: FishingSession, dt: number, night: boolean) {
-    const f = this.frame(s.spot, Math.max(14, s.jig.x + 6), dt, night);
+    // Fondeado, el montaje cuelga junto al costado: un poco más de margen a la izquierda para que los
+    // calamares clavados (que cuelgan hacia el barco) no se corten con el borde.
+    const f = this.frame(s.spot, Math.max(14, s.jig.x + 6), dt, night, 40, s.rigJigs > 1 ? 0.2 : 0.12);
     const { dpr, surf, bob, X, Y } = f;
     const ctx = this.ctx;
     // Lo que hay en el fondo (basura, objetos raros, cofres).
@@ -2166,7 +2170,24 @@ export class FishView {
       // Doblete o triplete: de la misma especie que el primero (calamares y potas van en banco).
       const sp2 = s.fight.squid.species;
       for (let i = 0; i < s.extraHooked.length && i < 2; i++) {
-        this.hookedSquid(i ? c2x : c1x, i ? c2y : c1y, s.extraHooked[i], 0.6, dpr, i % 2 ? 0.35 : -0.15, i + 3, 1, sp2);
+        // Recién clavado: se revuelve (más oscuro y moviéndose) un momento.
+        const fresh = s.extraFx && !s.extraFx.lost && s.extraFx.slot === i ? Math.max(0, 1 - (s.time - s.extraFx.t) / 1.2) : 0;
+        const wig = fresh ? Math.sin(this.t * 22) * 0.3 * fresh : Math.sin(this.t * 3 + i * 2) * 0.06;
+        this.hookedSquid(i ? c2x : c1x, i ? c2y : c1y, s.extraHooked[i], 0.6 + 0.4 * fresh, dpr, (i % 2 ? 0.35 : -0.15) + wig, i + 3, 1, sp2);
+      }
+      // Lo que acaba de pasar en las jibioneras libres: anillos al clavarse otro; tinta al soltarse uno.
+      const xf = s.extraFx;
+      if (xf) {
+        const age = s.time - xf.t;
+        // slot -1: el de la jibionera de abajo (se ha soltado y sigue otro).
+        const sx = xf.slot < 0 ? c0x : xf.slot ? c2x : c1x;
+        const sy = xf.slot < 0 ? c0y : xf.slot ? c2y : c1y;
+        if (!xf.lost && age < 0.9) this.strikeRings(sx, sy, 16 * dpr, dpr);
+        if (xf.lost && xf.t !== this.extraPuffT) {
+          this.extraPuffT = xf.t;
+          for (let k = 0; k < 3; k++) this.emitPuff(sx + (k - 1) * 6 * dpr, sy + k * 4 * dpr, (6 + 3 * k) * dpr);
+          for (let k = 0; k < 5; k++) this.emitBub(sx + (Math.random() - 0.5) * 10 * dpr, sy, (1.4 + Math.random() * 1.6) * dpr);
+        }
       }
     }
     this.fx(dt, surf, dpr);

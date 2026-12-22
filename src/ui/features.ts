@@ -1,5 +1,5 @@
 /**
- * Pantallas del puerto a pantalla entera (#feat): Tripulación, Torneos, Retos, Arcade, Mi zona,
+ * Pantallas del puerto a pantalla entera (#feat): Torneos, Retos, Arcade, Mi zona,
  * Perfil y Buzón. Cabecera común (volver, título, doblones) y el cuerpo de cada una.
  */
 import '../styles/features.css';
@@ -21,11 +21,8 @@ import { MAIL, bindMail, giftClaimed, mailHtml } from '../features/mail';
 import { mountZone } from '../zone/view';
 // Arcade: minijuegos.
 import { openArcadeGame, bestScore, PLAYABLE, type ArcadeId } from '../arcade';
-// Tripulación: clanes, amigos, ranking y chat (Supabase).
-import { mountCrew, type CrewSub } from '../crew/view';
-import { initCrewLive } from '../crew/live';
 
-export type FeatId = 'crew' | 'tourney' | 'daily' | 'arcade' | 'zone' | 'profile' | 'mail';
+export type FeatId = 'tourney' | 'daily' | 'arcade' | 'zone' | 'profile' | 'mail';
 type MenuTab = 'caja' | 'tienda' | 'opciones' | 'cuaderno';
 
 export interface FeatOptions {
@@ -81,7 +78,7 @@ function miniArt(id: D.MiniGame['id']) {
 
 export class Features {
   private el: HTMLElement;
-  private cur: FeatId = 'crew';
+  private cur: FeatId = 'tourney';
   private sub = '';
   private tick = 0;
 
@@ -95,7 +92,6 @@ export class Features {
     });
     this.refreshMailDot();
     startTracker(o.save);
-    initCrewLive(o.save);
     startTourney(o.save);
   }
 
@@ -214,18 +210,6 @@ export class Features {
 
   private def(id: FeatId): { icon: string; title: string; tabs?: [string, string, string][]; body: (sub: string) => string } {
     switch (id) {
-      case 'crew':
-        return {
-          icon: ICON.crew,
-          title: tx('Tripulación', 'Crew'),
-          tabs: [
-            ['clan', tx('Clan', 'Clan'), ICON.flag],
-            ['friends', tx('Amigos', 'Friends'), ICON.user],
-            ['rank', tx('Ranking', 'Ranking'), ICON.globe],
-            ['chat', 'Chat', ICON.chat],
-          ],
-          body: (s) => this.crew(s),
-        };
       case 'tourney':
         return { icon: ICON.trophy, title: tx('Torneos', 'Tournaments'), tabs: TOURNEY_TABS(), body: (s) => tourneyHtml(s, this.o.save) };
       case 'daily':
@@ -239,16 +223,6 @@ export class Features {
       case 'mail':
         return { icon: ICON.mail, title: tx('Buzón', 'Mailbox'), body: () => this.mail() };
     }
-  }
-
-  /* ---------------------------------------------------------------- Tripulación */
-  private crew(s: string) {
-    // Tripulación real (src/crew): se monta en cuanto el HTML está en el cuerpo.
-    queueMicrotask(() => {
-      const root = this.el.querySelector<HTMLElement>('#cwRoot');
-      if (root) mountCrew(root, s as CrewSub);
-    });
-    return '<div id="cwRoot"></div>';
   }
 
   /* ---------------------------------------------------------------- Retos */

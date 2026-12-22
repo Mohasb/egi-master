@@ -105,7 +105,14 @@ export type SimEvent =
   /** Fases del jefe (la 1 empieza al clavar). */
   | { type: 'bossPhase'; n: 2 | 3 }
   /** Red de seguridad (solo Arcade, una vez por pelea): cámara lenta y rótulo con la acción correcta. */
-  | { type: 'rescue'; cue: 'jet' | 'come' };
+  | { type: 'rescue'; cue: 'jet' | 'come' }
+  /** Montaje de varias jibioneras: en plena pelea otro calamar del banco se ha clavado en una jibionera libre. count = total clavados ahora. */
+  | { type: 'extraHooked'; count: number; weightG: number; species: SpeciesId }
+  /**
+   * Montaje: se ha soltado uno de los calamares clavados, pero la pelea sigue con los demás.
+   * main = era el de la jibionera de abajo (el que se clavó primero). count = los que quedan.
+   */
+  | { type: 'extraLost'; count: number; weightG: number; main?: boolean };
 
 export type SnagKind = 'roca' | 'posidonia' | 'cabo';
 
@@ -297,6 +304,21 @@ const BASE_CAST = 42;
 /** Cámara lenta de la red de seguridad (Arcade). */
 const RESCUE_DUR = 0.6;
 const RESCUE_SCALE = 0.5;
+/** Lo que suma al tirón cada calamar extra del montaje (fracción de su peso: tiran desordenados). */
+const EXTRA_PULL = 0.7;
+/**
+ * Banco sobre el montaje durante la pelea (barco, 3 jibioneras). Los compañeros del calamar clavado lo siguen
+ * hacia arriba y, si alguno llega a una jibionera libre, puede atacarla y clavarse.
+ * Ritmo de ataque por segundo del más cercano (antes de multiplicar por banco, noche y luz, ritmo de subida...).
+ */
+const SCHOOL_ATTACK = 0.011;
+/** Distancia (m) a una jibionera libre a la que un calamar del banco puede atacarla. */
+const SCHOOL_REACH = 1.3;
+/** Distancia (m) a la que el banco ve subir al compañero clavado y lo sigue. */
+export const SCHOOL_ESCORT_R = 5;
+/** Separación (m) entre jibioneras del montaje (la vista usa la misma). */
+export const RIG_GAP_M = 0.9;
+
 /** Jefe: recoge más despacio y sus arrancadas sacan menos hilo por segundo (pero duran más). */
 const BOSS_REEL = 0.65;
 const BOSS_JET = 0.4;
@@ -363,6 +385,11 @@ export class FishingSession {
   rigJigs = 1;
   /** Calamares que se han clavado además del primero en las otras jibioneras del montaje (pesos en g). */
   extraHooked: number[] = [];
+  /**
+   * Último calamar extra que ha entrado (lost = false) o que se ha soltado (lost = true) en el montaje, para que
+   * la vista lo marque: t = tiempo de la sesión, slot = jibionera (0 = la del medio, 1 = la de arriba, -1 = la de abajo).
+   */
+  extraFx: { t: number; slot: number; lost: boolean } | null = null;
   sinkMul = 1;
   /** Carrete abierto mientras baja el montaje: sale hilo solo hasta tocar fondo o recoger. */
   private freeSpool = false;
@@ -651,6 +678,8 @@ export class FishingSession {
   }
 
   private lastHookX = 0;
+  /** Momento (tiempo de la sesión) en que se clavó el de la pelea. */
+  private hookT = 0;
   private lastHookDepth = 0;
 
   private newFight(sq: Squid, W: number, tearLimit: number, extra: Partial<Fight> = {}): Fight {
@@ -715,16 +744,19 @@ export class FishingSession {
 
   private startFight(sq: Squid, auto: boolean, strike: 'auto' | 'perfect' | 'late' = 'auto') {
     sq.state = 'hooked';
+    this.hookT = this.time;
     this.lastHookX = Math.round(this.jig.x * 10) / 10;
     this.lastHookDepth = Math.round(this.jig.y * 10) / 10;
     // De vez en cuando, lo que se clava es un calamar gigante: el jefe del puerto.
     const boss = !this.forgiving && !sq.tutorial && sq.species === 'loligo' && this.rng.chance(this.bossChance * this.spotBonus);
     let W = sq.weightG / 1000;
-    // Montaje de varias jibioneras: a veces entran otros calamares del banco en las demás (doblete, triplete).
-    // Solo calamares y potas (van en banco); el peso, dentro de lo que da su especie.
+    // Montaje de varias jibioneras: a veces entran otros calamares del banco en las demás a la vez (doblete,
+    // triplete). Solo calamares y potas (van en banco); el peso, dentro de lo que da su especie. Lo normal es que
+    // entren después, durante la subida (ver schoolOnRig): aquí solo los que atacan justo a la vez.
     this.extraHooked = [];
+    this.extraFx = null;
     if (this.rigJigs > 1 && !boss && !sq.tutorial && !this.forgiving && SQUIDLIKE.has(sq.species)) {
-      const p = clamp(0.1 + 0.2 * (this.spotBonus - 0.5), 0.06, 0.38);
+      const p = clamp(0.05 + 0.12 * (this.spotBonus - 0.5), 0.03, 0.2);
       const [lo, hi] = SPECIES[sq.species].weightG;
       for (let k = 1; k < this.rigJigs; k++) {
         if (!this.rng.chance(k === 1 ? p : p * 0.55)) break;
@@ -749,7 +781,7 @@ export class FishingSession {
     }
     // La carne del calamar aguanta poco: si tiras de más, le arrancas un brazo o el manto.
     // Con doblete o triplete tiran más entre todos (y aguantan más juntos).
-    for (const g of this.extraHooked) W += (g / 1000) * 0.7;
+    for (const g of this.extraHooked) W += (g / 1000) * EXTRA_PULL;
     const tearLimit = (0.35 + 0.9 * W) * (1 + 0.1 * this.assist);
     // Peso estimado (Lobo de Mar): redondeado a 50 g y con un ±20 % de error.
     const est = Math.max(50, Math.round((sq.weightG * this.rng.range(0.8, 1.2)) / 50) * 50);
@@ -862,6 +894,8 @@ export class FishingSession {
       clarity: this.cond.clarity,
     };
 
+    // El banco solo sigue al montaje mientras haya pelea (lo vuelve a poner updateFight).
+    this.pop.escort = null;
     switch (this.phase) {
       // En reposo el carrete no mueve la línea: la starlite ya está colocada.
       case 'casting':
@@ -1329,6 +1363,8 @@ export class FishingSession {
       f.T = f.tau * f.tearLimit;
       this.dragSlip = 0;
       f.rescueT = 0;
+      // El banco sube detrás hasta la superficie (ya no atacan: el montaje está fuera del agua).
+      if (this.schoolOn(f)) this.pop.escort = { x: this.jig.x, y: Math.max(0.6, this.jig.y + 0.8), species: f.squid.species };
       if (f.landT > 12 && this.rng.chance(dt * 0.3)) this.loseSquid('unhooked');
       return;
     }
@@ -1401,6 +1437,8 @@ export class FishingSession {
     this.jig.y = clamp(this.tip.y + ry * this.L + sink * dt, 0, this.spot.depth(this.jig.x) - 0.1);
     f.squid.x = this.jig.x;
     f.squid.y = this.jig.y;
+    // 3b) Montaje de barco: el banco sigue al compañero clavado y puede entrar otro en una jibionera libre.
+    if (this.schoolOn(f)) this.schoolOnRig(f, dt);
 
     // 4) Energía del calamar: se cansa en la zona dorada.
     const inSweet = f.tau >= f.sweet[0] && f.tau <= f.sweet[1];
@@ -1432,6 +1470,8 @@ export class FishingSession {
       f.lastBad = 'unhooked';
     }
     if (!red && !slack) f.hold = Math.min(1, f.hold + (f.boss ? 0.08 : 0.14) * this.holdRegenMul * dt);
+    // Los de las otras jibioneras van clavados por menos brazos: tirones y flojos los sueltan antes.
+    if (this.extraHooked.length && !this.forgiving) this.extrasHold(f, dt, red, slack);
     // La captura limpia y el combo se pierden al entrar en rojo o en flojo (con unas centésimas de margen).
     if ((red && f.redT > 0.1) || (slack && f.slackT > 0.15)) {
       f.clean = false;
@@ -1469,6 +1509,141 @@ export class FishingSession {
     }
   }
 
+  /** ¿Puede el banco entrar en el montaje en esta pelea? (barco, varias jibioneras, calamar o pota normal). */
+  private schoolOn(f: Fight): boolean {
+    return this.rigJigs > 1 && !f.boss && !f.trash && !f.relic && !f.squid.tutorial && !this.forgiving && SQUIDLIKE.has(f.squid.species);
+  }
+
+  /**
+   * Pelea con el montaje de barco: los compañeros del calamar clavado (misma especie, cerca) lo siguen hacia
+   * arriba y, si uno llega a una jibionera libre, a veces la ataca y se clava también. Pasa más con banco denso,
+   * de noche con luz y subiendo despacio; tirando fuerte (tensión en rojo) o recogiendo rápido, casi nunca.
+   */
+  private schoolOnRig(f: Fight, dt: number) {
+    const sp = f.squid.species;
+    // El banco sigue al montaje por la mitad de arriba (las jibioneras libres).
+    const ux = this.tip.x - this.jig.x;
+    const uy = this.tip.y - this.jig.y;
+    const un = Math.hypot(ux, uy) || 1;
+    const midX = this.jig.x + (ux / un) * RIG_GAP_M * 1.5;
+    const midY = this.jig.y + (uy / un) * RIG_GAP_M * 1.5;
+    this.pop.escort = { x: midX, y: midY, species: sp };
+    const free = this.rigJigs - 1 - this.extraHooked.length;
+    if (free <= 0 || this.phase !== 'fight') return;
+    // Jibioneras libres: las de encima de la de abajo (una o dos), separadas RIG_GAP_M hacia la puntera.
+    let best: Squid | null = null;
+    let bestD = Infinity;
+    let near = 0;
+    for (const q of this.pop.squids) {
+      if (q === f.squid || q.species !== sp || q.state === 'hooked' || q.state === 'flee' || q.state === 'grab') continue;
+      const dc = Math.hypot(q.x - midX, q.y - midY);
+      if (dc < SCHOOL_ESCORT_R) near++;
+      for (let k = this.extraHooked.length + 1; k < this.rigJigs; k++) {
+        const d = Math.hypot(q.x - (this.jig.x + (ux / un) * RIG_GAP_M * k), q.y - (this.jig.y + (uy / un) * RIG_GAP_M * k));
+        if (d < bestD) {
+          bestD = d;
+          best = q;
+        }
+      }
+    }
+    if (!best || bestD > SCHOOL_REACH) return;
+    // Banco: cuantos más alrededor, más competencia por la jibionera (y más ganas).
+    const dens = clamp(0.5 + 0.25 * near, 0.75, 1.75);
+    // Ganas del sitio: spotBonus ya incluye la sonda (banco debajo) y el foco encendido de noche.
+    const act = clamp(this.spotBonus, 0.3, 1.6) * (0.7 + 0.5 * this.cond.night);
+    // Subiendo despacio (o parado en una arrancada) lo alcanzan; recogiendo rápido, casi no.
+    const v = this.speed;
+    const pace = v <= 0.5 ? 1 : clamp(1 - (v - 0.5) * 0.9, 0.2, 1);
+    // Con el rato el banco se cansa de seguir (y una pelea eterna no llena todas las jibioneras).
+    const tired = Math.exp(-(this.time - this.hookT) / 30);
+    // Tirando fuerte, el montaje da sacudidas y espanta; en plena arrancada también.
+    const strain = f.tau > f.good[1] ? 0.3 : f.state === 'arrancada' ? 0.6 : 1;
+    const second = this.extraHooked.length ? 0.6 : 1;
+    const rate = SCHOOL_ATTACK * act * dens * pace * tired * strain * second * best.aggression * (1 + 0.3 * this.assist);
+    if (this.rng.chance(rate * dt)) this.hookExtra(f, best);
+  }
+
+  /** Un calamar del banco se clava en una jibionera libre del montaje en plena pelea. */
+  private hookExtra(f: Fight, q: Squid) {
+    const [lo, hi] = SPECIES[q.species].weightG;
+    const g = Math.round(clamp(q.weightG * this.sizeMul, lo, Math.min(hi, 1400)));
+    this.pop.remove(q);
+    const slot = this.extraHooked.length;
+    this.extraHooked.push(g);
+    this.addPull(f, g, 1);
+    // Se nota: un tirón seco en la puntera y la barra de tensión salta un poco.
+    f.tau = Math.min(f.good[1] * 0.98, f.tau + 0.12);
+    f.estG += Math.max(50, Math.round(g / 50) * 50);
+    this.extraFx = { t: this.time, slot, lost: false };
+    this.emit({ type: 'extraHooked', count: 1 + this.extraHooked.length, weightG: g, species: q.species });
+  }
+
+  /** Suma (dir 1) o resta (dir -1) el tirón de un calamar extra al de la pelea. */
+  private addPull(f: Fight, g: number, dir: 1 | -1) {
+    const dW = dir * (g / 1000) * EXTRA_PULL;
+    f.W = Math.max(0.02, f.W + dW);
+    f.tearLimit = Math.max(0.2, f.tearLimit + 0.9 * dW * (1 + 0.1 * this.assist) * (f.torn ? 0.85 : 1));
+    f.T = f.tau * f.tearLimit;
+    if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(f.tearLimit * 0.75, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
+  }
+
+  /** Los calamares de las otras jibioneras se pueden soltar: sobre todo con tirones (rojo) o con el hilo flojo. */
+  private extrasHold(f: Fight, dt: number, red: boolean, slack: boolean) {
+    const perS = red ? 0.2 : slack ? 0.03 : f.state === 'arrancada' ? 0.03 : 0.006;
+    for (let i = this.extraHooked.length - 1; i >= 0; i--) {
+      if (!this.rng.chance(perS * dt)) continue;
+      const g = this.extraHooked[i];
+      this.extraHooked.splice(i, 1);
+      this.addPull(f, g, -1);
+      f.estG = Math.max(50, f.estG - Math.round(g / 50) * 50);
+      this.releaseExtra(g, f.squid.species, i);
+      this.emit({ type: 'extraLost', count: 1 + this.extraHooked.length, weightG: g });
+    }
+  }
+
+  /** El calamar que se suelta del montaje huye soltando tinta desde su jibionera. */
+  private releaseExtra(g: number, species: SpeciesId, slot: number) {
+    const k = slot + 1;
+    const d = this.dist() || 1;
+    const x = this.jig.x + ((this.tip.x - this.jig.x) / d) * RIG_GAP_M * k;
+    const y = Math.max(0.3, this.jig.y + ((this.tip.y - this.jig.y) / d) * RIG_GAP_M * k);
+    const q = this.pop.spawnNear(x, y, species, g, false);
+    q.x = x + 0.2;
+    q.y = y;
+    q.excite = 1;
+    q.escort = false;
+    this.pop.flee(q);
+    this.extraFx = { t: this.time, slot, lost: true };
+  }
+
+  /** Se suelta el de la jibionera de abajo, pero arriba queda otro: la pelea sigue con él. */
+  private promoteExtra(f: Fight) {
+    const old = f.squid;
+    this.pop.flee(old);
+    old.state = 'flee';
+    const g = this.extraHooked.shift()!;
+    // El que sigue clavado pasa a ser el de la pelea (en la vista, ahora cuelga de la jibionera de abajo).
+    const q = this.pop.spawnNear(this.jig.x, this.jig.y, old.species, g, false);
+    q.state = 'hooked';
+    q.x = this.jig.x;
+    q.y = this.jig.y;
+    q.excite = 0.8;
+    f.squid = q;
+    f.W = g / 1000 + this.extraHooked.reduce((a, b) => a + (b / 1000) * EXTRA_PULL, 0);
+    f.tearLimit = (0.35 + 0.9 * f.W) * (1 + 0.1 * this.assist);
+    f.T = (f.tau = Math.min(f.tau, 0.6)) * f.tearLimit;
+    f.hold = Math.max(f.hold, 0.6);
+    f.torn = false;
+    f.fragile = 1;
+    f.overAcc = 0;
+    f.redT = 0;
+    f.slackT = 0;
+    f.estG = Math.max(50, Math.round(g / 50) * 50 + this.extraHooked.reduce((a, b) => a + Math.round(b / 50) * 50, 0));
+    if (this.arcade) this.tackle = { ...this.tackle, drag: Math.min(f.tearLimit * 0.75, Math.min(this.tackle.leader.breakKg, this.tackle.line.breakKg) * 0.7) };
+    this.extraFx = { t: this.time, slot: -1, lost: true };
+    this.emit({ type: 'extraLost', count: 1 + this.extraHooked.length, weightG: old.weightG, main: true });
+  }
+
   private lineBreak() {
     const f = this.fight!;
     this.pop.remove(f.squid);
@@ -1480,6 +1655,8 @@ export class FishingSession {
 
   private loseSquid(kind: 'tear' | 'unhooked') {
     const f = this.fight!;
+    // Montaje: si se suelta el de abajo pero hay otro clavado arriba, la pelea sigue con ese.
+    if (!(f.trash || f.relic) && this.extraHooked.length) return this.promoteExtra(f);
     this.dragSlip = 0;
     this.pop.flee(f.squid);
     f.squid.state = 'flee';

@@ -1,5 +1,5 @@
 /**
- * Buzón del puerto: cartas del Capitán Tintanegra con las novedades de la versión y el regalo de
+ * Buzón del puerto: cartas del Capitán Sparrow con las novedades de la versión y el regalo de
  * bienvenida (doblones, se cobra una sola vez por partida: queda apuntado en save.flags.mailGift).
  * ui/features.ts pinta el marco de la pantalla y llama a mailHtml/bindMail.
  */
@@ -36,6 +36,15 @@ const IC: Record<MailItem['ic'], string> = {
 
 /** Cartas de la v1.0, de la más nueva a la más vieja. */
 export const MAIL: MailItem[] = [
+  {
+    id: 'v14-update',
+    ic: 'boat',
+    t: ['Pescar con amigos, por fin fácil (v1.4)', 'Fishing with friends, finally easy (v1.4)'],
+    p: [
+      'Grumete, soy yo, el de siempre, pero ahora me llamo <b>Capitán Sparrow</b>: lo de Tintanegra manchaba mucho las cartas. Novedades: al tocar <b>Salir con amigos</b> ves quién está pescando ahora mismo; lo tocas y eliges <b>subir a su barco</b> o <b>ir en el tuyo</b>. Si se te cierra el juego, al volver te recoloca en la salida. Los barcos de tus amigos llevan su nombre bien visible, nada de confundirlos con los bots, y si vas a bordo con alguien lo verás en cubierta. Hay <b>chat dentro del juego</b> con frases rápidas, «les manetes tete» incluida. La Tripulación se ha ido a pique: era un lío. Con la potera de fondo <b>pueden engancharse varios a la vez</b> mientras subes uno. Y los cofres ahora son <b>una sorpresa de verdad</b>: pocos y bien escondidos.',
+      'Deckhand, it is me, same as ever, but my name is now <b>Captain Sparrow</b>: all that black ink kept smudging the letters. News: tap <b>Fish with friends</b> to see who is fishing right now; tap someone and choose to <b>board their boat</b> or <b>take your own</b>. If the game closes on you, you are put back in the outing when you return. Your friends\' boats carry their names in plain sight, no mixing them up with the bots, and if you sail with someone you will see them on deck. There is an <b>in-game chat</b> with quick phrases, «les manetes tete» included. The Crew has gone to the bottom: it was a mess. With the bottom rig <b>several can hook on at once</b> while you bring one up. And chests are now <b>a real surprise</b>: few and well hidden.',
+    ],
+  },
   {
     id: 'v13-update',
     ic: 'boat',
@@ -78,8 +87,8 @@ export const MAIL: MailItem[] = [
     ic: 'anchor',
     t: ['¡Bienvenido a bordo, grumete!', 'Welcome aboard, deckhand!'],
     p: [
-      'Aquí el Capitán Tintanegra. Treinta años sacando calamares y aún me salpican la gorra de tinta. Te enseñaré todo lo que sé: lanzar, dar tirones, clavar a tiempo y, sobre todo, no enrocar mi mejor jibionera.',
-      'Captain Tintanegra here. Thirty years landing squid and they still splash ink on my cap. I will teach you all I know: casting, jerking, striking on time and, above all, not snagging my best jig.',
+      'Aquí el Capitán Sparrow. Treinta años sacando calamares y aún me salpican la gorra de tinta. Te enseñaré todo lo que sé: lanzar, dar tirones, clavar a tiempo y, sobre todo, no enrocar mi mejor jibionera.',
+      'Captain Sparrow here. Thirty years landing squid and they still splash ink on my cap. I will teach you all I know: casting, jerking, striking on time and, above all, not snagging my best jig.',
     ],
   },
   {
@@ -139,10 +148,10 @@ export const MAIL: MailItem[] = [
   {
     id: 'v1-crew',
     ic: 'crew',
-    t: ['Llega la Tripulación', 'The Crew has arrived'],
+    t: ['Pesca con amigos', 'Fish with friends'],
     p: [
-      'Forma un clan con nombre y bandera, añade a tus amigos y charla con ellos por el chat. Una tripulación unida saca más tinta que diez lobos solitarios.',
-      'Form a clan with a name and a flag, add your friends and talk to them in the chat. A united crew draws more ink than ten lone wolves.',
+      'En «Amigos» ves quién está pescando ahora. Toca a uno que esté en el mar y elige: subirte a su barco o ir en el tuyo. Y con el bocadillo, chat sin salir del juego (con frases rápidas, les manetes tete incluida).',
+      'In "Friends" you see who is fishing right now. Tap someone at sea and choose: hop on their boat or take yours. And the speech bubble opens the chat without leaving the game (with quick phrases, les manetes tete included).',
     ],
   },
   {

@@ -27,6 +27,8 @@ export interface Squid {
   tooFastT: number;
   /** Calamar "de prácticas" del tutorial: desaparece al acabarlo. */
   tutorial?: boolean;
+  /** Va detrás de un compañero clavado en el montaje (pelea en barco). */
+  escort?: boolean;
 }
 
 /** Lo que el cefalópodo percibe de la jibionera. */
@@ -52,6 +54,9 @@ export interface PopEnv {
 }
 
 export type PopEvent = { type: 'bite'; squid: Squid } | { type: 'tooFast' } | { type: 'spooked' };
+
+/** Distancia (m) a la que el banco ve subir al compañero clavado y lo sigue (igual que SCHOOL_ESCORT_R). */
+const ESCORT_R = 5;
 
 /** Velocidad máxima a la que la jibionera todavía puede ser atacada. */
 export const MAX_ATTACK_SPEED = 0.6;
@@ -138,6 +143,11 @@ export class SquidPopulation {
   private spawnT = 0;
   private lastTooFast = -99;
   private time = 0;
+  /**
+   * Pelea con el montaje de barco: los de la misma especie que estén cerca siguen al compañero clavado hacia
+   * arriba (lo pone la sesión cada paso; null = nadie que seguir).
+   */
+  escort: { x: number; y: number; species: SpeciesId } | null = null;
 
   constructor(private rng: Rng) {}
 
@@ -289,6 +299,26 @@ export class SquidPopulation {
         }
         s.excite = Math.max(0, s.excite - dt * 0.2);
       }
+
+      const esc = this.escort;
+      if (!jig && esc && s.species === esc.species && s.state !== 'flee' && s.cooldown <= 0 && Math.hypot(s.x - esc.x, s.y - esc.y) < ESCORT_R) {
+        // El banco sube detrás del compañero clavado, cada uno a su lado del montaje.
+        if (s.state !== 'follow') s.stateT = 0;
+        s.state = 'follow';
+        s.escort = true;
+        s.excite = Math.min(1, s.excite + dt * 0.4);
+        tx = esc.x + 0.45 * ((s.id % 3) - 1) + 0.3;
+        ty = esc.y + 0.5 * ((s.id % 2) - 0.5) + 0.2;
+        maxV = 1.8;
+      } else if (s.escort && !jig) {
+        // Se acabó la pelea (o se ha quedado atrás): vuelve a rondar por donde está.
+        s.escort = false;
+        s.state = 'roam';
+        s.homeX = s.x;
+        s.homeY = s.y;
+        s.wt = 0;
+        s.cooldown = 3;
+      } else if (s.escort) s.escort = false;
 
       if (jig && s.state !== 'flee' && s.cooldown <= 0) {
         const dx = jig.x - s.x;

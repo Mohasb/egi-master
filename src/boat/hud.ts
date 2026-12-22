@@ -29,6 +29,8 @@ export interface MapExtras {
   nets: { ax: number; az: number; bx: number; bz: number }[];
   pots: { x: number; z: number; done: boolean }[];
   port: { x: number; z: number } | null;
+  /** Barcos de los amigos (salida con amigos): otro color que los de la IA; el marcado como destino, con línea. */
+  friends?: { x: number; z: number; n: string; pin: boolean }[];
 }
 
 /** Color de cada botón según el tipo de acción. */
@@ -327,7 +329,7 @@ export class BoatHud {
     this.bigCv.width = this.mapBase.width;
     this.bigCv.height = this.mapBase.height;
     const lg = el('div', 'bm-bigmap-lg', bmp);
-    lg.innerHTML = `<span><i class="k-me"></i>${tx('Tú', 'You')}</span><span><i class="k-port"></i>${tx('Puerto', 'Port')}</span><span><i class="k-boat"></i>${tx('Barcos', 'Boats')}</span><span><i class="k-net"></i>${tx('Trasmallo', 'Gill net')}</span><span><i class="k-pot"></i>${tx('Nasa', 'Pot')}</span>`;
+    lg.innerHTML = `<span><i class="k-me"></i>${tx('Tú', 'You')}</span><span><i class="k-port"></i>${tx('Puerto', 'Port')}</span><span><i class="k-boat"></i>${tx('Barcos (IA)', 'Boats (AI)')}</span><span><i class="k-friend"></i>${tx('Amigos', 'Friends')}</span><span><i class="k-net"></i>${tx('Trasmallo', 'Gill net')}</span><span><i class="k-pot"></i>${tx('Nasa', 'Pot')}</span>`;
     const close = el('button', 'bm-rb bm-bigmap-x', bmp);
     close.innerHTML = BI.close;
     close.setAttribute('aria-label', tx('Cerrar', 'Close'));
@@ -974,9 +976,10 @@ export class BoatHud {
     this.mpT -= dt;
     if (this.mpT <= 0) {
       this.mpT = 0.5;
-      if (!this.mpSlot.firstChild) {
-        const b = document.querySelector('.mp-board');
-        if (b) this.mpSlot.appendChild(b);
+      // Marcador y botón del chat de la salida con amigos (src/boat/mp) se mudan aquí cuando aparecen.
+      for (const sel of ['.mp-board', '.mp-chatbtn']) {
+        const b = document.querySelector(sel);
+        if (b && b.parentElement !== this.mpSlot) this.mpSlot.appendChild(b);
       }
       // El grumete no lleva timón: el mando, el ancla y el curry desaparecen.
       const crew = document.body.classList.contains('mp-crew');
@@ -1173,6 +1176,34 @@ export class BoatHud {
       ctx.fillStyle = '#5fb8ff';
       ctx.beginPath();
       ctx.arc(a, b, 3.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Amigos: rombo verde con borde blanco (los de la IA son círculos azules). El destino, con línea.
+    for (const f of more.friends ?? []) {
+      const [a, b] = P(f.x, f.z);
+      if (f.pin && this.lastMap) {
+        const [ma, mb] = P(this.lastMap.x, this.lastMap.z);
+        ctx.save();
+        ctx.strokeStyle = '#3fdc7e';
+        ctx.lineWidth = 1.6 * s;
+        ctx.setLineDash([4 * s, 3 * s]);
+        ctx.beginPath();
+        ctx.moveTo(ma, mb);
+        ctx.lineTo(a, b);
+        ctx.stroke();
+        ctx.restore();
+      }
+      const r = (f.pin ? 5.4 : 4.4) * s;
+      ctx.fillStyle = '#3fdc7e';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(a, b - r);
+      ctx.lineTo(a + r, b);
+      ctx.lineTo(a, b + r);
+      ctx.lineTo(a - r, b);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }

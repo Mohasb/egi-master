@@ -1,5 +1,5 @@
 /**
- * Frases del Capitán Tintanegra para los momentos buenos y los desastres (tono pirata, «arrr, grumete»).
+ * Frases del Capitán Sparrow para los momentos buenos y los desastres (tono pirata, «arrr, grumete»).
  * Se elige una al azar sin repetir la última de cada grupo.
  */
 import { tx } from '../../i18n';

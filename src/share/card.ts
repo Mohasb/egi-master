@@ -32,7 +32,7 @@ export interface CardSpec {
   big?: string;
   /** Hasta 6 datos en dos columnas. */
   stats?: { label: string; value: string }[];
-  /** Frase del Capitán Tintanegra. */
+  /** Frase del Capitán Sparrow. */
   quote?: string;
   /** Llamada al pie: «¿Me superas? Juega gratis». */
   cta?: string;
@@ -393,7 +393,7 @@ export async function drawCard(spec: CardSpec): Promise<HTMLCanvasElement> {
     lines.forEach((l, i) => c.fillText(l, 180, ly + i * 34));
     c.fillStyle = th.accent;
     c.font = f(800, 19);
-    c.fillText(tx('CAPITÁN TINTANEGRA', 'CAPTAIN BLACKINK'), 180, ly + lines.length * 34);
+    c.fillText(tx('CAPITÁN SPARROW', 'CAPTAIN SPARROW'), 180, ly + lines.length * 34);
   }
 
   // Pie: llamada y dirección del juego.

@@ -1,5 +1,5 @@
 /**
- * Recetario del Capitán Tintanegra (diseño, sección 5.3): 9 recetas que se desbloquean cocinando
+ * Recetario del Capitán Sparrow (diseño, sección 5.3): 9 recetas que se desbloquean cocinando
  * un calamar que cumple su condición. Cada plato da un efecto temporal («barriga llena») para las
  * siguientes capturas. Sin dependencias del motor 3D: se prueba con Vitest.
  */
@@ -63,7 +63,7 @@ export function isUndersize(c: Catch): boolean {
 
 export const RECIPES: Recipe[] = [
   {
-    id: 'rabas', name: tx('Rabas del Tintanegra', "Tintanegra's squid rings"), art: '#f2c46b', firstReward: 60,
+    id: 'rabas', name: tx('Rabas del Capitán', "The Captain's squid rings"), art: '#f2c46b', firstReward: 60,
     match: (c) => c.species === 'loligo' && !c.boss && c.weightG >= 80 && c.weightG < 250,
     buff: { kind: 'warnMul', value: 1.25, uses: 5 },
     text: tx('Calamar común de 80 a 250 g', 'Common squid, 80 to 250 g'),

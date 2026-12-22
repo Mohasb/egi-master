@@ -6,6 +6,7 @@
  * - Miembros de la sala: anfitrión, cupo (6), quién es patrón y quién va a bordo de quién.
  * - Marcador de la salida y avisos (capturas, choques sin penalización).
  */
+import { cleanChat } from './social';
 
 /** Como mucho, 6 por salida (barcos o tripulantes). */
 export const OUTING_MAX = 6;
@@ -46,6 +47,10 @@ export function clockAt(startAt: number, now: number): number {
   const min = CLOCK_START + Math.max(0, now - startAt) / 4000;
   return Math.min(CLOCK_END, min);
 }
+/** Al revés: la «hora de salida» (ms) que da esta hora del reloj ahora (para que los demás se pongan en mi hora). */
+export function goFromClock(clockMin: number, now: number): number {
+  return Math.round(now - Math.max(0, clockMin - CLOCK_START) * 4000);
+}
 
 /* ------------------------------------------------------------------ miembros */
 
@@ -75,6 +80,8 @@ export interface Member {
   dc?: string[];
   /** luz del barco (id de la tienda) */
   li?: string;
+  /** semilla del mar que usa (halos y tormenta; todos usan la del que manda) */
+  sd?: number;
 }
 
 const ROLE_OK = new Set<Role>(['own', 'aboard']);
@@ -100,6 +107,7 @@ export function cleanMember(raw: unknown): Member | null {
     hull: typeof p.hull === 'string' && ID_RE.test(p.hull) ? p.hull : undefined,
     dc: Array.isArray(p.dc) ? p.dc.filter((d): d is string => typeof d === 'string' && ID_RE.test(d)).slice(0, 8) : undefined,
     li: typeof p.li === 'string' && ID_RE.test(p.li) ? p.li : undefined,
+    sd: Number.isInteger(Number(p.sd)) && Number(p.sd) > 0 && Number(p.sd) < 2 ** 31 ? Number(p.sd) : undefined,
   };
 }
 
@@ -166,6 +174,15 @@ export function outingStart(ms: Member[]): number | null {
   let best: number | null = null;
   for (const m of ms) if (m.go && (best === null || m.go < best)) best = m.go;
   return best;
+}
+
+/**
+ * El que manda en el reloj y el mar de la salida: el que lleva más rato en la sala de entre los que ya
+ * están en el mar (si no hay nadie en el mar, el anfitrión). Si se va, pasa al siguiente.
+ */
+export function masterOf(ms: Member[]): Member | null {
+  const sea = order(ms).filter((m) => m.sea && m.go);
+  return sea[0] ?? order(ms)[0] ?? null;
 }
 
 /** Librea libre para un jugador nuevo (la primera que nadie usa). */
@@ -249,7 +266,27 @@ export interface EventMsg {
   /** a quién va dirigido (embestida) */
   to?: string;
 }
-export type Msg = PoseMsg | CatchMsg | EventMsg;
+/** Chat de la salida: un mensaje (ver social.ts), o pedir / mandar los mensajes recientes al entrar. */
+export interface TextMsg {
+  t: 'txt';
+  id: string;
+  u: string;
+  n: string;
+  x: string;
+  k?: string;
+  at: number;
+}
+export interface HistQ {
+  t: 'hq';
+  u: string;
+}
+export interface HistR {
+  t: 'hr';
+  u: string;
+  to: string;
+  l: unknown[];
+}
+export type Msg = PoseMsg | CatchMsg | EventMsg | TextMsg | HistQ | HistR;
 
 const fin = (v: unknown, lim: number) => {
   const n = Number(v);
@@ -280,6 +317,15 @@ export function cleanMsg(raw: unknown): Msg | null {
     const ok = ['anchor', 'lift', 'fight', 'bye', 'bump'];
     if (typeof m.e !== 'string' || !ok.includes(m.e)) return null;
     return { t: 'e', u: m.u, e: m.e as EventMsg['e'], to: typeof m.to === 'string' ? m.to.slice(0, 64) : undefined };
+  }
+  if (m.t === 'txt') {
+    const c = cleanChat(m);
+    return c ? { ...c } : null;
+  }
+  if (m.t === 'hq') return { t: 'hq', u: m.u };
+  if (m.t === 'hr') {
+    if (typeof m.to !== 'string' || !Array.isArray(m.l)) return null;
+    return { t: 'hr', u: m.u, to: m.to.slice(0, 64), l: m.l.slice(0, 60) };
   }
   return null;
 }

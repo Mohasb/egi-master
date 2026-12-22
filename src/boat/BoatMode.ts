@@ -353,7 +353,7 @@ export class BoatMode {
   }
 
   private score(): Score[] {
-    if (this.mp) return this.mp.score(this.outingN);
+    if (this.mp?.together()) return this.mp.score(this.outingN);
     return [{ name: tx('Tú', 'You'), n: this.outingN, me: true }, ...this.rivals.map((r) => ({ name: r.name, n: r.catches }))];
   }
 
@@ -526,7 +526,7 @@ export class BoatMode {
     this.extras?.hideSay();
     this.fx?.clear();
     const score = this.score();
-    const rank = this.mp ? 1 + score.findIndex((s) => s.me) : 1 + this.rivals.filter((r) => r.catches > this.outingN).length;
+    const rank = this.mp?.together() ? 1 + score.findIndex((s) => s.me) : 1 + this.rivals.filter((r) => r.catches > this.outingN).length;
     const t = outingTitle({ rank, of: score.length, n: this.outingN, bumps: this.bumps, best: prevBest });
     if (rank === 1 && this.outingN > 0) {
       setTimeout(() => {
@@ -900,7 +900,7 @@ export class BoatMode {
   /** Por qué no se puede pasar el tiempo ahora (vacío = se puede). */
   private warpBlock(): string {
     if (this.busy) return tx('Ahora no', 'Not now');
-    if (this.mp) return tx('En la salida con amigos el reloj es el mismo para todos', 'On a trip with friends everyone shares the same clock');
+    if (this.mp?.together()) return tx('En la salida con amigos el reloj es el mismo para todos', 'On a trip with friends everyone shares the same clock');
     if (this.stuck) return tx('Primero arregla la hélice', 'Fix the propeller first');
     const s = this.session;
     if (this.fighting() || s?.phase === 'landing' || this.curry.phase === 'landing') return tx('Ahora no: ¡tienes un calamar!', 'Not now: you have a squid on!');
@@ -1026,6 +1026,13 @@ export class BoatMode {
       },
       look: () => ({ hull: this.lo.hull, decor: [...this.lo.decor], light: this.lo.light.id }),
       layer: () => this.layer,
+      teleport: (x, z, heading) => {
+        this.pose.x = x;
+        this.pose.z = z;
+        this.pose.heading = heading;
+        this.pose.speed = 0;
+        this.snapCam = true;
+      },
     };
   }
 
@@ -1484,6 +1491,7 @@ export class BoatMode {
         nets: this.nets,
         pots: this.pots.map((q, i) => ({ x: q.x, z: q.z, done: this.potDone.has(i) })),
         port: portSpot(),
+        friends: this.mp?.mapFriends(),
       });
     }
     if (this.busy) h.setHint(null);
@@ -2114,6 +2122,25 @@ export class BoatMode {
           return;
         }
         return T('¡Clavado! Mantén para recoger y suelta cuando estire', 'Hooked! Hold to reel, let go when it runs', 2);
+      case 'extraHooked': {
+        // En plena subida entra otro del banco en una jibionera libre.
+        const three = e.count >= 3;
+        k?.audio.hook();
+        k?.vibrate([25, 40, 25]);
+        this.fx?.bannerIt(three ? tx('¡TRIPLETE!', 'TRIPLE!') : tx('¡DOBLETE!', 'DOUBLE!'), {
+          sub: three ? tx('¡Y otro más! Sube suave', 'And another! Reel gently') : tx('¡Otro clavado arriba! Sube suave', 'Another one up top! Reel gently'),
+          tone: 'gold',
+          small: true,
+          secs: 2.4,
+        });
+        this.fx?.shake(three ? 0.5 : 0.3);
+        return;
+      }
+      case 'extraLost':
+        k?.audio.lost();
+        k?.vibrate(30);
+        if (e.main) return T(e.count >= 2 ? 'Se ha soltado el de abajo... ¡pero quedan otros dos!' : 'Se ha soltado el de abajo... ¡pero queda otro!', e.count >= 2 ? 'The bottom one came off... but two are still on!' : 'The bottom one came off... but one is still on!', 2.4);
+        return T(e.count >= 2 ? 'Se ha soltado uno de arriba. Quedan dos' : 'Se ha soltado el de arriba. Sigue el tuyo', e.count >= 2 ? 'One of the top ones came off. Two left' : 'The top one came off. Yours is still on', 2.2);
       case 'missed':
         k?.audio.lost();
         this.boo('miss');

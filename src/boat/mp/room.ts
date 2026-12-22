@@ -2,7 +2,8 @@
  * Sala de una salida con amigos: quién está (presencia), sus barcos (pistas interpoladas), el marcador
  * y los avisos. Sin DOM: la usan el lobby y el enlace con el barco, y se prueba con el transporte en memoria.
  */
-import { Track, addCatch, cleanMember, cleanMsg, emptyTally, fits, hostOf, membersFrom, outingStart, pickLivery, ranking, shouldSend, skipperOf, type CatchMsg, type EventMsg, type Member, type Mode, type Role, type Tally } from './logic';
+import { Track, addCatch, cleanMember, cleanMsg, emptyTally, fits, hostOf, masterOf, membersFrom, order, outingStart, pickLivery, ranking, shouldSend, skipperOf, type CatchMsg, type EventMsg, type Member, type Mode, type Role, type Tally } from './logic';
+import { cleanChat, mergeChat, type ChatMsg } from './social';
 import type { LinkStatus, Transport } from './transport';
 
 export type RoomEv =
@@ -12,6 +13,7 @@ export type RoomEv =
   | { k: 'left'; m: Member }
   | { k: 'catch'; m: CatchMsg; who: Member | null }
   | { k: 'event'; m: EventMsg; who: Member | null }
+  | { k: 'chat'; m: ChatMsg }
   | { k: 'full' };
 
 /** Número de libreas distintas para los barcos de los amigos. */
@@ -28,6 +30,9 @@ export class OutingRoom {
   private lastSent: { x: number; z: number; h: number; v: number; m: Mode; at: number } | null = null;
   private closed = false;
   private trackT: ReturnType<typeof setTimeout> | null = null;
+  /** Chat de la salida (lo que ha llegado desde que entré, más lo que me pasen al entrar). */
+  chat: ChatMsg[] = [];
+  private askedHist = false;
 
   constructor(
     readonly code: string,
@@ -98,6 +103,11 @@ export class OutingRoom {
       this.publish();
     }
     if (!fits(list, this.me.u)) this.emit({ k: 'full' });
+    // Al entrar donde ya hay gente: que me pasen los mensajes recientes del chat.
+    if (!this.askedHist && list.length > 1 && this.status === 'ok') {
+      this.askedHist = true;
+      this.transport.send({ t: 'hq', u: this.me.u });
+    }
     this.emit({ k: 'members' });
   }
 
@@ -125,7 +135,19 @@ export class OutingRoom {
   }
   /** Hora de salida común (ms) o null si nadie ha zarpado. */
   get startAt(): number | null {
-    return outingStart(this.members.some((m) => m.u === this.me.u) ? this.members : [...this.members, this.me]);
+    const ms = this.members.some((m) => m.u === this.me.u) ? this.members : [...this.members, this.me];
+    return masterOf(ms)?.go ?? outingStart(ms);
+  }
+  /** El que manda en el reloj y en el mar (ver masterOf). */
+  get master(): Member | null {
+    return masterOf(this.members.some((m) => m.u === this.me.u) ? this.members : [...this.members, this.me]);
+  }
+  get isMaster(): boolean {
+    return this.master?.u === this.me.u;
+  }
+  /** Hay alguien más en la salida. */
+  get together(): boolean {
+    return this.members.some((m) => m.u !== this.me.u);
   }
 
   setRole(r: Role, skipper?: string) {
@@ -134,9 +156,24 @@ export class OutingRoom {
     this.syncMe();
     this.publish();
   }
-  setSea(sea: boolean) {
+  setSea(sea: boolean, go?: number) {
     this.me.sea = sea;
-    if (sea && !this.me.go) this.me.go = this.startAt ?? this.now();
+    if (go) this.me.go = go;
+    else if (sea && !this.me.go) this.me.go = this.startAt ?? this.now();
+    this.syncMe();
+    this.publish();
+  }
+  /** Mi «hora de salida» (el reloj que llevo). Solo se publica si cambia de verdad. */
+  setGo(go: number) {
+    if (this.me.go && Math.abs(this.me.go - go) < 1500) return;
+    this.me.go = go;
+    this.syncMe();
+    this.publish();
+  }
+  /** La semilla del mar que uso. */
+  setSeed(sd: number) {
+    if (this.me.sd === sd) return;
+    this.me.sd = sd;
     this.syncMe();
     this.publish();
   }
@@ -174,6 +211,27 @@ export class OutingRoom {
       this.emit({ k: 'catch', m, who });
       return;
     }
+    if (m.t === 'txt') {
+      const c = cleanChat(m);
+      if (!c || this.chat.some((x) => x.id === c.id)) return;
+      this.chat = mergeChat(this.chat, [c]);
+      this.emit({ k: 'chat', m: c });
+      return;
+    }
+    if (m.t === 'hq') {
+      // Contesta solo uno: el más antiguo de la sala que no sea el que pregunta.
+      const first = order(this.members).find((x) => x.u !== m.u);
+      if (first?.u === this.me.u && this.chat.length) this.transport.send({ t: 'hr', u: this.me.u, to: m.u, l: this.chat.slice(-30) });
+      return;
+    }
+    if (m.t === 'hr') {
+      if (m.to !== this.me.u) return;
+      const got = m.l.map(cleanChat).filter((c): c is ChatMsg => !!c && !this.chat.some((x) => x.id === c.id));
+      if (!got.length) return;
+      this.chat = mergeChat(this.chat, got);
+      for (const c of got) this.emit({ k: 'chat', m: c });
+      return;
+    }
     if (m.e === 'bye') {
       // Se va: se le quita ya (sin esperar a que caduque la presencia).
       const gone = this.member(m.u);
@@ -193,7 +251,11 @@ export class OutingRoom {
 
   /** Mi posición (se manda solo si toca: ~4,5 Hz navegando, 1 Hz parado). */
   sendPose(p: { x: number; z: number; heading: number; speed: number }, mode: Mode) {
-    if (this.status !== 'ok') return;
+    // Solo, no se gasta red (en cuanto entra alguien, se manda la primera al momento).
+    if (this.status !== 'ok' || !this.together) {
+      this.lastSent = null;
+      return;
+    }
     const t = this.now();
     const cur = { x: p.x, z: p.z, h: p.heading, v: p.speed, m: mode };
     if (!shouldSend(this.lastSent, cur, t)) return;
@@ -211,6 +273,20 @@ export class OutingRoom {
     addCatch(this.tallies.get(this.me.u)!, weightG, count);
     this.transport.send({ t: 'c', u: this.me.u, n: this.me.n, sp: species, w: Math.round(weightG), k: count });
     this.emit({ k: 'members' });
+  }
+
+  /** Vuelta tras recargar: mis capturas de la salida siguen contando. */
+  restoreTally(count: number, grams: number, best: number) {
+    const t = this.tallies.get(this.me.u)!;
+    t.count = Math.max(t.count, count);
+    t.grams = Math.max(t.grams, grams);
+    t.best = Math.max(t.best, best);
+  }
+
+  /** Mensaje mío al chat de la salida. */
+  sendChat(c: ChatMsg) {
+    this.chat = mergeChat(this.chat, [c]);
+    this.transport.send(c);
   }
 
   sendEvent(e: EventMsg['e'], to?: string) {

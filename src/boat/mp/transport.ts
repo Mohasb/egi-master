@@ -1,14 +1,16 @@
 /**
- * Transporte de la sala de una salida: difusión (broadcast) de mensajes + presencia (quién está).
+ * Transporte de un canal en tiempo real: difusión (broadcast) de mensajes + presencia (quién está).
+ * Lo usan la sala de una salida («egi-outing-<código>») y la lista de jugadores conectados («egi-lobby»).
  *
- * - supabaseTransport: Supabase Realtime (canal «egi-outing-<código>»). No necesita tablas ni SQL.
+ * - supabaseTransport: Supabase Realtime. No necesita tablas ni SQL.
  * - localTransport: BroadcastChannel entre pestañas del mismo navegador (pruebas sin cuentas: ?mpnet=local).
  * - memoryHub: en memoria, para los tests.
  *
- * Nunca lanza errores hacia fuera: sin red, el estado pasa a «down» y se reintenta solo.
+ * Nunca lanza errores hacia fuera: sin red, el estado pasa a «down» y se reintenta solo. En el móvil, al
+ * volver de segundo plano (pantalla bloqueada), el canal se rehace aunque parezca vivo: el socket suele
+ * estar muerto y el servidor ya nos habrá quitado de la presencia.
  */
 import type { SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
-import type { Member, Msg } from './logic';
 
 export type LinkStatus = 'joining' | 'ok' | 'down';
 export interface TransportHandlers {
@@ -18,21 +20,25 @@ export interface TransportHandlers {
 }
 export interface Transport {
   open(h: TransportHandlers): void;
-  send(m: Msg): void;
-  track(p: Member): void;
+  send(m: unknown): void;
+  track(p: object): void;
   close(): Promise<void>;
 }
 
+/** En segundo plano más de esto (ms) = el canal se da por muerto al volver. */
+const STALE_MS = 12000;
+
 /* ------------------------------------------------------------------ Supabase Realtime */
 
-export function supabaseTransport(code: string, key: string, getClient: () => Promise<SupabaseClient>): Transport {
+export function supabaseTransport(topic: string, key: string, getClient: () => Promise<SupabaseClient>): Transport {
   let h: TransportHandlers | null = null;
   let sb: SupabaseClient | null = null;
   let ch: RealtimeChannel | null = null;
   let ok = false;
   let closed = false;
-  let me: Member | null = null;
+  let me: object | null = null;
   let retry = 0;
+  let hiddenAt = 0;
   let retryT: ReturnType<typeof setTimeout> | null = null;
 
   const drop = async () => {
@@ -62,7 +68,7 @@ export function supabaseTransport(code: string, key: string, getClient: () => Pr
       sb ??= await getClient();
       await drop();
       if (closed) return;
-      const c = sb.channel(`egi-outing-${code}`, { config: { broadcast: { self: false, ack: false }, presence: { key } } });
+      const c = sb.channel(topic, { config: { broadcast: { self: false, ack: false }, presence: { key } } });
       c.on('broadcast', { event: 'm' }, (e: { payload?: unknown }) => h?.msg(e.payload));
       c.on('presence', { event: 'sync' }, () => h?.presence(c.presenceState() as Record<string, unknown[]>));
       c.subscribe((status) => {
@@ -89,12 +95,18 @@ export function supabaseTransport(code: string, key: string, getClient: () => Pr
   };
   // Al volver de segundo plano (móvil), si se cayó el canal se reconecta ya.
   const onVis = () => {
-    if (document.visibilityState === 'visible' && !ok && !closed) {
-      if (retryT) clearTimeout(retryT);
-      retryT = null;
-      retry = 0;
-      void connect();
+    if (closed) return;
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
     }
+    const stale = hiddenAt > 0 && Date.now() - hiddenAt > STALE_MS;
+    hiddenAt = 0;
+    if (ok && !stale) return;
+    if (retryT) clearTimeout(retryT);
+    retryT = null;
+    retry = 0;
+    void connect();
   };
   const onOnline = () => {
     if (ok || closed) return;
@@ -138,17 +150,17 @@ export function supabaseTransport(code: string, key: string, getClient: () => Pr
 
 /* ------------------------------------------------------------------ BroadcastChannel (pruebas) */
 
-type LocalPacket = { k: 'm'; from: string; p: unknown } | { k: 'p'; from: string; p: Member } | { k: 'x'; from: string };
+type LocalPacket = { k: 'm'; from: string; p: unknown } | { k: 'p'; from: string; p: object } | { k: 'x'; from: string };
 
 /**
  * Entre pestañas del mismo navegador. La presencia se simula con latidos (cada 1 s; se olvida a los
  * 4 s sin latido). `lag` añade retraso (ms, con algo de jitter) para probar la interpolación.
  */
-export function localTransport(code: string, key: string, lag = 0): Transport {
+export function localTransport(topic: string, key: string, lag = 0): Transport {
   let h: TransportHandlers | null = null;
   let bc: BroadcastChannel | null = null;
-  let me: Member | null = null;
-  const peers = new Map<string, { p: Member; t: number }>();
+  let me: object | null = null;
+  const peers = new Map<string, { p: object; t: number }>();
   let beat: ReturnType<typeof setInterval> | null = null;
   const state = () => {
     const s: Record<string, unknown[]> = {};
@@ -180,7 +192,7 @@ export function localTransport(code: string, key: string, lag = 0): Transport {
     open(handlers) {
       h = handlers;
       try {
-        bc = new BroadcastChannel(`egi-mp-${code}`);
+        bc = new BroadcastChannel(`egi-mp-${topic}`);
       } catch {
         h.status('down');
         return;
@@ -223,7 +235,7 @@ export function localTransport(code: string, key: string, lag = 0): Transport {
 /* ------------------------------------------------------------------ memoria (tests) */
 
 export function memoryHub() {
-  const nodes = new Map<string, { h: TransportHandlers | null; me: Member | null }>();
+  const nodes = new Map<string, { h: TransportHandlers | null; me: object | null }>();
   const state = () => {
     const s: Record<string, unknown[]> = {};
     for (const [k, n] of nodes) if (n.me) s[k] = [n.me];
@@ -233,7 +245,26 @@ export function memoryHub() {
     const s = state();
     for (const n of nodes.values()) n.h?.presence(s);
   };
+  const away = new Map<string, { h: TransportHandlers | null; me: object | null }>();
   return {
+    /** Se le cae la conexión (sin despedirse): desaparece de la presencia de los demás. */
+    drop(key: string) {
+      const n = nodes.get(key);
+      if (!n) return;
+      nodes.delete(key);
+      away.set(key, n);
+      n.h?.status('down');
+      sync();
+    },
+    /** Vuelve la conexión: el transporte se vuelve a apuntar con lo último que publicó. */
+    back(key: string) {
+      const n = away.get(key);
+      if (!n) return;
+      away.delete(key);
+      nodes.set(key, n);
+      n.h?.status('ok');
+      sync();
+    },
     transport(key: string): Transport {
       return {
         open(h) {

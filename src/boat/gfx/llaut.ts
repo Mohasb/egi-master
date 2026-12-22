@@ -512,12 +512,23 @@ function buildProps(k: Kit, s: Scene, L: Livery, rng: Rng, o: { cooler?: number;
 
 // --------------------------------------------------------------- tripulación
 
+/** Colores de un pescador (los amigos a bordo van con otra ropa que el jugador). */
+export interface SkipperLook {
+  coat: string;
+  pants: string;
+  hat: string;
+  hatBand: string;
+  beard: string;
+  skin: string;
+}
+const SKIPPER_LOOK: SkipperLook = { coat: '#f2b51d', pants: '#24385c', hat: '#d6352a', hatBand: '#b02a22', beard: '#6b4528', skin: '#eab48c' };
+
 /** Patrón (el jugador): impermeable amarillo, gorro rojo con pompón, barba y nariz colorada. */
-export function buildSkipper(s: Scene): Kit {
+export function buildSkipper(s: Scene, look: SkipperLook = SKIPPER_LOOK): Kit {
   const k = new Kit();
-  const yellow = col('#f2b51d');
-  const navy = col('#24385c');
-  const skin = col('#eab48c');
+  const yellow = col(look.coat);
+  const navy = col(look.pants);
+  const skin = col(look.skin);
   for (const x of [-0.11, 0.11]) {
     k.add(at(shapes.ellipsoid(s, 0.17, 0.16, 0.28, 8), x, 0.08, 0.04), col('#1e1e20'));
     k.add(at(shapes.capsule(s, 0.09, 0.62, 8), x, 0.4, 0), navy);
@@ -531,12 +542,12 @@ export function buildSkipper(s: Scene): Kit {
     k.add(at(shapes.ball(s, 0.12, 8), side * 0.31, 0.83, 0.32), skin);
   }
   k.add(at(shapes.ball(s, 0.38, 14), 0, 1.4, 0), skin);
-  k.add(at(shapes.ellipsoid(s, 0.36, 0.26, 0.28, 12), 0, 1.29, 0.07), col('#6b4528'));
-  k.add(at(shapes.ellipsoid(s, 0.22, 0.07, 0.08, 8), 0, 1.36, 0.18), col('#5a3820'));
+  k.add(at(shapes.ellipsoid(s, 0.36, 0.26, 0.28, 12), 0, 1.29, 0.07), col(look.beard));
+  k.add(at(shapes.ellipsoid(s, 0.22, 0.07, 0.08, 8), 0, 1.36, 0.18), col(look.beard).scale(0.85));
   k.add(at(shapes.ball(s, 0.13, 10), 0, 1.4, 0.19), col('#e2735f'));
   for (const x of [-0.075, 0.075]) k.add(at(shapes.ball(s, 0.045, 6), x, 1.46, 0.165), col('#1b1b1b'));
-  k.add(at(shapes.ellipsoid(s, 0.4, 0.28, 0.4, 12), 0, 1.54, -0.01), col('#d6352a'));
-  k.add(at(shapes.torus(s, 0.36, 0.08, 16), 0, 1.5, -0.01), col('#b02a22'));
+  k.add(at(shapes.ellipsoid(s, 0.4, 0.28, 0.4, 12), 0, 1.54, -0.01), col(look.hat));
+  k.add(at(shapes.torus(s, 0.36, 0.08, 16), 0, 1.5, -0.01), col(look.hatBand));
   k.add(at(shapes.ball(s, 0.14, 8), 0, 1.71, -0.02), col('#f6f3ec'));
   return k;
 }
@@ -625,6 +636,11 @@ function mats(s: Scene) {
     shared = { body, lamp };
   }
   return shared;
+}
+
+/** Malla de un pescador con otra ropa (amigos a bordo; ver src/boat/mp/mates.ts). */
+export function buildMateMesh(s: Scene, name: string, look: SkipperLook): Mesh {
+  return buildSkipper(s, look).build(name, s, mats(s).body);
 }
 
 export function buildLlaut(s: Scene, name: string, L: Livery, crew: Crew, withLamp: boolean, seed = 1): Llaut {

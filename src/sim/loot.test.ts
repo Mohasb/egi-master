@@ -6,7 +6,7 @@ import { Rng } from './rng';
 import { defaultTackle } from '../data/tackle';
 import { SPECIES, type SpeciesId } from '../data/species';
 import { RELICS, RELIC_ORDER, CHEST_RANGE, CHEST_JACKPOT, chestPrize, relicCoins, pickRelic, bottleNote } from '../data/relics';
-import { seedLoot, lootHookRate, lootKind, LOOT_P } from './loot';
+import { seedLoot, lootHookRate, lootKind, LOOT_P, CHEST_X } from './loot';
 import { SquidPopulation, boatSpecies, boatWeight, boatSpeciesWeights, BENTHIC } from './squid';
 
 const NIGHT = new Date(2026, 11, 10, 22, 0);
@@ -80,11 +80,12 @@ describe('tesoros del fondo: premios', () => {
 });
 
 describe('tesoros del fondo: reparto en el fondo', () => {
-  it('pocas piezas (2 a 4), dentro de la vista y siempre igual con la misma semilla', () => {
-    for (let i = 0; i < 200; i++) {
+  it('pocas piezas (0 a 2, a menudo nada), dentro de la vista y siempre igual con la misma semilla', () => {
+    let empty = 0;
+    for (let i = 0; i < 400; i++) {
       const a = seedLoot(new Rng(i + 1), 22, 'c');
-      expect(a.length).toBeGreaterThanOrEqual(2);
-      expect(a.length).toBeLessThanOrEqual(4);
+      expect(a.length).toBeLessThanOrEqual(2);
+      if (!a.length) empty++;
       for (const it of a) {
         expect(it.x).toBeGreaterThan(0.3);
         expect(it.x).toBeLessThan(22);
@@ -92,8 +93,44 @@ describe('tesoros del fondo: reparto en el fondo', () => {
       }
       expect(seedLoot(new Rng(i + 1), 22, 'c')).toEqual(a);
     }
+    // A menudo no hay nada en el fondo.
+    expect(empty / 400).toBeGreaterThan(0.3);
+    expect(empty / 400).toBeLessThan(0.65);
   });
-  it('los cofres son raros, los objetos raros a veces y lo demás basura', () => {
+  it('en muchos fondeos: un cofre cada 25-40 fondeos, un objeto raro cada 6-8 y poca basura', () => {
+    const N = 20000;
+    let chest = 0;
+    let relic = 0;
+    let pieces = 0;
+    let chestNear = 0;
+    for (let i = 0; i < N; i++) {
+      const a = seedLoot(new Rng(1000 + i), 22, 'f');
+      pieces += a.length;
+      if (a.some((it) => it.relic === 'cofre')) chest++;
+      if (a.some((it) => it.relic && it.relic !== 'cofre')) relic++;
+      for (const it of a) if (it.relic === 'cofre' && it.x < CHEST_X[0]) chestNear++;
+    }
+    expect(N / chest).toBeGreaterThan(25);
+    expect(N / chest).toBeLessThan(40);
+    expect(N / relic).toBeGreaterThan(6);
+    expect(N / relic).toBeLessThan(8.5);
+    expect(pieces / N).toBeLessThan(1);
+    // El cofre nunca cae al lado del barco: hay que ir a por él.
+    expect(chestNear).toBe(0);
+  });
+  it('el cofre queda a la vista pero lejos del alcance del montaje vertical', () => {
+    let seen = 0;
+    for (let i = 0; i < 5000 && seen < 50; i++) {
+      const a = seedLoot(new Rng(i + 7), 22, 'g');
+      const c = a.find((it) => it.relic === 'cofre');
+      if (!c) continue;
+      seen++;
+      expect(c.x).toBeGreaterThanOrEqual(CHEST_X[0]);
+      expect(c.x).toBeLessThanOrEqual(CHEST_X[1]);
+    }
+    expect(seen).toBeGreaterThan(20);
+  });
+  it('el sorteo de una pieza suelta respeta el reparto relativo cofre/objeto/basura', () => {
     let chest = 0;
     let relic = 0;
     const N = 40000;

@@ -7,14 +7,25 @@ import { tx, isEn } from '../../i18n';
 import { SPECIES, type SpeciesId } from '../../data/species';
 import type { Catch } from '../../sim/fishing';
 import type { Score } from '../extras';
-import { clockAt, crewOf, kg, outingSeed, pushApart, boatsAtSea, type Mode, type Member } from './logic';
+import { CLOCK_END, clockAt, crewOf, goFromClock, kg, outingSeed, pushApart, boatsAtSea, type Mode, type Member } from './logic';
 import { RemoteBoats, LIVERY_TAG, type RemoteView } from './remote';
+import { Mates, type MateView } from './mates';
+import { SKIPPER_GRACE, type SavedOuting } from './social';
+import { savedKey } from './net';
 import type { OutingRoom, RoomEv } from './room';
 import type { BoatMpApi, BoatMpHooks } from './types';
 
+
+export interface BeginOpts {
+  /** Vuelta a la salida tras recargar: posición y capturas que llevaba. */
+  resume?: SavedOuting | null;
+  /** Ya estaba en el mar (cambio de salida sin volver a puerto): ni posición ni hora nuevas. */
+  midTrip?: boolean;
+}
+
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Frases de radio cuando un amigo saca algo (con el Capitán Tintanegra de fondo). */
+/** Frases de radio cuando un amigo saca algo (con el Capitán Sparrow de fondo). */
 function catchLine(name: string, sp: string, w: number, k: number): string {
   const what = SPECIES[sp as SpeciesId]?.common ?? tx('un bicho', 'a critter');
   const peso = kg(w, isEn);
@@ -29,6 +40,14 @@ const modeOf = (m: 'sail' | 'anchor' | 'curry'): Mode => (m === 'anchor' ? 'a' :
 
 export class MpLink implements BoatMpHooks {
   private remote: RemoteBoats | null = null;
+  private mates: Mates | null = null;
+  /** Patrón que se ha quedado sin conexión (o ha recargado): se le espera un rato antes de soltar amarras. */
+  private waitSk: { u: string; n: string; until: number } | null = null;
+  /** Amigo marcado como destino («Ir hacia»). */
+  private pinned: string | null = null;
+  private saveT = 0;
+  private masterT = 0;
+  private wasTogether = false;
   private board: HTMLDivElement | null = null;
   private boardT = 0;
   private boardSig = '';
@@ -38,7 +57,6 @@ export class MpLink implements BoatMpHooks {
   private off: (() => void) | null = null;
   private lastMode: Mode = 's';
   private fightSent = false;
-  private clockT = 0;
   private bumpCd = 0;
   /** Último patrón al que he seguido (para saber si se ha ido). */
   private lastSkipper: string | null = null;
@@ -53,42 +71,87 @@ export class MpLink implements BoatMpHooks {
     private onDispose: () => void,
   ) {}
 
-  /** Empieza la salida: sin rivales de la IA, semilla y hora comunes, y a la mar. */
-  begin() {
+  /**
+   * Empieza (o retoma) la salida: misma semilla y hora que el que manda, y a la mar. Los barcos de la IA se
+   * quedan (no llevan etiqueta ni rombo: así se distinguen de los amigos).
+   */
+  begin(o: BeginOpts = {}) {
     const r = this.room;
-    r.setLook(this.api.look());
-    r.setSea(true);
-    this.api.clearRivals();
-    this.api.reseed(outingSeed(r.code));
-    const st = r.startAt;
-    if (st) this.api.setClock(clockAt(st, Date.now()));
+    const api = this.api;
+    const now = Date.now();
+    r.setLook(api.look());
+    const m = r.master;
+    const other = m && m.u !== r.me.u && m.go ? m : null;
+    if (other) {
+      // Me uno a los que ya están: su hora y su mar.
+      r.setSea(true, other.go);
+      api.setClock(clockAt(other.go!, now));
+      const sd = other.sd ?? outingSeed(r.code);
+      api.reseed(sd);
+      r.setSeed(sd);
+    } else {
+      // Mando yo: mi hora (la que llevo) y, si la salida es nueva, un mar nuevo.
+      r.setSea(true, goFromClock(api.clock(), now));
+      const sd = o.midTrip && r.me.sd ? r.me.sd : 1 + Math.floor(Math.random() * 2e9);
+      if (!o.midTrip) api.reseed(sd);
+      r.setSeed(sd);
+    }
+    if (o.resume) {
+      api.teleport(o.resume.x, o.resume.z, o.resume.h);
+      r.restoreTally(o.resume.cnt, o.resume.g, o.resume.b);
+    }
     const host = document.body;
-    this.remote = new RemoteBoats(this.api.scene, this.api.canvas, host);
+    this.remote = new RemoteBoats(api.scene, api.canvas, host);
+    this.remote.onPick = (u) => this.pick(u);
+    this.mates = new Mates(api.scene, api.canvas, host);
     this.makeBoard(host);
     this.off = r.on((e) => this.onRoom(e));
     this.lastSkipper = r.skipper;
+    this.wasTogether = r.together;
     document.body.classList.toggle('mp-crew', !!this.lastSkipper);
     const sk = this.lastSkipper ? r.member(this.lastSkipper) : null;
     setTimeout(() => {
-      if (this.disposed) return;
-      if (sk) this.api.say(tx(`A bordo del barco de <b>${esc(sk.n)}</b>. Aquí el timón lo lleva el patrón; tú, a lo tuyo: cuando fondee, baja el montaje o lanza.`, `Aboard <b>${esc(sk.n)}</b>'s boat. The skipper takes the helm; you mind your rod: when they anchor, drop the rig or cast.`), 6);
-      else this.api.say(tx(`Salida con amigos <b>${r.code}</b>. Los bancos son los mismos para todos: el que llegue antes, pesca. Y nada de embestir a los colegas.`, `Outing with friends <b>${r.code}</b>. Same squid schools for everyone: first come, first served. And no ramming your mates.`), 6);
+      if (this.disposed || !r.together) return;
+      if (sk) api.say(tx(`A bordo del barco de <b>${esc(sk.n)}</b>. Aquí el timón lo lleva el patrón; tú, a lo tuyo: cuando fondee, baja el montaje o lanza.`, `Aboard <b>${esc(sk.n)}</b>'s boat. The skipper takes the helm; you mind your rod: when they anchor, drop the rig or cast.`), 6);
+      else api.say(tx('Pescando con amigos: sus barcos llevan <b>etiqueta verde</b> y un rombo de luz encima. Los demás son de la IA. Toca la flecha de un amigo para ir hacia él.', 'Fishing with friends: their boats have a <b>green tag</b> and a glowing diamond above. The rest are AI. Tap a friend\'s arrow to head their way.'), 7);
     }, 1200);
+  }
+
+  /** Tocar a un amigo (etiqueta o flecha del borde): se marca como destino; otra vez, se desmarca. */
+  private pick(u: string) {
+    const m = this.room.member(u);
+    if (!m) return;
+    if (this.pinned === u) {
+      this.pinned = null;
+      this.api.toast(tx('Destino quitado', 'Destination cleared'), 1.6);
+    } else {
+      this.pinned = u;
+      this.api.toast(tx(`Rumbo a ${m.n}: sigue la flecha verde`, `Heading to ${m.n}: follow the green arrow`), 2.4);
+    }
+  }
+
+  /** Amigos en el minimapa (el marcado como destino, resaltado). */
+  mapFriends(): { x: number; z: number; n: string; pin: boolean }[] {
+    return this.remote?.positions() ?? [];
+  }
+
+  together(): boolean {
+    return this.room.together;
   }
 
   /* ---------------------------------------------------------------- ganchos de BoatMode */
 
   aboard(): boolean {
-    return !!this.room.skipper;
+    return !!this.room.skipper || !!this.waitSk;
   }
 
   helmBlocked(): boolean {
-    const sk = this.room.skipper;
+    const sk = this.room.skipper ?? this.waitSk?.u;
     if (!sk) return false;
     const now = performance.now();
     if (now - this.helmToastT > 2500) {
       this.helmToastT = now;
-      const n = this.room.member(sk)?.n ?? tx('el patrón', 'the skipper');
+      const n = this.room.member(sk)?.n ?? this.waitSk?.n ?? tx('el patrón', 'the skipper');
       this.api.toast(tx(`El timón es de ${n}. Tú pesca, grumete`, `${n} has the helm. You fish, deckhand`), 2.2);
     }
     return true;
@@ -127,7 +190,7 @@ export class MpLink implements BoatMpHooks {
   }
 
   outing() {
-    this.api.clearRivals();
+    /* los barcos de la IA se quedan */
   }
 
   score(_myCount: number): Score[] {
@@ -141,33 +204,54 @@ export class MpLink implements BoatMpHooks {
     const p = api.pose;
     const mode = modeOf(api.mode());
     const sk = r.skipper;
+    this.skipperWatch(sk);
     if (sk !== this.lastSkipper) {
       this.lastSkipper = sk;
-      document.body.classList.toggle('mp-crew', !!sk);
+      document.body.classList.toggle('mp-crew', !!sk || !!this.waitSk);
     }
     // Mi barco: solo si lo llevo yo (los tripulantes van en el del patrón).
-    if (!sk) {
+    if (!sk && !this.waitSk) {
       if (mode !== this.lastMode) {
         r.poseNow();
         if (mode === 'a') r.sendEvent('anchor');
         else if (this.lastMode === 'a') r.sendEvent('lift');
       }
       r.sendPose(p, mode);
-    } else this.crewSync(sk);
+    } else if (sk) this.crewSync(sk);
     this.lastMode = mode;
     // Pelea: se avisa una vez (a los demás les sale «¡peleando!» en tu barco).
     const f = api.fighting();
     if (f && !this.fightSent) r.sendEvent('fight');
     this.fightSent = f;
-    // Hora común (si alguien zarpó antes que yo, me pongo en su hora).
-    this.clockT -= dt;
-    if (this.clockT <= 0) {
-      this.clockT = 5;
-      const st = r.startAt;
-      if (st) {
-        const want = clockAt(st, Date.now());
-        if (Math.abs(want - api.clock()) > 0.5) api.setClock(want);
+    // Hora y mar comunes: manda el que lleva más rato en el mar (masterOf). Si mando yo, publico mi hora
+    // (solo se mueve si he pasado el tiempo estando solo); si no, me pongo en la suya y en su mar.
+    this.masterT -= dt;
+    if (this.masterT <= 0) {
+      this.masterT = 2;
+      const m = r.master;
+      if (m?.u === r.me.u) {
+        if (api.clock() < CLOCK_END - 0.2) r.setGo(goFromClock(api.clock(), Date.now()));
+      } else if (m) {
+        if (m.go) {
+          r.setGo(m.go);
+          const want = clockAt(m.go, Date.now());
+          if (Math.abs(want - api.clock()) > 0.5) api.setClock(want);
+        }
+        if (m.sd && m.sd !== r.me.sd) {
+          api.reseed(m.sd);
+          r.setSeed(m.sd);
+        }
       }
+    }
+    // Guarda la salida (si hay más gente) para volver a ella si se recarga la página.
+    this.saveT -= dt;
+    if (this.saveT <= 0) {
+      this.saveT = 3;
+      this.persist();
+    }
+    if (r.together !== this.wasTogether) {
+      this.wasTogether = r.together;
+      this.boardSig = '';
     }
     // Barcos de los amigos.
     const now = Date.now();
@@ -177,16 +261,81 @@ export class MpLink implements BoatMpHooks {
       if (m.u === sk) continue; // voy en ese barco: es el mío
       const v = r.tracks.get(m.u)?.sample(now);
       if (!v) continue;
-      views.push({ u: m.u, n: m.n, lv: m.lv ?? 0, hull: m.hull, dc: m.dc, x: v.x, z: v.z, h: v.h, v: v.v, age: v.age, sub: this.sub(m, v.m, v.age) });
+      const crew = crewOf(r.members, m.u)
+        .filter((c) => c.u !== r.me.u)
+        .map((c) => c.lv ?? 0);
+      views.push({ u: m.u, n: m.n, lv: m.lv ?? 0, hull: m.hull, dc: m.dc, x: v.x, z: v.z, h: v.h, v: v.v, age: v.age, sub: this.sub(m, v.m, v.age), crew, pin: this.pinned === m.u });
       // Sin atravesarse (los tripulantes no conducen: no chocan). Para chocar se usa su pose más actual
       // (extrapolada, sin el retardo de la interpolación): a 22 m/s el retardo serían 6 m de casco fantasma.
-      if (!sk) this.collide(m, r.tracks.get(m.u)!.sample(now, 0) ?? v);
+      if (!sk && !this.waitSk) this.collide(m, r.tracks.get(m.u)!.sample(now, 0) ?? v);
     }
+    if (this.pinned && !views.some((v) => v.u === this.pinned)) this.pinned = null;
     this.remote?.update(dt, views, p);
+    this.mates?.update(dt, this.aboardMine(), api.mode() === 'anchor');
     this.boardT -= dt;
     if (this.boardT <= 0) {
       this.boardT = 0.5;
       this.paintBoard();
+    }
+  }
+
+  /** Quién va conmigo en mi barco (o en el del patrón en el que voy), sin mí: se dibujan en cubierta. */
+  private aboardMine(): MateView[] {
+    const r = this.room;
+    const sk = r.skipper;
+    const boatOf = sk ?? r.me.u;
+    const out: MateView[] = [];
+    if (sk) {
+      const m = r.member(sk);
+      if (m) out.push({ u: m.u, n: m.n, lv: m.lv ?? 0, skipper: true });
+    }
+    for (const c of crewOf(r.members, boatOf)) if (c.u !== r.me.u) out.push({ u: c.u, n: c.n, lv: c.lv ?? 0 });
+    return out;
+  }
+
+  /** Mi patrón ha desaparecido: se le espera SKIPPER_GRACE s (recarga, túnel, pantalla bloqueada) antes de soltarse. */
+  private skipperWatch(sk: string | null) {
+    const r = this.room;
+    if (sk) {
+      if (this.waitSk) {
+        this.api.toast(tx(`${this.waitSk.n} ha vuelto. Seguimos`, `${this.waitSk.n} is back. Carry on`), 2.4);
+        this.waitSk = null;
+      }
+      return;
+    }
+    if (this.waitSk) {
+      if (Date.now() < this.waitSk.until) return;
+      const n = this.waitSk.n;
+      this.waitSk = null;
+      r.setRole('own');
+      document.body.classList.remove('mp-crew');
+      this.api.banner(tx('¡EL PATRÓN NO VUELVE!', 'THE SKIPPER IS GONE!'), tx(`${n} no da señales. Tranquilo: tu barca venía a remolque. El timón es tuyo y las capturas, también.`, `${n} is not answering. Relax: your boat was in tow. The helm is yours, and so are your catches.`), 'blue');
+      return;
+    }
+    const was = this.lastSkipper;
+    if (was && r.me.r === 'aboard' && r.me.s === was) {
+      const n = r.tallies.get(was)?.n ?? tx('el patrón', 'the skipper');
+      this.waitSk = { u: was, n, until: Date.now() + SKIPPER_GRACE * 1000 };
+      this.api.toast(tx(`${n} se ha quedado sin cobertura. Le esperamos un poco...`, `${n} lost signal. Waiting for them a bit...`), 3.5);
+    }
+  }
+
+  /** Guarda (o borra) la salida en el móvil para poder volver si se recarga. */
+  private persist() {
+    const r = this.room;
+    try {
+      if (!r.together && !this.waitSk) {
+        localStorage.removeItem(savedKey());
+        return;
+      }
+      const p = this.api.pose;
+      const t = r.tallies.get(r.me.u);
+      const skU = r.me.r === 'aboard' ? (r.me.s ?? null) : null;
+      const hn = (skU ? r.member(skU)?.n : r.master?.u !== r.me.u ? r.master?.n : r.members.find((m) => m.u !== r.me.u)?.n) ?? '';
+      const sv: SavedOuting = { c: r.code, s: skU, hn, x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10, h: Math.round(p.heading * 100) / 100, t: Date.now(), cnt: t?.count ?? 0, g: t?.grams ?? 0, b: t?.best ?? 0 };
+      localStorage.setItem(savedKey(), JSON.stringify(sv));
+    } catch {
+      /* sin almacenamiento */
     }
   }
 
@@ -243,15 +392,13 @@ export class MpLink implements BoatMpHooks {
       api.radio(esc(name) + (aboard ? ` <small>(${tx('a bordo', 'aboard')})</small>` : ''), catchLine(name, e.m.sp, e.m.w, e.m.k));
       this.boardSig = '';
     } else if (e.k === 'joined') {
-      api.radio(tx('Capitán Tintanegra', 'Captain Inkbeard'), tx(`${e.m.n} se une a la salida. Uno más para repartir el calamar.`, `${e.m.n} joins the outing. One more mouth for the squid.`));
+      if (this.waitSk?.u === e.m.u) return;
+      const mine = e.m.r === 'aboard' && e.m.s === r.me.u;
+      api.radio(tx('Capitán Sparrow', 'Captain Sparrow'), mine ? tx(`¡${e.m.n} se ha subido a tu barco! Hazle sitio en la borda.`, `${e.m.n} hopped aboard your boat! Make room at the rail.`) : tx(`${e.m.n} se une a la salida. Uno más para repartir el calamar.`, `${e.m.n} joins the outing. One more mouth for the squid.`));
+      this.persist();
     } else if (e.k === 'left') {
-      if (e.m.u === this.lastSkipper) {
-        // Mi patrón se ha ido: me quedo con mi barca donde estoy, con todas mis capturas.
-        r.setRole('own');
-        this.lastSkipper = null;
-        document.body.classList.remove('mp-crew');
-        api.banner(tx('¡EL PATRÓN SE HA IDO!', 'THE SKIPPER LEFT!'), tx('Tranquilo: tu barca venía a remolque. El timón es tuyo y las capturas, también.', 'Relax: your boat was in tow. The helm is yours, and so are your catches.'), 'blue');
-      } else api.radio(tx('Capitán Tintanegra', 'Captain Inkbeard'), tx(`${e.m.n} ha vuelto a puerto. Más calamar para los demás.`, `${e.m.n} has gone back to port. More squid for the rest.`));
+      // Mi patrón: se le espera (skipperWatch). Los demás: aviso por radio.
+      if (e.m.u !== this.lastSkipper) api.radio(tx('Capitán Sparrow', 'Captain Sparrow'), tx(`${e.m.n} ha vuelto a puerto (o se ha quedado sin cobertura).`, `${e.m.n} went back to port (or lost signal).`));
       this.boardSig = '';
     } else if (e.k === 'event') {
       if (e.m.e === 'fight') this.fightUntil.set(e.m.u, performance.now() + 9000);
@@ -290,7 +437,7 @@ export class MpLink implements BoatMpHooks {
     const r = this.room;
     const list = r.board();
     const open = this.api.mode() === 'anchor' ? this.boardOpenAnchor : this.boardOpen;
-    const sig = `${open}|${r.status}|${list.map((t) => `${t.u}:${t.count}:${t.grams}:${t.gone ? 1 : 0}`).join(',')}|${r.members.map((m) => `${m.u}${m.r}${m.s ?? ''}${m.lv}`).join(',')}`;
+    const sig = `${open}|${r.together}|${r.status}|${list.map((t) => `${t.u}:${t.count}:${t.grams}:${t.gone ? 1 : 0}`).join(',')}|${r.members.map((m) => `${m.u}${m.r}${m.s ?? ''}${m.lv}`).join(',')}`;
     if (sig === this.boardSig) return;
     this.boardSig = sig;
     const down = r.status !== 'ok';
@@ -304,6 +451,7 @@ export class MpLink implements BoatMpHooks {
       })
       .join('');
     b.classList.toggle('closed', !open);
+    b.classList.toggle('mp-solo', !r.together);
     b.innerHTML = `<header><span class="mp-dot ${down ? 'down' : ''}"></span>${tx('Salida', 'Outing')} <b>${r.code}</b>${down ? `<small>${tx('sin conexión', 'offline')}</small>` : ''}</header>${open ? `<ol>${rows}</ol>` : `<p>${list.findIndex((t) => t.me) + 1}º · ${list.find((t) => t.me)?.count ?? 0}</p>`}`;
   }
 
@@ -313,9 +461,16 @@ export class MpLink implements BoatMpHooks {
     this.off?.();
     this.remote?.dispose();
     this.remote = null;
+    this.mates?.dispose();
+    this.mates = null;
     this.board?.remove();
     this.board = null;
     document.body.classList.remove('mp-crew');
+    try {
+      localStorage.removeItem(savedKey());
+    } catch {
+      /* sin almacenamiento */
+    }
     this.onDispose();
   }
 }

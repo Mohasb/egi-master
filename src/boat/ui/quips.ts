@@ -1,5 +1,5 @@
 /**
- * Frases del barco: el Capitán Tintanegra (tono pirata, «arrr, grumete», nunca ofensivo) y la radio de
+ * Frases del barco: el Capitán Sparrow (tono pirata, «arrr, grumete», nunca ofensivo) y la radio de
  * los otros calamareros (Tío Bartolo y La Morena), que se pican contigo por el canal 16.
  * Cada lista es una bolsa: no repite frase hasta haberlas dicho todas.
  */

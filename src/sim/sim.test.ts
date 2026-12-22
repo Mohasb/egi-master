@@ -590,10 +590,11 @@ describe('dobletes y tripletes (montaje de 3 jibioneras)', () => {
   it('con una sola jibionera nunca hay dobletes', () => {
     expect(hookMany(1)[1]).toBe(300);
   });
-  it('con tres, a veces entra un doblete y, más raro, un triplete', () => {
+  it('con tres, a veces entran dos a la vez al clavar y, más raro, tres (el resto entra durante la subida)', () => {
     const c = hookMany(3);
     expect(c[2]).toBeGreaterThan(20);
-    expect(c[3]).toBeGreaterThan(3);
+    expect(c[2]).toBeLessThan(90);
+    expect(c[3]).toBeGreaterThanOrEqual(1);
     expect(c[3]).toBeLessThan(c[2]);
     expect(c[1]).toBeGreaterThan(c[2]);
   });

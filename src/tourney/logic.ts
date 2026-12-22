@@ -357,7 +357,7 @@ export function botLine(kind: 'catch' | 'overtake' | 'passed', b: BotDef, rnd: n
   return [`${b.name}: ${l[0]}`, `${b.name}: ${l[1]}`];
 }
 
-/** Lo que dice el Capitán Tintanegra en el podio, según tu puesto. */
+/** Lo que dice el Capitán Sparrow en el podio, según tu puesto. */
 export function podiumQuip(rank: number, total: number, rnd: number): Bi {
   const pick = (l: Bi[]) => l[Math.floor(rnd * l.length) % l.length];
   if (rank === 1)

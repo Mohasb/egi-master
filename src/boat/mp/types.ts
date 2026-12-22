@@ -37,6 +37,8 @@ export interface BoatMpApi {
   look(): { hull: string; decor: string[]; light: string };
   /** Capa de la interfaz del barco (para etiquetas y marcador). */
   layer(): HTMLElement | null;
+  /** Pone mi barco en un sitio (vuelta a la salida tras recargar). */
+  teleport(x: number, z: number, heading: number): void;
 }
 
 /** Lo que BoatMode llama de la salida con amigos (todo opcional para el juego en solitario). */
@@ -55,5 +57,9 @@ export interface BoatMpHooks {
   outing(): void;
   /** Marcador para el resumen en puerto. */
   score(myCount: number): Score[];
+  /** Hay más gente en la salida (si no, se juega como en solitario: reloj libre y rivales de la IA). */
+  together(): boolean;
+  /** Barcos de los amigos para el minimapa. */
+  mapFriends(): { x: number; z: number; n: string; pin: boolean }[];
   dispose(): void;
 }

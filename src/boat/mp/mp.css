@@ -1,4 +1,4 @@
-/* Salida con amigos en barco: botón del puerto, lobby, marcador, etiquetas de los barcos y avisos. */
+/* Pescar con amigos: botón del puerto, panel «Pescando ahora», marcador, etiquetas de los barcos, chat y avisos. */
 
 /* ---- botón del puerto (debajo de ¡A Pescar!, compacto para no robar altura) */
 #home .hb-friends {
@@ -175,31 +175,6 @@
   border: 0;
   text-decoration: underline;
 }
-.mp-join {
-  margin-top: 14px;
-}
-.mp-join label {
-  display: block;
-  margin: 0 2px 6px;
-  font-size: 0.8rem;
-  color: #9fb3bf;
-}
-.mp-join > div {
-  display: flex;
-  gap: 8px;
-}
-.mp-join input {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 12px;
-  font: 900 1.15rem/1 ui-monospace, monospace;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.35);
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-radius: 12px;
-}
 .mp-err {
   margin: 10px 2px 0;
   font-size: 0.82rem;
@@ -210,32 +185,6 @@
   margin: 8px 2px 0;
   font-size: 0.82rem;
   color: #b6f0c8;
-}
-.mp-hint {
-  margin: 8px 2px 0;
-  font-size: 0.78rem;
-  color: #9fb3bf;
-}
-.mp-code {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 2px dashed rgba(255, 213, 106, 0.55);
-}
-.mp-code small {
-  font-size: 0.72rem;
-  color: #9fb3bf;
-  max-width: 70px;
-  line-height: 1.15;
-}
-.mp-code b {
-  flex: 1;
-  font: 900 1.7rem/1 ui-monospace, monospace;
-  letter-spacing: 0.22em;
-  color: #ffd56a;
 }
 .mp-list {
   display: flex;
@@ -253,9 +202,6 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.mp-row.me {
-  border-color: rgba(255, 213, 106, 0.5);
 }
 .mp-row span {
   display: flex;
@@ -276,16 +222,6 @@
   font-size: 0.8rem;
   color: #ffd56a;
 }
-.mp-host {
-  font-style: normal;
-  font-size: 0.64rem;
-  font-weight: 900;
-  padding: 1px 6px;
-  border-radius: 6px;
-  vertical-align: 2px;
-  color: #2a1606;
-  background: #ffd56a;
-}
 .mp-av {
   display: grid;
   place-items: center;
@@ -299,26 +235,6 @@
   text-shadow: 0 1px 0 #000;
   background: var(--c, #2f86c4);
   border: 2px solid #05070d;
-}
-.mp-seg {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mp-seg button {
-  flex: 1 1 40%;
-  padding: 9px 8px;
-  border-radius: 12px;
-  font-size: 0.84rem;
-  font-weight: 900;
-  color: #cfe0ea;
-  background: rgba(255, 255, 255, 0.06);
-  border: 2px solid rgba(255, 255, 255, 0.14);
-}
-.mp-seg button.on {
-  color: #2a1606;
-  background: linear-gradient(180deg, #ffd56a, #f0a02a);
-  border-color: #05070d;
 }
 
 /* ---- marcador durante la salida */
@@ -515,4 +431,751 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* ---- panel «Pescando ahora» */
+.mp-box h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.mp-box h4 small {
+  margin-left: auto;
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #7f97a6;
+}
+.mp-livedot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #3fdc7e;
+  box-shadow: 0 0 0 0 rgba(63, 220, 126, 0.7);
+  animation: mp-live 1.8s infinite;
+}
+@keyframes mp-live {
+  70% {
+    box-shadow: 0 0 0 7px rgba(63, 220, 126, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(63, 220, 126, 0);
+  }
+}
+.mp-list {
+  max-height: min(46dvh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.mp-prow {
+  border-radius: 14px;
+  transition: background 0.15s;
+}
+.mp-prow.on {
+  background: rgba(255, 213, 106, 0.08);
+  box-shadow: inset 0 0 0 2px rgba(255, 213, 106, 0.45);
+}
+.mp-prow.on > .mp-row {
+  background: transparent;
+  border-color: transparent;
+}
+.mp-row {
+  cursor: pointer;
+}
+.mp-row small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-prow.w-barco .mp-row b {
+  color: #fff;
+}
+.mp-av {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  font-size: 1.05rem;
+}
+.mp-live {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #0c1e2d;
+  background: #8aa1b0;
+}
+.mp-live.w-barco {
+  background: #3fdc7e;
+}
+.mp-live.w-costa {
+  background: #5fb8ff;
+}
+.mp-row > em.mp-sea,
+.mp-row > em.mp-with {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #0b2b19;
+  background: #3fdc7e;
+}
+.mp-row > em.mp-with {
+  color: #2a1606;
+  background: #ffd56a;
+}
+.mp-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 2px 8px 10px;
+}
+.mp-pick .mp-btn.big {
+  margin: 0;
+  min-height: 74px;
+  padding: 8px 8px 9px;
+  flex-direction: column;
+  gap: 3px;
+  text-transform: none;
+  font-size: 0.92rem;
+  line-height: 1.1;
+  text-align: center;
+}
+.mp-pick .mp-btn svg {
+  width: 30px;
+  height: 26px;
+  fill: currentColor;
+}
+.mp-pick .mp-btn span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mp-pick .mp-btn small {
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+.mp-btn.blue {
+  background: linear-gradient(180deg, #3a95d6, #1a5a8d);
+}
+.mp-rowmsg {
+  margin: 0 12px 8px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: #cfe0ea;
+}
+.mp-prow .mp-btn.sm {
+  margin: 0 12px 10px;
+}
+.mp-btn.sm svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.mp-empty {
+  padding: 14px 12px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: #b9cbd6;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.mp-empty p {
+  margin: 0;
+}
+.mp-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mp-busy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 12px;
+  font-weight: 800;
+}
+.mp-busy p {
+  margin: 0;
+}
+.mp-spin {
+  display: inline-block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  vertical-align: -5px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 213, 106, 0.25);
+  border-top-color: #ffd56a;
+  animation: mp-spin 0.8s linear infinite;
+}
+@keyframes mp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mp-invcard {
+  margin-bottom: 6px;
+  padding: 10px 0 0;
+  border-radius: 14px;
+  background: rgba(63, 220, 126, 0.08);
+  border: 2px solid rgba(63, 220, 126, 0.5);
+}
+.mp-invcard p {
+  margin: 0 12px 8px;
+  font-size: 0.88rem;
+}
+.mp-invcard b {
+  color: #ffd56a;
+}
+.mp-resume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mp-resume p {
+  flex: 1;
+  margin: 0 !important;
+}
+
+/* ---- pestaña Amigos del puerto: cuántos hay en el mar */
+#hbFriendsN {
+  position: absolute;
+  top: 2px;
+  right: calc(50% - 24px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font: 900 10px/13px system-ui, sans-serif;
+  font-style: normal;
+  text-align: center;
+  color: #0b2b19;
+  background: #3fdc7e;
+  border: 2px solid #05070d;
+}
+#hbFriendsN.hidden {
+  display: none;
+}
+
+/* ---- mapa grande: leyenda de amigos (rombo verde) */
+.bm-bigmap-lg .k-friend {
+  border-radius: 2px !important;
+  transform: rotate(45deg) scale(0.9);
+  background: #3fdc7e;
+  border-color: #fff !important;
+}
+
+/* ---- marcador: solo cuando hay más gente */
+.mp-board.mp-solo {
+  display: none !important;
+}
+
+/* ---- etiquetas de amigos (verdes, con muñeco), de los que van a bordo y flechas del borde */
+.mp-tag b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mp-tag b i {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+}
+.mp-tag b i svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.mp-tag.mp-friend {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 3px 10px 4px;
+  color: #fff;
+  background: linear-gradient(180deg, #23955a, #0f5a33);
+  border-color: #3fdc7e;
+  box-shadow: 0 0 0 2px #05070d, 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+.mp-tag.mp-friend::after {
+  border-top-color: #3fdc7e;
+}
+.mp-tag.mp-friend small {
+  color: #d7f8e4;
+}
+.mp-tag.pin {
+  border-color: #ffd56a;
+  background: linear-gradient(180deg, #b78216, #6e4c0a);
+  box-shadow: 0 0 0 2px #05070d, 0 0 16px rgba(255, 213, 106, 0.8);
+}
+.mp-tag.pin::after {
+  border-top-color: #ffd56a;
+}
+.mp-tag.mp-mate {
+  padding: 2px 8px 3px;
+  background: rgba(6, 16, 26, 0.82);
+  border-color: var(--c);
+}
+.mp-tag.mp-mate b {
+  font-size: 0.74rem;
+}
+.mp-tag.mp-mate b i {
+  color: var(--c);
+}
+.mp-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 130px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  pointer-events: auto;
+  cursor: pointer;
+  background: linear-gradient(180deg, #23955a, #0f5a33);
+  border: 2px solid #05070d;
+  box-shadow: 0 0 0 1.5px #3fdc7e, 0 3px 8px rgba(0, 0, 0, 0.4);
+  will-change: transform;
+}
+.mp-edge[hidden] {
+  display: none;
+}
+.mp-edge-ar {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #3fdc7e;
+  border: 2px solid #05070d;
+  transform: rotate(var(--a, 0rad));
+}
+.mp-edge-ar::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 11px solid #05070d;
+}
+.mp-edge span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.05;
+}
+.mp-edge b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.mp-edge small {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #d7f8e4;
+}
+.mp-edge.pin {
+  background: linear-gradient(180deg, #b78216, #6e4c0a);
+  box-shadow: 0 0 0 1.5px #ffd56a, 0 0 14px rgba(255, 213, 106, 0.75);
+}
+.mp-edge.pin .mp-edge-ar {
+  background: #ffd56a;
+}
+
+/* ---- chat: botón en la barra de arriba del barco y en el puerto */
+body > .mp-chatbtn {
+  position: fixed;
+  top: -200px;
+}
+.mp-chatbtn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-left: 6px;
+  padding: 0;
+  border-radius: 50%;
+  color: #c9f7da;
+  background: radial-gradient(circle at 50% 30%, #2f7a52, #12382a 75%);
+  border: 2.5px solid #05070d;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 3px 0 #05070d;
+  pointer-events: auto !important;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mp-chatbtn[hidden] {
+  display: none;
+}
+.mp-chatbtn:active {
+  transform: scale(0.92);
+}
+.mp-chatic {
+  display: block;
+  width: 23px;
+  height: 23px;
+}
+.mp-chatic svg,
+.hb-chat .hb-sic svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.mp-chatdot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font: 900 11px/15px system-ui, sans-serif;
+  font-style: normal;
+  text-align: center;
+  color: #fff;
+  background: #ff4d4d;
+  border: 2px solid #05070d;
+}
+.mp-chatdot[hidden],
+.hb-chat[hidden] {
+  display: none;
+}
+.hb-chat .mp-chatdot {
+  top: -5px;
+  right: 0;
+}
+.hb-chat .hb-sic {
+  color: #c9f7da;
+  background: linear-gradient(180deg, #2a7a50, #0f3a26);
+}
+body.mp-chat-open .bm-top-mp > .mp-chatbtn {
+  color: #2a1606;
+  background: radial-gradient(circle at 50% 30%, #ffe08a, #e09a20 75%);
+}
+
+/* ---- ventana del chat */
+.mp-chat {
+  position: fixed;
+  z-index: 90;
+  top: calc(var(--safe-t, 0px) + 62px);
+  right: calc(var(--safe-r, 0px) + 8px);
+  width: min(340px, calc(100vw - 16px));
+  height: min(440px, calc(100dvh - var(--safe-t, 0px) - var(--safe-b, 0px) - 190px));
+  min-height: 250px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  color: #eef4f7;
+  background: linear-gradient(180deg, #16304a, #09141f);
+  border: 3px solid #05070d;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: mp-pop 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.mp-chat[hidden] {
+  display: none;
+}
+@keyframes mp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+}
+.mp-chat header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mp-chtitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: #ffd56a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-chtitle small {
+  margin-left: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #9fb3bf;
+}
+.mp-chtabs {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+.mp-chtabs button {
+  position: relative;
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: #cfe0ea;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid transparent;
+}
+.mp-chtabs button small {
+  opacity: 0.7;
+}
+.mp-chtabs button.on {
+  color: #2a1606;
+  background: linear-gradient(180deg, #ffd56a, #f0a02a);
+  border-color: #05070d;
+}
+.mp-chtabs button i {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4d;
+}
+.mp-chx {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.35rem;
+  line-height: 1;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.15);
+}
+.mp-chx svg {
+  width: 20px;
+  height: 20px;
+  fill: #ffd56a;
+}
+.mp-chlist {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mp-chlist li {
+  align-self: flex-start;
+  max-width: 86%;
+  display: flex;
+  flex-direction: column;
+}
+.mp-chlist li b {
+  margin: 5px 0 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.mp-chlist li p {
+  margin: 0;
+  padding: 6px 10px 5px;
+  border-radius: 14px 14px 14px 4px;
+  font-size: 0.88rem;
+  line-height: 1.25;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.1);
+}
+.mp-chlist li time {
+  float: right;
+  margin: 4px 0 0 8px;
+  font-size: 0.62rem;
+  color: #9fb3bf;
+}
+.mp-chlist li.me {
+  align-self: flex-end;
+}
+.mp-chlist li.me p {
+  border-radius: 14px 14px 4px 14px;
+  background: linear-gradient(180deg, #2f86c4, #1a5a8d);
+}
+.mp-chlist li.me time {
+  color: #cfe6f7;
+}
+.mp-chlist li.q p {
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 213, 106, 0.5);
+}
+.mp-chlist li.mp-chempty {
+  align-self: center;
+  max-width: 100%;
+  margin: auto 0;
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: #9fb3bf;
+}
+.mp-quick {
+  flex: 0 1 auto;
+  max-height: 50%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mp-quick button {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: left;
+  color: #2a1606;
+  background: #ffe6a3;
+  border: 2px solid #05070d;
+  box-shadow: 0 2px 0 #05070d;
+}
+.mp-quick button:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.mp-chform {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mp-chq {
+  flex: none;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: #2a1606;
+  background: linear-gradient(180deg, #ffd56a, #f0a02a);
+  border: 2px solid #05070d;
+}
+.mp-chq.on {
+  color: #ffd56a;
+  background: #3a2a0a;
+}
+.mp-chform input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 16px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.38);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mp-chsend {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  padding: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(180deg, #34c46b, #178a45);
+  border: 2px solid #05070d;
+}
+.mp-chsend svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+/* Burbuja breve con lo que llega (chat cerrado). */
+.mp-chatbub {
+  position: fixed;
+  z-index: 89;
+  top: calc(var(--safe-t, 0px) + 64px);
+  right: calc(var(--safe-r, 0px) + 10px);
+  max-width: min(280px, calc(100vw - 90px));
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 12px 7px;
+  border-radius: 14px 4px 14px 14px;
+  font-size: 0.84rem;
+  line-height: 1.25;
+  color: #fff;
+  background: rgba(6, 16, 26, 0.93);
+  border: 2px solid #5fb8ff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.mp-chatbub[hidden] {
+  display: none;
+}
+.mp-chatbub.room {
+  border-color: #3fdc7e;
+}
+.mp-chatbub b {
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.mp-chatbub.in {
+  animation: mp-pop 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .mp-chat {
+    top: calc(var(--safe-t, 0px) + 60px);
+    height: calc(100dvh - var(--safe-t, 0px) - var(--safe-b, 0px) - 70px);
+    width: min(330px, 48vw);
+    min-height: 0;
+  }
+  .mp-quick {
+    max-height: 42%;
+  }
+}
+
+/* Con más gente en la salida no se puede pasar el tiempo: fuera el botón del reloj y sitio para el marcador. */
+.bm-top:has(.mp-board:not(.mp-solo)) .bm-clock-ff {
+  display: none;
+}
+.mp-tag[hidden] {
+  display: none;
+}
+
+/* Apaisado: la pista va arriba en el centro; el marcador y el chat se arriman a la nevera y la pista encoge. */
+@media (orientation: landscape) {
+  .bm-top-mp {
+    justify-content: flex-end;
+  }
+  .bm-hud:has(.bm-top-mp > .mp-chatbtn) .bm-status {
+    right: calc(var(--sr) + 204px);
+  }
+  .bm-hud:has(.bm-top-mp > .mp-board:not(.mp-solo)) .bm-status {
+    right: calc(var(--sr) + 290px);
+  }
 }
